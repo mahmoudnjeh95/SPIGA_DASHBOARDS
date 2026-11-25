@@ -290,7 +290,8 @@ public sealed class StopStatsService(
         "Couscous" => 0,
         "Pate courte" => 1,
         "Pate longue" => 2,
-        _ => 3,
+        "Pate" => 3,
+        _ => 4,
     };
 }
 

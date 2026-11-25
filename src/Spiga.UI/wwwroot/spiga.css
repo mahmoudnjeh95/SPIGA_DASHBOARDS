@@ -1400,7 +1400,7 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .pb-ticks span { flex: 1; min-width: 0; overflow: hidden; }
 .pb-sector { padding: 10px 0 4px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--sec); }
 .pb-sector small { font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--fg3); }
-.sec-cc { --sec: #3987E5; } .sec-pc { --sec: #199E70; } .sec-pl { --sec: #9085E9; } .sec-other { --sec: #9AA4B2; }
+.sec-cc { --sec: #3987E5; } .sec-pc { --sec: #199E70; } .sec-pl { --sec: #9085E9; } .sec-pa { --sec: #E08E3C; } .sec-other { --sec: #9AA4B2; }
 .pb-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); align-items: stretch; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .pb-label { display: flex; flex-direction: column; justify-content: center; padding: 6px 8px 6px 10px; border-left: 3px solid var(--sec); min-width: 0; }
 .pb-label b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

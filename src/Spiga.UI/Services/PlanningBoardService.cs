@@ -759,6 +759,7 @@ public static class PlanningBoard
         "Couscous" => "sec-cc",
         "Pate courte" => "sec-pc",
         "Pate longue" => "sec-pl",
+        "Pate" => "sec-pa",
         _ => "sec-other",
     };
 
