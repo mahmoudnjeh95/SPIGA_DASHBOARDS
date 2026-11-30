@@ -26,7 +26,8 @@ public partial class ProductionRepository
 {
     // Bump when the bucket query or its constants change: every stored day
     // is then read again once.
-    private const int StoredDayVersion = 1;
+    // 2: no media_totale after a target change (DropMixedRunAveragesAsync).
+    private const int StoredDayVersion = 2;
 
     // The application database has no ProductionDayCache (older version) or
     // refused it: not tried again until ResetConnections.

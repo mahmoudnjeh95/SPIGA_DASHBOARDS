@@ -232,7 +232,8 @@ public partial class ProductionRepository
             IsConnected = connected,
             BeltRunning = connected && producing,
             AlarmActive = false,
-            CurrentProduction = ToProductionInfo(latest, _settings.FindTare(machineId, latest.TargetNetWeight ?? 0)),
+            CurrentProduction = ToProductionInfo(latest, _settings.FindTare(machineId, latest.TargetNetWeight ?? 0),
+                !await TargetChangedAsync(connection, machineId, latest.ProductionId, latest.SnapshotTime)),
         };
     }
 
@@ -247,7 +248,9 @@ public partial class ProductionRepository
            && rows.Any(o => o.ProductionId == row.ProductionId ? o.TotalBags > 0 : o.Start > row.Start);
 
     // tare = empty bag weight (Parametres), deducted from the recorded average.
-    private static ProductionInfo ToProductionInfo(SnapshotRow row, double tare)
+    // runAverageUsable = false: the target changed since the production
+    // started, so media_totale mixes both targets (TargetChangedAsync).
+    private static ProductionInfo ToProductionInfo(SnapshotRow row, double tare, bool runAverageUsable)
     {
         // ID_produzione = line + article + start: fallback for blank columns.
         var parts = ProductionIdParts.Parse(row.ProductionId);
@@ -265,7 +268,7 @@ public partial class ProductionRepository
             BagsUnderTolerance = row.BagsUnderTolerance,
             BagsOverTolerance = row.BagsOverTolerance,
             TargetNetWeight = target,
-            AvgWeight = IsPlausibleRunAverage(row.AvgWeight, target)
+            AvgWeight = runAverageUsable && IsPlausibleRunAverage(row.AvgWeight, target)
                 ? row.AvgWeight - tare
                 : null,
         };
@@ -279,6 +282,76 @@ public partial class ProductionRepository
     // Known cost: CC01's average (968 g on an 800 g target) passes.
     private static bool IsPlausibleRunAverage(double? avg, double target)
         => avg is > 0 && target > 0 && Math.Abs(avg.Value - target) <= 0.5 * target;
+
+    // A target this far (relative) from the production's first one counts as
+    // changed: a few grams of fine-tuning barely moves the running average.
+    private const double TargetChangeRatio = 0.02;
+
+    // Per production (line|ID_produzione): its first target, how far its
+    // snapshots were searched, and when the target first changed (null = not
+    // yet). A change found is kept for good: once mixed, media_totale stays
+    // mixed even if the old target comes back.
+    private sealed record TargetHistory(double First, DateTime CheckedTo, DateTime? ChangedAt);
+    private readonly ConcurrentDictionary<string, TargetHistory> _targetHistory = new();
+
+    private sealed class TargetRow
+    {
+        public double Target { get; set; }
+        public DateTime Time { get; set; }
+    }
+
+    // Whether the production's target (peso_netto_impostato) had changed by
+    // asOf. media_totale averages every bag since the production STARTED, so
+    // after a change it mixes both targets and says nothing about either:
+    // PL03 ran at 500 g from 14/03/2026, was set to 400 g on 24/11 without
+    // opening a new production, and when its lots stopped coming (29/11) the
+    // dashboard showed 501 g on a 400 g target (écart +101 g, surpoids
+    // +1 580 kg) while the bags weighed ~410 g. Two index seeks per production
+    // the first time (IX_produzione_linea_fine), then only the newer snapshots.
+    private async Task<bool> TargetChangedAsync(IDbConnection connection, string machineId, string productionId, DateTime asOf)
+    {
+        var key = machineId + "|" + productionId;
+        _targetHistory.TryGetValue(key, out var known);
+        if (known?.ChangedAt is { } changedAt)
+            return changedAt <= asOf;
+
+        var d = Dialect.For(_connectionFactory.Provider);
+        var line = Line(machineId);
+        var id = new DbString { Value = productionId, IsAnsi = true, Length = 100 };
+        // Rows written up to now may still come in late: only what is older
+        // than this is taken as searched.
+        var searchedTo = DateTime.Now.AddMinutes(-10);
+        if (known == null)
+        {
+            var start = ProductionIdParts.Parse(productionId).StartTime ?? _settings.DataStartDate;
+            if (start < _settings.DataStartDate)
+                start = _settings.DataStartDate;
+            var first = await connection.QueryFirstOrDefaultAsync<TargetRow>(
+                $@"SELECT {d.Top(1)} CAST(p.peso_netto_impostato AS {d.Float}) AS Target, p.tempo_fine AS Time
+                   FROM produzione p
+                   WHERE p.numero_linea = @line AND p.tempo_fine >= @start
+                     AND RTRIM(p.ID_produzione) = @id AND p.peso_netto_impostato > 0
+                   ORDER BY p.tempo_fine {d.Limit(1)}",
+                new { line, start, id });
+            if (first == null)
+                return false;
+            known = new TargetHistory(first.Target, first.Time, null);
+        }
+
+        var change = await connection.QueryFirstOrDefaultAsync<TargetRow>(
+            $@"SELECT {d.Top(1)} CAST(p.peso_netto_impostato AS {d.Float}) AS Target, p.tempo_fine AS Time
+               FROM produzione p
+               WHERE p.numero_linea = @line AND p.tempo_fine >= @from
+                 AND RTRIM(p.ID_produzione) = @id AND p.peso_netto_impostato > 0
+                 AND ABS(p.peso_netto_impostato - @first) > @tolerance
+               ORDER BY p.tempo_fine {d.Limit(1)}",
+            new { line, from = known.CheckedTo, id, first = known.First, tolerance = TargetChangeRatio * known.First });
+        known = change != null
+            ? known with { ChangedAt = change.Time }
+            : known with { CheckedTo = searchedTo > known.CheckedTo ? searchedTo : known.CheckedTo };
+        _targetHistory[key] = known;
+        return known.ChangedAt is { } found && found <= asOf;
+    }
 
     // Hourly buckets for one machine (dashboard slides, on/off chart, team
     // history). includeWeights = false skips the weight reads (lotto) for the
@@ -876,8 +949,28 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
             // CHAR(4) numero_linea comes back padded if a code is ever shorter.
             p.MachineId = p.MachineId.TrimEnd();
         if (includeWeights)
+        {
             raw.Lots = await LoadLotsAsync(connection, d, lineFilter, size, parameters, raw.Parts);
+            await DropMixedRunAveragesAsync(connection, raw, size);
+        }
         return raw;
+    }
+
+    // media_totale (the fallback of the lines with no lot, see WeightParts) is
+    // left out from the bucket in which the production's target changed: from
+    // then on it mixes both targets (TargetChangedAsync). Done here, before a
+    // finished day is stored, so a stored day carries it too.
+    private async Task DropMixedRunAveragesAsync(IDbConnection connection, RawBuckets raw, BucketSize size)
+    {
+        var linesWithLots = raw.Lots.Select(l => l.MachineId).ToHashSet();
+        var length = size == BucketSize.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
+        foreach (var p in raw.Parts.Where(p => p.MediaBags > 0 && !linesWithLots.Contains(p.MachineId)))
+        {
+            if (!await TargetChangedAsync(connection, p.MachineId, p.ProductionId, p.StartTime + length))
+                continue;
+            p.MediaBags = 0;
+            p.MediaWeightSum = 0;
+        }
     }
 
     private List<ProductionBucket> BuildBuckets(RawBuckets raw, BucketSize size)
@@ -1019,7 +1112,8 @@ ORDER BY l.ora_fine",
     //    bucketed by ora_fine (lots can be uploaded late, ora_fine is the real
     //    lot time), for every line that has lots in the range;
     //  - otherwise media_totale, only where it is within 50 % of the target
-    //    (MediaBags).
+    //    (MediaBags) and the production's target hasn't changed since it
+    //    started (TargetChangedAsync).
     // A lot's target is the peso_netto_impostato of its production's first
     // snapshot at or after the lot (the target can change inside a
     // production); lots of a production with no snapshot in the read range

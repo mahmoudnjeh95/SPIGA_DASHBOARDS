@@ -71,6 +71,9 @@ public sealed class SnapshotDb : IDisposable
 // Finished days are kept in the application database (ProductionDayCache):
 // read again from there, same buckets, and read again from the production
 // database when what they were made from has changed.
+// The day cache is static: every class that clears it runs in this collection,
+// one after the other.
+[Collection("ProductionDayCache")]
 public class DayStoreTests
 {
     private static AppSettings Settings() => new() { DataStartDate = SnapshotDb.Day.AddDays(-10), PlannedBreaks = new() };

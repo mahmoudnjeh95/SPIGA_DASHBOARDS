@@ -7,13 +7,16 @@ public static class Sectors
     public const string Couscous = "Couscous";
     public const string PateCourte = "Pate courte";
     public const string PateLongue = "Pate longue";
+    // The Ricciarelli checkweighers (RIC1/RIC2).
+    public const string Pate = "Pate";
 
-    public static readonly IReadOnlyList<string> All = new[] { Couscous, PateCourte, PateLongue };
+    public static readonly IReadOnlyList<string> All = new[] { Couscous, PateCourte, PateLongue, Pate };
 
     public static string Label(string sector) => sector switch
     {
         PateCourte => "Pâte courte",
         PateLongue => "Pâte longue",
+        Pate => "Pâte",
         _ => sector,
     };
 }
