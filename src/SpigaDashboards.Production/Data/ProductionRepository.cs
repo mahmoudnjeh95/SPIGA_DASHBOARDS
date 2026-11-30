@@ -949,8 +949,28 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
             // CHAR(4) numero_linea comes back padded if a code is ever shorter.
             p.MachineId = p.MachineId.TrimEnd();
         if (includeWeights)
+        {
             raw.Lots = await LoadLotsAsync(connection, d, lineFilter, size, parameters, raw.Parts);
+            await DropMixedRunAveragesAsync(connection, raw, size);
+        }
         return raw;
+    }
+
+    // media_totale (the fallback of the lines with no lot, see WeightParts) is
+    // left out from the bucket in which the production's target changed: from
+    // then on it mixes both targets (TargetChangedAsync). Done here, before a
+    // finished day is stored, so a stored day carries it too.
+    private async Task DropMixedRunAveragesAsync(IDbConnection connection, RawBuckets raw, BucketSize size)
+    {
+        var linesWithLots = raw.Lots.Select(l => l.MachineId).ToHashSet();
+        var length = size == BucketSize.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
+        foreach (var p in raw.Parts.Where(p => p.MediaBags > 0 && !linesWithLots.Contains(p.MachineId)))
+        {
+            if (!await TargetChangedAsync(connection, p.MachineId, p.ProductionId, p.StartTime + length))
+                continue;
+            p.MediaBags = 0;
+            p.MediaWeightSum = 0;
+        }
     }
 
     private List<ProductionBucket> BuildBuckets(RawBuckets raw, BucketSize size)
@@ -1166,13 +1186,8 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         if (fallback.Count == 0)
             return result;
 
-        // media_totale is left out from the bucket in which the production's
-        // target changed: from then on it mixes both targets (TargetChangedAsync).
-        var length = size == BucketSize.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
         foreach (var p in fallback)
         {
-            if (await TargetChangedAsync(connection, p.MachineId, p.ProductionId, p.StartTime + length))
-                continue;
             var tare = _settings.FindTare(p.MachineId, p.TargetNetWeight);
             result.Add((p.MachineId, p.StartTime,
                 new WeightPart(p.ProductionId, p.TargetNetWeight, p.MediaBags, p.MediaWeightSum - tare * p.MediaBags)));
