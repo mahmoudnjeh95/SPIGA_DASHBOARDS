@@ -1,0 +1,96 @@
+@* État des machines (the deck's first slide): the run-state photo of every
+   machine, live whatever the period, grouped by production line in its
+   colour, all on one screen. A stopped machine shows since when, and its
+   cause once it has one; a machine not connected yet shows greyed. *@
+@using SpigaDashboards.App.Models
+
+<div class="dk-status-head">
+    <b>État des machines</b>
+    <span class="chip ok">@Slide.Running en marche</span>
+    @if (Slide.Stopped > 0)
+    {
+        <span class="chip bad">@Slide.Stopped à l'arrêt</span>
+    }
+    @if (Slide.Scheduled > 0)
+    {
+        <span class="chip warn">@Slide.Scheduled arrêt planifié / maintenance</span>
+    }
+    @if (Slide.Offline > 0)
+    {
+        <span class="chip">@Slide.Offline sans données</span>
+    }
+</div>
+
+<div class="dk-status">
+    @foreach (var row in Rows(Slide.Groups))
+    {
+    <div class="dk-srow">
+    @foreach (var g in row)
+    {
+        <section class="card dk-sgroup" style="--lc:@g.Color;--n:@g.Tiles.Count">
+            <div class="dk-sgroup-head">
+                <h3>@g.Name</h3>
+                @if (g.Sector.Length > 0)
+                {
+                    <span>@g.Sector</span>
+                }
+            </div>
+            <div class="dk-stiles">
+                @foreach (var t in g.Tiles)
+                {
+                    <div class="dk-stile @(t.Planned ? "planned" : "")">
+                        <RunStateArt State="@t.State" Label="@t.StateText" />
+                        <b>@t.Name</b>
+                        @if (t.Planned)
+                        {
+                            <small>Pas encore raccordée</small>
+                        }
+                        else if (t.Stop is { } stop)
+                        {
+                            @if (stop.IsUnqualified)
+                            {
+                                <small class="bad">Depuis @stop.DurationText · cause à définir</small>
+                            }
+                            else
+                            {
+                                <span class="dk-cause" style="background:@(stop.Kind == OngoingStopKind.Maintenance ? "#FAB219" : stop.TickerColor);color:@(stop.Kind == OngoingStopKind.Maintenance ? "#1A1406" : "#FFFFFF")">
+                                    @stop.ShortCause · @stop.DurationText
+                                </span>
+                            }
+                        }
+                        else
+                        {
+                            <small>@t.StateText</small>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+    }
+    </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public StatusSlide Slide { get; set; } = default!;
+
+    // Two rows of lines, in line order, the first holding about half of
+    // the machines (CC1, CC2, PC1 | PC2, PL1+2): every tile stays large
+    // enough to read on the TV, whatever the screen's width.
+    public static List<List<StatusGroup>> Rows(IReadOnlyList<StatusGroup> groups)
+    {
+        if (groups.Count <= 1)
+            return new List<List<StatusGroup>> { groups.ToList() };
+        var half = groups.Sum(g => g.Tiles.Count) / 2.0;
+        var first = new List<StatusGroup>();
+        var count = 0;
+        foreach (var g in groups.Take(groups.Count - 1))
+        {
+            if (first.Count > 0 && count + g.Tiles.Count > half)
+                break;
+            first.Add(g);
+            count += g.Tiles.Count;
+        }
+        return new List<List<StatusGroup>> { first, groups.Skip(first.Count).ToList() };
+    }
+}

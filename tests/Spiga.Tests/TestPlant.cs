@@ -7,31 +7,25 @@ using Spiga.Data;
 
 namespace Spiga.Tests;
 
-// Closes the pooled SQLite connections of ONE temporary database file before
-// it is deleted. SqliteConnection.ClearAllPools() did it for every file, and
-// closed connections that tests running in parallel were using
-// (ObjectDisposedException: 'SQLitePCL.sqlite3', a different test each run).
-// A pool is keyed by its exact connection string: these are the ones the
-// tests and the code under test open a file with.
-public static class SqlitePools
+// Closes the pooled connections to one test database file, under every
+// connection string the tests and the stores open it with, so the file can
+// be read whole or deleted. SqliteConnection.ClearAllPools() would also close
+// the connections of the tests running in parallel in other classes, which
+// then fail with "Cannot access a disposed object" (SQLitePCL.sqlite3).
+public static class SqliteFiles
 {
-    public static void Clear(string path)
+    public static void Release(string path)
     {
         var strings = new[]
         {
             $"Data Source={path}",
-            // AppDbOptions.ForSqliteFile
-            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 10 }.ToString(),
-            // SpigaDashboards.App.Data.SqliteConnectionFactory
-            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-            {
-                DataSource = path, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite, DefaultTimeout = 10,
-            }.ToString(),
+            AppDbOptions.ForSqliteFile(path).ConnectionString,
+            new SpigaDashboards.App.Data.SqliteConnectionFactory(path).CreateConnection().ConnectionString,
         };
-        foreach (var s in strings.Distinct())
+        foreach (var connectionString in strings.Distinct())
         {
-            using var c = new Microsoft.Data.Sqlite.SqliteConnection(s);
-            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(c);
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection(connectionString);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
         }
     }
 }
@@ -84,7 +78,9 @@ public sealed class TestApp : IDisposable
         Staff = new StaffService(StaffStore, new FakePlant(), Audit, Clock, client);
         OvertimeStore = new OvertimeStore(Db);
         Overtime = new OvertimeService(OvertimeStore, AttendanceStore, StaffStore, Settings, new FakePlant(), Audit, Clock, client);
-        Attendance = new AttendanceService(AttendanceStore, StaffStore, new FakePlant(), Audit, Clock, client, Overtime);
+        PermutationStore = new PermutationStore(Db);
+        Rules = new RulesService(Settings, Audit, Clock, client);
+        Attendance = new AttendanceService(AttendanceStore, StaffStore, new FakePlant(), Audit, Clock, client, Overtime, PermutationStore, Rules);
     }
 
     public FixedClock Clock { get; } = new(new DateTime(2026, 11, 17, 10, 0, 0));
@@ -109,6 +105,8 @@ public sealed class TestApp : IDisposable
     public AttendanceService Attendance { get; }
     public OvertimeStore OvertimeStore { get; }
     public OvertimeService Overtime { get; }
+    public PermutationStore PermutationStore { get; }
+    public RulesService Rules { get; }
 
     public const string AdminPassword = "Admin2026secure";
 
@@ -149,7 +147,7 @@ public sealed class TestApp : IDisposable
 
     public void Dispose()
     {
-        SqlitePools.Clear(_path);
+        SqliteFiles.Release(_path);
         try { File.Delete(_path); } catch (IOException) { }
     }
 }
