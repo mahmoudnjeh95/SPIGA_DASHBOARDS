@@ -7,6 +7,35 @@ using Spiga.Data;
 
 namespace Spiga.Tests;
 
+// Closes the pooled SQLite connections of ONE temporary database file before
+// it is deleted. SqliteConnection.ClearAllPools() did it for every file, and
+// closed connections that tests running in parallel were using
+// (ObjectDisposedException: 'SQLitePCL.sqlite3', a different test each run).
+// A pool is keyed by its exact connection string: these are the ones the
+// tests and the code under test open a file with.
+public static class SqlitePools
+{
+    public static void Clear(string path)
+    {
+        var strings = new[]
+        {
+            $"Data Source={path}",
+            // AppDbOptions.ForSqliteFile
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 10 }.ToString(),
+            // SpigaDashboards.App.Data.SqliteConnectionFactory
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite, DefaultTimeout = 10,
+            }.ToString(),
+        };
+        foreach (var s in strings.Distinct())
+        {
+            using var c = new Microsoft.Data.Sqlite.SqliteConnection(s);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(c);
+        }
+    }
+}
+
 public sealed class FixedClock(DateTime now) : TimeProvider
 {
     public DateTime Now { get; set; } = now;
@@ -120,7 +149,7 @@ public sealed class TestApp : IDisposable
 
     public void Dispose()
     {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePools.Clear(_path);
         try { File.Delete(_path); } catch (IOException) { }
     }
 }
