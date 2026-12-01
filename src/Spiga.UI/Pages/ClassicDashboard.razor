@@ -26,10 +26,7 @@ else
                 <p>@(_slides.Count == 0 ? "" : $"{_index + 1} / {_slides.Count} · {LabelOf(_slides[_index])}")</p>
             </div>
             <div class="head-tools">
-                @if (_canChoose)
-                {
-                    <button type="button" class="bar" title="Choisir les diapositives affichées pour votre compte" @onclick="OpenPicker">@Icons.Svg("a-valider")Mes diapositives@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
-                }
+                <button type="button" class="bar" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
                 <a class="bar" href="@HistoryLink">@Icons.Svg("clock")Historique</a>
                 @if (!Desktop.IsAvailable && Actor.CanEverywhere(Perm.EcranTv))
                 {
@@ -164,10 +161,7 @@ else
                 <span class="tv-shift @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges"><span class="dot"></span>@_shiftLabel</span>
             }
             <span class="tv-clock">@Deck.Now.ToString("dd/MM/yyyy  HH:mm")</span>
-            @if (_canChoose)
-            {
-                <button type="button" class="bar small" title="Choisir les diapositives affichées pour votre compte" @onclick="OpenPicker">@Icons.Svg("a-valider")Mes diapositives@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
-            }
+            <button type="button" class="bar small" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
             <button type="button" class="bar small" onclick="spigaTv.fullscreen()">Plein écran</button>
             @if (InKiosk && OnLeave.HasDelegate)
             {
@@ -184,7 +178,7 @@ else
 
     @if (_picking)
     {
-        <SlidePicker Slides="_all" Hidden="_hidden" LabelOf="LabelOf" Error="@_pickError" OnSave="SaveSlidesAsync" OnClose="() => _picking = false" />
+        <SlidePicker Plant="_all" Choice="_choice" LabelOf="LabelOf" PlantSeconds="Deck.SecondsFor" Screen="Session.IsScreen" Error="@_pickError" OnSave="SaveSlidesAsync" OnClose="() => _picking = false" />
     }
 
     @if (_slides.Count == 0 && !_loading)
@@ -248,7 +242,7 @@ else
     @* Stop pop-up (kiosk: StopAlertPopup): the lines stopped with no cause
        yet. Comes up when a new one appears, then as a reminder every 30 min
        while any is left, and goes away after 20 s or a click. *@
-    @if (_alert is { Count: > 0 } alert)
+    @if (_alert is { Count: > 0 } alert && !_picking)
     {
         <div class="dk-alert" role="alert" @onclick="DismissAlert">
             <div class="dk-alert-head">
@@ -276,6 +270,9 @@ else
 
     // Shown inside KioskScreen (its own bar leaves the screen): no « Quitter ».
     [Parameter] public bool InKiosk { get; set; }
+    // "kiosk" or "tv": on a hall screen (no account), each window of the PC
+    // keeps its own slides.
+    [Parameter] public string ScreenKind { get; set; } = "tv";
     [Parameter] public EventCallback OnLeave { get; set; }
     [Parameter] public string LeaveLabel { get; set; } = "Quitter";
 
@@ -339,11 +336,12 @@ else
     private List<Machine> _machines = new();
     private List<SlideDescriptor> _slides = new();
 
-    // « Mes diapositives »: what the account left out, and every slide it
-    // may choose from (the deck without the page's filters).
-    private HashSet<string> _hidden = new();
+    // « Mes diapositives »: the choice of the account (of this PC's window on
+    // a hall screen), and every slide it may choose from (the deck without
+    // the page's filters, in the plant's order).
+    private SlideChoice _choice = new();
     private List<SlideDescriptor> _all = new();
-    private bool _canChoose;
+    private string SlidesLabel => Session.IsScreen ? "Diapositives" : "Mes diapositives";
     private bool _picking;
     private string? _pickError;
     private int _chosen;
@@ -417,7 +415,6 @@ else
         var today = Deck.Now.Date;
         (_from, _to) = (today.AddDays(-7), today);
         await Run(async () => _machines = await Deck.MachinesAsync(Actor));
-        _canChoose = DashboardDeckService.CanChooseSlides(Actor);
         await ReadChoiceAsync();
         Rebuild();
         _canEditNote = DashboardDeckService.CanEditNote(Actor);
@@ -441,10 +438,10 @@ else
         var key = _slides.Count > _index ? _slides[_index].Key : null;
         // Every box unticked: nothing to show (no MachineIds would mean all).
         _all = Deck.Deck(_machines, new DashboardFilter());
-        _chosen = DashboardDeckService.Choose(_all, _all, _hidden).Count;
+        _chosen = _choice.Apply(_all, _all).Count;
         _chosenOut = _all.Count - _chosen;
         _slides = SectorMachines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>()
-            : DashboardDeckService.Choose(Deck.Deck(_machines, Filter), _all, _hidden);
+            : _choice.Apply(Deck.Deck(_machines, Filter), _all);
         _index = Math.Max(0, _slides.FindIndex(s => s.Key == key));
     }
 
@@ -459,6 +456,9 @@ else
             {
                 await InvokeAsync(async () =>
                 {
+                    // Out of the way of the slide list; shown its full time once closed.
+                    if (_picking)
+                        _alertSince = Deck.Now;
                     if (_alert != null && Deck.Now - _alertSince >= AlertShown)
                         DismissAlert();
                     if (Tv)
@@ -513,7 +513,7 @@ else
         if (!keepTimer)
         {
             _elapsed = 0;
-            _seconds = Deck.SecondsFor(slide);
+            _seconds = Deck.SecondsFor(slide, _choice);
         }
         _loading = true;
         try
@@ -583,17 +583,17 @@ else
     // (application database down): the one shown stays.
     private async Task<bool> ReadChoiceAsync()
     {
-        if (!_canChoose || Session.Actor == null)
+        if (Session.Actor == null)
             return false;
         var actor = Actor;
-        var before = _hidden;
+        var before = _choice;
         try
         {
-            var read = await Deck.HiddenSlidesAsync(actor);
+            var read = await Deck.SlideChoiceAsync(actor, Client.Workstation, ScreenKind);
             // Saved here meanwhile: what was read is older.
-            if (!ReferenceEquals(before, _hidden) || read.SetEquals(_hidden))
+            if (!ReferenceEquals(before, _choice) || read.Same(_choice))
                 return false;
-            _hidden = read;
+            _choice = read;
             return true;
         }
         catch (Exception ex)
@@ -608,7 +608,10 @@ else
     {
         var key = _slides.Count > _index ? _slides[_index].Key : null;
         Rebuild();
-        return _slides.Count > _index && _slides[_index].Key == key ? Task.CompletedTask : ShowAsync();
+        if (_slides.Count <= _index || _slides[_index].Key != key)
+            return ShowAsync();
+        _seconds = Deck.SecondsFor(_slides[_index], _choice);
+        return Task.CompletedTask;
     }
 
     private void OpenPicker()
@@ -617,14 +620,16 @@ else
         _picking = true;
     }
 
-    private async Task SaveSlidesAsync(IReadOnlyCollection<string> hidden)
+    private async Task SaveSlidesAsync(List<SlideSetting> rows)
     {
         _pickError = null;
         if (Session.Actor == null)
             return;
         try
         {
-            _hidden = await Deck.SaveHiddenSlidesAsync(Actor, _all, hidden);
+            var choice = SlideChoice.Of(_all, rows, _choice);
+            await Deck.SaveSlideChoiceAsync(Actor, Client.Workstation, ScreenKind, choice);
+            _choice = choice;
         }
         catch (Exception ex)
         {

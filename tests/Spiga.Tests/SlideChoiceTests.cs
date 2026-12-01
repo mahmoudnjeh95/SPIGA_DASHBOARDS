@@ -7,7 +7,8 @@ using Xunit;
 
 namespace Spiga.Tests;
 
-// « Mes diapositives »: each account's own choice of dashboard slides.
+// « Mes diapositives »: the slides, order and durations of an account or
+// of a hall screen, the plant's left as they are.
 public sealed class SlideChoiceTests : IDisposable
 {
     private readonly TestApp _app = new();
@@ -33,45 +34,67 @@ public sealed class SlideChoiceTests : IDisposable
 
     private static Actor Viewer(int id) => Account(id, Perm.View(Modules.Conditionnement), Perm.TableauDetaille);
 
-    [Fact]
-    public async Task The_choice_is_kept_per_account()
-    {
-        Assert.Empty(await _deck.HiddenSlidesAsync(Viewer(1)));
-        await _deck.SaveHiddenSlidesAsync(Viewer(1), All, new[] { "machine:PC01" });
+    private static SlideSetting Set(string id, bool on = true, int? seconds = null) => new() { Key = "machine:" + id, Enabled = on, DurationSeconds = seconds };
 
-        Assert.Equal(new[] { "machine:PC01" }, await _deck.HiddenSlidesAsync(Viewer(1)));
-        Assert.Empty(await _deck.HiddenSlidesAsync(Viewer(2)));
+    private static IEnumerable<string> Keys(IEnumerable<SlideDescriptor> slides) => slides.Select(s => s.Key["machine:".Length..]);
+
+    [Fact]
+    public async Task Each_account_and_each_hall_screen_keeps_its_own_choice()
+    {
+        var screen = ScreenAccount.Create(new AppSettings());
+        var mine = SlideChoice.Of(All, new[] { Set("PL01"), Set("PC01", false), Set("PC02") }, new());
+        await _deck.SaveSlideChoiceAsync(Viewer(1), "PC-A", "tv", mine);
+        await _deck.SaveSlideChoiceAsync(screen, "PC-A", "tv", SlideChoice.Of(All, new[] { Set("PC02"), Set("PC01"), Set("PL01") }, new()));
+
+        // The account's, whatever the PC.
+        var read = await _deck.SlideChoiceAsync(Viewer(1), "PC-B", "kiosk");
+        Assert.True(read.Same(mine));
+        Assert.Equal(new[] { "PL01", "PC02" }, Keys(read.Apply(All, All)));
+        // The screen's, for this window of this PC.
+        Assert.Equal(new[] { "PC02", "PC01", "PL01" }, Keys((await _deck.SlideChoiceAsync(screen, "pc-a", "tv")).Apply(All, All)));
+        foreach (var other in new[] { await _deck.SlideChoiceAsync(Viewer(2), "PC-A", "tv"), await _deck.SlideChoiceAsync(screen, "PC-A", "kiosk"),
+                     await _deck.SlideChoiceAsync(screen, "PC-B", "tv") })
+            Assert.Equal(Keys(All), Keys(other.Apply(All, All)));
     }
 
     [Fact]
-    public async Task At_least_one_slide_stays_and_a_slide_not_listed_now_stays_left_out()
-    {
-        await Assert.ThrowsAsync<RuleViolationException>(() => _deck.SaveHiddenSlidesAsync(Viewer(1), All, All.Select(s => s.Key).ToList()));
+    public async Task An_account_without_the_dashboard_chooses_nothing()
+        => await Assert.ThrowsAsync<AccessDeniedException>(() => _deck.SaveSlideChoiceAsync(Account(3), "PC-A", "tv", new SlideChoice()));
 
-        await _deck.SaveHiddenSlidesAsync(Viewer(1), All, new[] { "machine:PL01" });
-        await _deck.SaveHiddenSlidesAsync(Viewer(1), All.Take(2).ToList(), new[] { "machine:PC02" });
-        Assert.Equal(new[] { "machine:PC02", "machine:PL01" }, (await _deck.HiddenSlidesAsync(Viewer(1))).Order());
+    [Fact]
+    public void The_plants_order_is_followed_until_the_slides_are_moved()
+    {
+        var choice = SlideChoice.Of(All, new[] { Set("PC01"), Set("PC02", false), Set("PL01", true, 40) }, new());
+        Assert.False(choice.Ordered);
+        // Paramètres > Affichage changed afterwards.
+        Assert.Equal(new[] { "PL01", "PC01" }, Keys(choice.Apply(All.AsEnumerable().Reverse().ToList(), All)));
+        Assert.Equal(40, choice.SecondsOf("machine:PL01"));
+        Assert.Null(choice.SecondsOf("machine:PC01"));
+        // A machine added later shows up.
+        var more = All.Append(new MachineSlideDescriptor("S", "NEW")).ToList();
+        Assert.Contains("NEW", Keys(choice.Apply(more, more)));
     }
 
     [Fact]
-    public async Task A_hall_screen_or_an_account_without_the_dashboard_chooses_nothing()
+    public void A_slide_not_listed_now_keeps_its_choice()
     {
-        foreach (var actor in new[] { ScreenAccount.Create(new AppSettings()), Account(3) })
-        {
-            Assert.False(DashboardDeckService.CanChooseSlides(actor));
-            Assert.Empty(await _deck.HiddenSlidesAsync(actor));
-            await Assert.ThrowsAsync<AccessDeniedException>(() => _deck.SaveHiddenSlidesAsync(actor, All, new[] { "machine:PC01" }));
-        }
+        var before = SlideChoice.Of(All, new[] { Set("PC01"), Set("PC02"), Set("PL01", false) }, new());
+        var after = SlideChoice.Of(All.Take(2).ToList(), new[] { Set("PC02"), Set("PC01") }, before);
+        Assert.Equal(new[] { "PC02", "PC01" }, Keys(after.Apply(All, All)));
     }
 
     [Fact]
-    public void The_choice_narrows_the_deck_but_never_empties_the_screen()
+    public void At_least_one_slide_and_sensible_durations()
     {
-        Assert.Equal(new[] { "machine:PC02" },
-            DashboardDeckService.Choose(All.Take(2).ToList(), All, new HashSet<string> { "machine:PC01" }).Select(s => s.Key));
-        // Filtered to slides left out: nothing, as the filters say.
-        Assert.Empty(DashboardDeckService.Choose(All.Take(1).ToList(), All, new HashSet<string> { "machine:PC01" }));
-        // Every slide left out (the chosen ones are gone): all are shown.
-        Assert.Equal(3, DashboardDeckService.Choose(All, All, All.Select(s => s.Key).ToHashSet()).Count);
+        Assert.Throws<RuleViolationException>(() => SlideChoice.Of(All, All.Select(s => new SlideSetting { Key = s.Key, Enabled = false }).ToList(), new()));
+        Assert.Throws<RuleViolationException>(() => SlideChoice.Of(All, new[] { Set("PC01", true, 2), Set("PC02"), Set("PL01") }, new()));
+    }
+
+    [Fact]
+    public void A_screen_never_stays_empty_but_the_filters_may_leave_nothing()
+    {
+        var choice = new SlideChoice { Slides = { Set("PC01", false) } };
+        Assert.Empty(choice.Apply(All.Take(1).ToList(), All));
+        Assert.Single(choice.Apply(All.Take(1).ToList(), All.Take(1).ToList()));
     }
 }

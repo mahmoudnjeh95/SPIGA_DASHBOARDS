@@ -42,6 +42,10 @@ public static class SettingKeys
     public const string AttentionRules = "vue-ensemble.a-traiter";
     public const string PermutationRule = "pointage.permutation";
 
-    // One account's own choice of dashboard slides.
+    // One account's own dashboard slides; those of a hall screen without
+    // account (PC name, "kiosk" or "tv"). AppSettings.Key holds 100 characters.
     public static string UserSlides(int userId) => $"tableau-de-bord.diapositives.{userId}";
+
+    public static string ScreenSlides(string workstation, string screen)
+        => $"tableau-de-bord.diapositives.{screen}.{(workstation.Length > 50 ? workstation[..50] : workstation).ToUpperInvariant()}";
 }
