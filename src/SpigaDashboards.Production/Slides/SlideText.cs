@@ -19,10 +19,10 @@ public static class SlideText
     // Same French number format as the tiles (WPF bindings use fr-FR, see App).
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
-    public static string Production(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots)
+    public static string Production(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots, string machineId = "")
     {
         if (production == null)
-            return "Aucun relevé reçu de la machine depuis 6 h";
+            return $"Aucun relevé reçu {Machine.DataSourceLabel(machineId)} depuis 6 h";
 
         var state = production.IsTerminated ? "Terminée" : "En cours";
         // Lots of this production in the loaded period first (real lot

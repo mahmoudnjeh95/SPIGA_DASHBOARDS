@@ -106,7 +106,7 @@ public sealed partial class DashboardDeckService(
                 // lots that complete its last 1000-bag group).
                 var spans = (await repository.GetLotSpansAsync(machine.MachineId, mainStart, mainStart.AddHours(10)))
                     ?.Where(l => filter.MatchesWeight(l.Target)).ToList();
-                return new MachineSlide(header, previous ? "Poste précédent" : "", SlideText.Production(status?.CurrentProduction, allLots),
+                return new MachineSlide(header, previous ? "Poste précédent" : "", SlideText.Production(status?.CurrentProduction, allLots, machine.MachineId),
                     filter.Describe(),
                     Poste(mainId, date, true, !previous && mainId == currentShift, lots, now, trsBand, weightBand, earlier, spans),
                     postes.Take(postes.Count - 1).Select(id => Poste(id, date, false, false, lots, now, trsBand, weightBand, null)).ToList(),
@@ -149,7 +149,7 @@ public sealed partial class DashboardDeckService(
         var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now));
         var figures = new PosteFigures(label, "", "", false, kpis, trsBand.Target, KpiCalculator.TrsSeverity(kpis.TrsPercent, trsBand),
             KpiCalculator.WeightDeviationSeverity(kpis.WeightDeviationPercent, weightBand), null, null, null);
-        return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots), filter.Describe(), figures,
+        return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots, machine.MachineId), filter.Describe(), figures,
             Array.Empty<PosteFigures>(),
             new PeriodCharts("par " + PeriodRanges.GrainName(grain), teamRows, DeckCharts.Trs(steps, trsBand.Target), DeckCharts.Speed(steps),
                 DeckCharts.ProductionByWeight(steps), DeckCharts.Deviation(steps)));
