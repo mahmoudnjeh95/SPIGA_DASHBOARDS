@@ -253,6 +253,9 @@ window.spigaTvFit = (function () {
         // New blocks or texts of the slide; not the charts' own drawing nor
         // the figures counting up.
         new MutationObserver(function (records) {
+            // A new slide: fitted before it is painted.
+            var v = view(), slide = v && v.querySelector(".dk-slide");
+            if (slide && slide !== shown) fit();
             for (var i = 0; i < records.length; i++) {
                 var t = records[i].target.nodeType === 1 ? records[i].target : records[i].target.parentElement;
                 if (t && !t.closest(".chart-plot, .kpi .v, .tv-bar, .dk-timer")) { queue(); return; }
@@ -281,10 +284,12 @@ window.spigaTvFit = (function () {
     return {
         start: start,
         refit: function () { if (shown) queue(); },
-        // The next step of the slide shown; false when it was the last one.
-        next: function () {
+        // The next step of the slide shown; false when it was the last one,
+        // which stays until the next slide is read (the first step must not
+        // come back meanwhile). alone: the deck's only slide, shown again.
+        next: function (alone) {
             if (!view() || steps.length < 2 || step + 1 >= steps.length) {
-                if (step !== 0) { step = 0; queue(); }
+                if (alone && step !== 0) { step = 0; queue(); }
                 return false;
             }
             step++;

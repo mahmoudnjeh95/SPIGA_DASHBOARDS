@@ -139,8 +139,8 @@ else
             <button type="button" class="bar small" title="Diapositive précédente" aria-label="Précédente" @onclick="() => StepAsync(-1)" disabled="@(_slides.Count == 0)">‹</button>
             <button type="button" class="bar small" title="@(_paused ? "Reprendre la rotation" : "Mettre la rotation en pause")" @onclick="TogglePause" disabled="@(_slides.Count == 0)">@(_paused ? "▶ Reprendre" : "⏸ Pause")</button>
             <button type="button" class="bar small" title="Diapositive suivante" aria-label="Suivante" @onclick="() => StepAsync(1)" disabled="@(_slides.Count == 0)">›</button>
-            <div class="dk-timer" title="@(_paused ? "Rotation en pause" : $"Diapositive suivante dans {Math.Max(0, (int)Math.Ceiling(_seconds - _elapsed))} s")">
-                <i style="width:@((_seconds <= 0 ? 0 : Math.Min(100, _elapsed / _seconds * 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i>
+            <div class="dk-timer" title="@(_paused ? "Rotation en pause" : $"Diapositive suivante dans {Math.Max(0, (int)Math.Ceiling(_seconds - Math.Max(0, _elapsed)))} s")">
+                <i style="width:@((_seconds <= 0 ? 0 : Math.Clamp(_elapsed / _seconds * 100, 0, 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i>
             </div>
             <div class="dk-dots">
                 @for (var i = 0; i < _slides.Count; i++)
@@ -155,7 +155,7 @@ else
     {
         @* Écran TV: the slides alone, full screen; the timer bar and two discreet buttons. *@
         <div class="tv-bar">
-            <div class="dk-timer"><i style="width:@((_seconds <= 0 ? 0 : Math.Min(100, _elapsed / _seconds * 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i></div>
+            <div class="dk-timer"><i style="width:@((_seconds <= 0 ? 0 : Math.Clamp(_elapsed / _seconds * 100, 0, 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i></div>
             <span class="tv-title">@(_slides.Count == 0 ? "" : LabelOf(_slides[_index]))</span>
             @if (_shiftLabel.Length > 0)
             {
@@ -548,6 +548,9 @@ else
                 return;
             _content = content;
             _contentKey = slide.Key;
+            // Its time starts now: a timer tick held up by the read comes at once.
+            if (!keepTimer)
+                _elapsed = -1;
             _loadedAt = Deck.Now;
         }
         catch (OperationCanceledException)
@@ -572,7 +575,7 @@ else
     {
         try
         {
-            return await TvJs.InvokeAsync<bool>("spigaTvFit.next");
+            return await TvJs.InvokeAsync<bool>("spigaTvFit.next", _slides.Count == 1);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
         {
