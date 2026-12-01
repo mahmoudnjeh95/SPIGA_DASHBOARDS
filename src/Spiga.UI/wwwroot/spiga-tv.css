@@ -5,7 +5,7 @@
    smallest wanted; spiga-tv.js raises --k (the block's scale) until the
    block fills its share of the screen. */
 /* The TV is always light, whatever the theme of the account. */
-.spiga-root:has(.tv-fit) {
+.spiga-root.spiga-tv-root {
     --bg: #EEF1F6; --tile: #FFFFFF; --line: #D8DCE3; --soft: #E2E6EC; --btn: #E6E9EF; --hover: #EDF0F5;
     --fg: #1B1F26; --fg2: #5B6472; --fg3: #6B7480;
     --accent: #2563EB; --accent2: #7C3AED; --on-accent: #FFFFFF; --accent-soft: #E3EBFD;
@@ -23,9 +23,8 @@
     --ease: cubic-bezier(.22, 1, .36, 1);
     --spring: cubic-bezier(.34, 1.56, .64, 1);
     --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-    color-scheme: light;
+    color-scheme: only light;
     --fg2: #3A424E; --fg3: #3A424E;
-    color-scheme: light;
 }
 .tv-fit { --k: 1; --k2: 1; height: 100vh; min-height: 0; padding: 8px; gap: 8px; overflow: hidden; }
 .spiga-tv body { overflow: hidden; }
@@ -225,7 +224,7 @@
 }
 
 /* ---------- look ---------- */
-.spiga-root:has(.tv-fit) { background: linear-gradient(135deg, #DCE7FB 0%, #EEF2FA 38%, #E6F4EC 70%, #FBF1DC 100%); }
+.spiga-root.spiga-tv-root { background: linear-gradient(135deg, #DCE7FB 0%, #EEF2FA 38%, #E6F4EC 70%, #FBF1DC 100%); }
 .tv-fit .card { border-radius: 22px; border: 1px solid rgba(255, 255, 255, .9); background: linear-gradient(180deg, #FFFFFF 0%, #FAFCFF 100%);
     box-shadow: 0 2px 4px rgba(16, 24, 40, .06), 0 10px 28px rgba(30, 58, 138, .12); }
 .tv-fit .card:hover, .tv-fit .kpi:hover { translate: none; }

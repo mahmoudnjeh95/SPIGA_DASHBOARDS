@@ -192,8 +192,31 @@ window.spigaTvFit = (function () {
         blocks.forEach(function (b) { b.el.style.height = Math.floor(b.take) + "px"; });
     }
 
+    // The TV is always light, whatever the theme of the account. Set on the
+    // root itself, not only with :has() in the styles: a TV's own browser may
+    // be too old for it. Leaving the TV gives the account its theme back.
+    function light(v) {
+        var root = v ? v.closest(".spiga-root") : document.querySelector(".spiga-root.spiga-tv-root");
+        if (!root) return;
+        if (!v) {
+            root.classList.remove("spiga-tv-root");
+            document.documentElement.style.colorScheme = "";
+            if (root.__spTheme) root.setAttribute("data-theme", root.__spTheme);
+            root.__spTheme = null;
+            return;
+        }
+        root.classList.add("spiga-tv-root");
+        document.documentElement.style.colorScheme = "only light"; // nor a browser's own dark mode
+        var theme = root.getAttribute("data-theme");
+        if (theme !== "light") {
+            root.__spTheme = theme;
+            root.setAttribute("data-theme", "light");
+        }
+    }
+
     function fit() {
         var v = view();
+        light(v);
         if (!v) return;
         var z = Math.min(window.innerWidth / W, window.innerHeight / H);
         v.style.zoom = z.toFixed(4);
@@ -235,6 +258,9 @@ window.spigaTvFit = (function () {
                 if (t && !t.closest(".chart-plot, .kpi .v, .tv-bar, .dk-timer")) { queue(); return; }
             }
         }).observe(document.body, { childList: true, subtree: true, characterData: true });
+        // The account's theme written again (Blazor): light again.
+        new MutationObserver(function () { var v = view(); if (v) light(v); })
+            .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-theme"] });
         window.addEventListener("resize", queue);
         // A figure that grew (data read again) without a new block.
         setInterval(function () {
