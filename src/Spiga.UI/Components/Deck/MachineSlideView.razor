@@ -209,7 +209,7 @@ else if (m.Charts is { } c)
                                 <td class="r">@Fmt.Num(w.TotalBags)</td>
                                 <td class="r">@KpiCalculator.FormatMass(w.ProductionKg)</td>
                                 <td class="r">@(w.AvgWeight is { } a ? a.ToString("N1", Fmt.French) + " g" : Fmt.Missing)</td>
-                                <td class="r"><span class="chip @Fmt.Css(w.DeviationSeverity)">@Fmt.Grams(w.DeviationGrams)</span> <small>@Fmt.SignedPct(w.DeviationPercent)</small></td>
+                                <td class="r"><span class="chip @Fmt.Css(w.DeviationSeverity)">@Fmt.SignedGrams(w.DeviationGrams)</span> <small>@Fmt.SignedPct(w.DeviationPercent)</small></td>
                                 <td class="r">@w.GiveawayText</td>
                                 <td class="r"><span class="chip @Fmt.Css(w.TrsSeverity)">@Fmt.Pct(w.TrsPercent)</span></td>
                             </tr>

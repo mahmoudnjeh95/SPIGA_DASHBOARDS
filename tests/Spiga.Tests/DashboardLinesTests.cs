@@ -163,6 +163,15 @@ public class DashboardLinesTests
     }
 
     [Fact]
+    public void An_average_weight_has_no_sign_a_deviation_has_one()
+    {
+        Assert.Equal("802,7 g", Fmt.Grams(802.7));
+        Assert.Equal("+2,7 g", Fmt.SignedGrams(2.7));
+        Assert.Equal("-2,7 g", Fmt.SignedGrams(-2.7));
+        Assert.Equal(Fmt.Missing, Fmt.Grams(null));
+    }
+
+    [Fact]
     public void A_line_chosen_reads_as_its_name_on_the_slides()
     {
         var filter = new DashboardFilter { MachineIds = new[] { "CC03", "CC04" }, MachineNames = new[] { "RICC A CC1", "RICC B CC1" }, ScopeLabel = "Ligne CC1", ShiftId = 1 };

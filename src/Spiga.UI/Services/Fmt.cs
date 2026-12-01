@@ -16,7 +16,12 @@ public static class Fmt
     public static string SignedPct(double? value, int decimals = 2)
         => value is { } v ? (v > 0 ? "+" : "") + v.ToString("N" + decimals, French) + " %" : Missing;
 
+    // A weight ("1 003,4 g"), never signed.
     public static string Grams(double? value)
+        => value is { } v ? v.ToString("N1", French) + " g" : Missing;
+
+    // A deviation from a weight ("+3,4 g").
+    public static string SignedGrams(double? value)
         => value is { } v ? (v > 0 ? "+" : "") + v.ToString("N1", French) + " g" : Missing;
 
     public static string Num(double? value, int decimals = 0)
