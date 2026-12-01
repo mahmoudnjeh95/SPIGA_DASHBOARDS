@@ -53,7 +53,7 @@
             <Stops />
             break;
         default:
-            <ClassicDashboard Tv="true" InKiosk="true" OnLeave="OnLeave" LeaveLabel="@LeaveLabel" />
+            <ClassicDashboard Tv="true" InKiosk="true" ScreenKind="@(Kiosk ? "kiosk" : "tv")" OnLeave="OnLeave" LeaveLabel="@LeaveLabel" />
             break;
     }
 </main>

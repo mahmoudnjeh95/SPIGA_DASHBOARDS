@@ -26,6 +26,7 @@ else
                 <p>@(_slides.Count == 0 ? "" : $"{_index + 1} / {_slides.Count} · {LabelOf(_slides[_index])}")</p>
             </div>
             <div class="head-tools">
+                <button type="button" class="bar" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
                 <a class="bar" href="@HistoryLink">@Icons.Svg("clock")Historique</a>
                 @if (!Desktop.IsAvailable && Actor.CanEverywhere(Perm.EcranTv))
                 {
@@ -160,6 +161,7 @@ else
                 <span class="tv-shift @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges"><span class="dot"></span>@_shiftLabel</span>
             }
             <span class="tv-clock">@Deck.Now.ToString("dd/MM/yyyy  HH:mm")</span>
+            <button type="button" class="bar small" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
             <button type="button" class="bar small" onclick="spigaTv.fullscreen()">Plein écran</button>
             @if (InKiosk && OnLeave.HasDelegate)
             {
@@ -174,10 +176,14 @@ else
 
     <Flash Error="@Error" Info="@Info" />
 
+    @if (_picking)
+    {
+        <SlidePicker Plant="_all" Choice="_choice" LabelOf="LabelOf" PlantSeconds="Deck.SecondsFor" Screen="Session.IsScreen" Error="@_pickError" OnSave="SaveSlidesAsync" OnClose="() => _picking = false" />
+    }
 
     @if (_slides.Count == 0 && !_loading)
     {
-        <div class="card"><p class="empty">Aucune diapositive pour ces filtres.</p></div>
+        <div class="card"><p class="empty">@(_chosenOut > 0 && _all.Count > 0 ? "Aucune de vos diapositives pour ces filtres." : "Aucune diapositive pour ces filtres.")</p></div>
     }
     else if (_content == null)
     {
@@ -236,7 +242,7 @@ else
     @* Stop pop-up (kiosk: StopAlertPopup): the lines stopped with no cause
        yet. Comes up when a new one appears, then as a reminder every 30 min
        while any is left, and goes away after 20 s or a click. *@
-    @if (_alert is { Count: > 0 } alert)
+    @if (_alert is { Count: > 0 } alert && !_picking)
     {
         <div class="dk-alert" role="alert" @onclick="DismissAlert">
             <div class="dk-alert-head">
@@ -264,6 +270,9 @@ else
 
     // Shown inside KioskScreen (its own bar leaves the screen): no « Quitter ».
     [Parameter] public bool InKiosk { get; set; }
+    // "kiosk" or "tv": on a hall screen (no account), each window of the PC
+    // keeps its own slides.
+    [Parameter] public string ScreenKind { get; set; } = "tv";
     [Parameter] public EventCallback OnLeave { get; set; }
     [Parameter] public string LeaveLabel { get; set; } = "Quitter";
 
@@ -326,6 +335,17 @@ else
 
     private List<Machine> _machines = new();
     private List<SlideDescriptor> _slides = new();
+
+    // « Mes diapositives »: the choice of the account (of this PC's window on
+    // a hall screen), and every slide it may choose from (the deck without
+    // the page's filters, in the plant's order).
+    private SlideChoice _choice = new();
+    private List<SlideDescriptor> _all = new();
+    private string SlidesLabel => Session.IsScreen ? "Diapositives" : "Mes diapositives";
+    private bool _picking;
+    private string? _pickError;
+    private int _chosen;
+    private int _chosenOut;
     private int _index;
     private object? _content;
     private string _contentKey = "";
@@ -395,6 +415,7 @@ else
         var today = Deck.Now.Date;
         (_from, _to) = (today.AddDays(-7), today);
         await Run(async () => _machines = await Deck.MachinesAsync(Actor));
+        await ReadChoiceAsync();
         Rebuild();
         _canEditNote = DashboardDeckService.CanEditNote(Actor);
         await RefreshSideAsync();
@@ -416,7 +437,11 @@ else
     {
         var key = _slides.Count > _index ? _slides[_index].Key : null;
         // Every box unticked: nothing to show (no MachineIds would mean all).
-        _slides = SectorMachines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>() : Deck.Deck(_machines, Filter);
+        _all = Deck.Deck(_machines, new DashboardFilter());
+        _chosen = _choice.Apply(_all, _all).Count;
+        _chosenOut = _all.Count - _chosen;
+        _slides = SectorMachines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>()
+            : _choice.Apply(Deck.Deck(_machines, Filter), _all);
         _index = Math.Max(0, _slides.FindIndex(s => s.Key == key));
     }
 
@@ -431,6 +456,9 @@ else
             {
                 await InvokeAsync(async () =>
                 {
+                    // Out of the way of the slide list; shown its full time once closed.
+                    if (_picking)
+                        _alertSince = Deck.Now;
                     if (_alert != null && Deck.Now - _alertSince >= AlertShown)
                         DismissAlert();
                     if (Tv)
@@ -439,6 +467,9 @@ else
                     {
                         _sideTicks = 0;
                         await RefreshSideAsync();
+                        // Chosen again on another post of the account: followed here.
+                        if (await ReadChoiceAsync())
+                            await ApplyChoiceAsync();
                         // A wall screen nobody clicks: it stays signed in while shown.
                         if (Tv)
                             await Session.KeepAwakeAsync();
@@ -450,7 +481,7 @@ else
                     }
                     // Held while paused or while a chart is enlarged: the time
                     // stops where it is and goes on from there when it closes.
-                    var held = _paused || Ui.Enlarged.Count > 0;
+                    var held = _paused || _picking || Ui.Enlarged.Count > 0;
                     if (!held)
                         _elapsed += 1;
                     if (!held && _elapsed >= _seconds)
@@ -482,7 +513,7 @@ else
         if (!keepTimer)
         {
             _elapsed = 0;
-            _seconds = Deck.SecondsFor(slide);
+            _seconds = Deck.SecondsFor(slide, _choice);
         }
         _loading = true;
         try
@@ -545,6 +576,70 @@ else
     }
 
     private void TogglePause() => _paused = !_paused;
+
+    // ---------- Mes diapositives ----------
+
+    // True when the choice saved is no longer the one shown. Unreadable
+    // (application database down): the one shown stays.
+    private async Task<bool> ReadChoiceAsync()
+    {
+        if (Session.Actor == null)
+            return false;
+        var actor = Actor;
+        var before = _choice;
+        try
+        {
+            var read = await Deck.SlideChoiceAsync(actor, Client.Workstation, ScreenKind);
+            // Saved here meanwhile: what was read is older.
+            if (!ReferenceEquals(before, _choice) || read.Same(_choice))
+                return false;
+            _choice = read;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), choix des diapositives : " + ex.Message);
+            return false;
+        }
+    }
+
+    // The slide shown goes on when it is still in the choice.
+    private Task ApplyChoiceAsync()
+    {
+        var key = _slides.Count > _index ? _slides[_index].Key : null;
+        Rebuild();
+        if (_slides.Count <= _index || _slides[_index].Key != key)
+            return ShowAsync();
+        _seconds = Deck.SecondsFor(_slides[_index], _choice);
+        return Task.CompletedTask;
+    }
+
+    private void OpenPicker()
+    {
+        _pickError = null;
+        _picking = true;
+    }
+
+    private async Task SaveSlidesAsync(List<SlideSetting> rows)
+    {
+        _pickError = null;
+        if (Session.Actor == null)
+            return;
+        try
+        {
+            var choice = SlideChoice.Of(_all, rows, _choice);
+            await Deck.SaveSlideChoiceAsync(Actor, Client.Workstation, ScreenKind, choice);
+            _choice = choice;
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), choix des diapositives : " + ex);
+            _pickError = "Choix non enregistré : " + ex.Message;
+            return;
+        }
+        _picking = false;
+        await ApplyChoiceAsync();
+    }
 
     // ---------- note, stop pop-up ----------
 

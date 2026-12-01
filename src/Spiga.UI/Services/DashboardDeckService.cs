@@ -16,7 +16,8 @@ namespace Spiga.UI.Services;
 // read through repositories limited to the account's machines; a team-bound
 // account counts its team's postes only.
 public sealed partial class DashboardDeckService(
-    IDbConnectionFactory production, AppDbOptions appDb, AppSettings settings, TeamScheduleService teams, TimeProvider clock)
+    IDbConnectionFactory production, AppDbOptions appDb, AppSettings settings, TeamScheduleService teams, TimeProvider clock,
+    ISettingsStore store)
 {
     public static readonly string Permission = NativePages.Permission(NativePage.Dashboard);
 

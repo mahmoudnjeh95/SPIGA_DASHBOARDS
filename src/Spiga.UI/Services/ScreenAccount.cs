@@ -5,7 +5,8 @@ namespace Spiga.UI.Services;
 
 // Who a hall screen is (kiosk PC, TV window): no account, the dashboard of
 // the whole plant, its Historique and Arrêts, read and exported, nothing
-// written. The note, Paramètres and the rest need a real sign-in
+// written but the screen's own slides (DashboardDeckService.SlideChoiceAsync).
+// The note, Paramètres and the rest need a real sign-in
 // ("Se connecter" on the kiosk).
 public static class ScreenAccount
 {
