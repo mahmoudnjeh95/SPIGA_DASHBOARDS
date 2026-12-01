@@ -147,16 +147,19 @@ public class DashboardLinesTests
         var settings = new AppSettings();
         settings.DashboardLines = new List<DashboardLine> { new() { Name = "Z", Sector = "Couscous", MachineIds = { "CC01" } } };
         settings.WebSlides = new List<SlideSetting> { new() { Key = "usine", Enabled = false } };
+        settings.ShowWebStopAlerts = false;
 
         var other = new AppSettings();
         SharedSettings.Deserialize(SharedSettings.Serialize(settings))!.ApplyTo(other);
         Assert.Equal("Z", Assert.Single(other.DashboardLines).Name);
         Assert.False(Assert.Single(other.WebSlides).Enabled);
+        Assert.False(other.ShowWebStopAlerts);
 
         // Saved by a version that didn't know them (the kiosk before this one).
         SharedSettings.Deserialize("{\"StopThresholdMinutes\":5}")!.ApplyTo(other);
         Assert.Equal("Z", Assert.Single(other.DashboardLines).Name);
         Assert.Single(other.WebSlides);
+        Assert.False(other.ShowWebStopAlerts); // not in that copy: kept
     }
 
     [Fact]

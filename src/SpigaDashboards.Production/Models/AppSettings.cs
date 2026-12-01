@@ -262,6 +262,10 @@ public class AppSettings
     // minutes is listed as a stop (Arrets window / printed sheet).
     public int StopThresholdMinutes { get; set; } = 5;
 
+    // Stop pop-up of the web dashboard and TV screen (Paramètres > Affichage),
+    // shared: off = on none of them.
+    public bool ShowWebStopAlerts { get; set; } = true;
+
     // Stop pop-up (lines stopped with no cause yet), on this PC only: shown
     // or not, and where it was dragged to, as an offset from its place at the
     // top right of the slide (1600x900 canvas, same on the TV).

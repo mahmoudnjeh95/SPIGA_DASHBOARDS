@@ -46,6 +46,7 @@ public sealed class StationSettingsEditor(
     public List<SlideRow> Slides { get; } = new();
     public List<SlideRow> WebSlides { get; } = new();
     public int SlideDurationSeconds { get; set; }
+    public bool ShowWebStopAlerts { get; set; }
 
     // Paramètres > Lignes (web dashboard).
     public List<LineRow> Lines { get; } = new();
@@ -85,6 +86,7 @@ public sealed class StationSettingsEditor(
 
         SlideDurationSeconds = settings.SlideDurationSeconds;
         ShowStopAlerts = settings.ShowStopAlerts;
+        ShowWebStopAlerts = settings.ShowWebStopAlerts;
         ResetStopAlertPosition = false;
         DataRefreshMinutes = settings.DataRefreshIntervalMinutes;
         PdfDocumentPath = settings.PdfDocumentPath;
@@ -361,6 +363,7 @@ public sealed class StationSettingsEditor(
         }
 
         settings.SlideDurationSeconds = Math.Max(1, SlideDurationSeconds);
+        settings.ShowWebStopAlerts = ShowWebStopAlerts;
         settings.TeamRotation.TeamNames = TeamNames.Select(n => n.Trim()).ToArray();
         settings.TeamRotation.RotationStartDate = RotationStart.Date;
         settings.TeamRotation.Pattern = Roster.SelectMany(day => new[] { (1, day.Matin), (2, day.Soir), (3, day.Nuit) }

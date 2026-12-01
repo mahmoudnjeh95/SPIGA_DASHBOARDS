@@ -392,6 +392,9 @@ else
             }
         </div>
 
+        <h3 class="pe-sub">Alerte des arrêts (tableau de bord web et écran TV)</h3>
+        <label class="check"><input type="checkbox" @bind="Editor.ShowWebStopAlerts" /> Afficher l'alerte des arrêts sans cause (fenêtre rouge) sur tous les écrans web</label>
+
         <h3 class="pe-sub">Diapositives : ordre, affichage et durée</h3>
         <div class="segs" role="group" aria-label="Rotation" style="margin-bottom:8px">
             <button type="button" class="seg @(_webDeck ? "on" : "")" aria-pressed="@_webDeck" @onclick="() => _webDeck = true">Tableau de bord web et écran TV</button>

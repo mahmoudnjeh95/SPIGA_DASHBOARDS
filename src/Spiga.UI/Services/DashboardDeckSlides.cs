@@ -287,10 +287,11 @@ public sealed partial class DashboardDeckService
     // ---- stop alert, sticky note ----
 
     // Lines of the account stopped with no cause yet, oldest first
-    // (Paramètres: alerts on, machine not hidden). Empty when alerts are off.
+    // (Paramètres: alerts on, machine not hidden). Empty when alerts are off,
+    // on every web screen (ShowWebStopAlerts) or on this PC (ShowStopAlerts).
     public async Task<List<OngoingStop>> UnqualifiedStopsAsync(Actor actor)
     {
-        if (!settings.ShowStopAlerts)
+        if (!settings.ShowStopAlerts || !settings.ShowWebStopAlerts)
             return new List<OngoingStop>();
         var allowed = (await MachinesAsync(actor)).Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stops = await OngoingStopService.GetAsync(Repository(actor), settings);

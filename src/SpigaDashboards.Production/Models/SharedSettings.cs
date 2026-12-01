@@ -34,6 +34,9 @@ public class SharedSettings
     // before they existed: kept as they are.
     public List<DashboardLine>? DashboardLines { get; set; }
     public List<SlideSetting>? WebSlides { get; set; }
+    // Stop pop-up of the web dashboard and TV. null = saved by a version
+    // before it could be turned off: kept as it is.
+    public bool? ShowWebStopAlerts { get; set; }
 
     public static SharedSettings From(AppSettings settings) => new()
     {
@@ -51,6 +54,7 @@ public class SharedSettings
         StopTicker = settings.StopTicker,
         DashboardLines = settings.DashboardLines,
         WebSlides = settings.WebSlides,
+        ShowWebStopAlerts = settings.ShowWebStopAlerts,
     };
 
     public void ApplyTo(AppSettings settings)
@@ -77,6 +81,8 @@ public class SharedSettings
             settings.DashboardLines = DashboardLines;
         if (WebSlides != null)
             settings.WebSlides = WebSlides;
+        if (ShowWebStopAlerts is bool alerts)
+            settings.ShowWebStopAlerts = alerts;
     }
 
     public static string Serialize(AppSettings settings) => JsonSerializer.Serialize(From(settings));
