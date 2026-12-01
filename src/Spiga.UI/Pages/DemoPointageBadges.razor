@@ -1,0 +1,272 @@
+@page "/demo/pointage-badges"
+
+@* MAQUETTE (données fictives) : la feuille de pointage pré-remplie par les
+   badges ZKBioTime, avec le panneau « Propositions » qui explique les
+   badges inattendus (permutation, remplacement, renfort, heures sup.).
+   Rien n'est lu dans ZK ni enregistré : c'est pour valider l'écran. *@
+
+<style>
+    .zk-sync { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--fg2); }
+    .zk-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+    .pr-card { border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
+    .pr-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .pr-head h2 { margin: 0; }
+    .pr-head .sp { flex: 1; }
+    .pr-list { display: flex; flex-direction: column; gap: 8px; }
+    .pr { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--tile); transition: opacity .3s, background .3s; }
+    .pr.done { opacity: .55; background: var(--ok-soft); }
+    .pr.ignored { opacity: .45; }
+    .pr-ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; background: var(--accent-soft); }
+    .pr-ico.warn { background: var(--warn-soft); }
+    .pr-ico.bad { background: var(--bad-soft); }
+    .pr-ico.ok { background: var(--ok-soft); }
+    .pr-main b { font-size: 15px; }
+    .pr-main .why { display: block; color: var(--fg2); font-size: 13px; margin-top: 2px; }
+    .pr-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .conf { display: inline-flex; gap: 3px; margin-left: 8px; vertical-align: middle; }
+    .conf i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+    .conf.c3 i { background: var(--ok); }
+    .conf.c2 i:nth-child(-n+2) { background: var(--warn); }
+    .conf.c1 i:first-child { background: var(--bad); }
+    .badge-t { font-variant-numeric: tabular-nums; font-weight: 700; }
+    .badge-t.miss { color: var(--bad); }
+    .src { font-size: 11px; font-weight: 700; color: var(--fg3); margin-left: 6px; }
+    .demo-banner { font-size: 13px; }
+</style>
+
+<div class="head">
+    <div>
+        <span class="pre">Équipes</span><h1>Pointage <span class="chip acc">Maquette · badges ZKBioTime</span></h1>
+        <p>
+            Les heures viennent des <b>badges</b>. Vous ne traitez que les <b>propositions</b> ci-dessous
+            (personnes inattendues, absents, badges incomplets), puis <b>Valider le pointage</b>.
+        </p>
+    </div>
+    <span class="zk-sync"><span class="zk-dot"></span>ZKBioTime · dernier badge reçu il y a 1 min</span>
+</div>
+
+<div class="filters">
+    <div class="f">
+        <span>Jour</span>
+        <div class="segs"><button class="seg">Hier</button><button class="seg on">Aujourd'hui · 02/12</button></div>
+    </div>
+    <div class="f">
+        <span>Poste</span>
+        <div class="segs"><button class="seg on">Matin <span style="font-weight:400">06:00–14:00 · Équipe A</span></button></div>
+    </div>
+</div>
+
+<div class="notice info demo-banner">Données fictives, pour valider l'écran. Rien n'est lu dans ZK ni enregistré.</div>
+
+<section class="card pr-card">
+    <div class="pr-head">
+        <h2>Propositions <small>@_props.Count(p => p.State == 0) à traiter</small></h2>
+        <span class="sp"></span>
+        @{ var sure = _props.Where(p => p.State == 0 && p.Confidence == 3 && p.Ready).ToList(); }
+        <button type="button" class="bar acc" disabled="@(sure.Count == 0)" @onclick="() => sure.ForEach(Apply)">✓ Confirmer les propositions sûres (@sure.Count)</button>
+    </div>
+    <div class="pr-list">
+        @foreach (var p in _props)
+        {
+            <div class="pr @(p.State == 1 ? "done" : p.State == 2 ? "ignored" : "")">
+                <div class="pr-ico @p.Tone">@p.Icon</div>
+                <div class="pr-main">
+                    <b>@p.Title</b>
+                    <span class="conf c@(p.Confidence)" title="Confiance"><i></i><i></i><i></i></span>
+                    <span class="why">@p.Why</span>
+                </div>
+                <div class="pr-acts">
+                    @if (p.State == 1)
+                    {
+                        <span class="chip ok">Confirmé</span>
+                        <button type="button" class="link" @onclick="() => Undo(p)">Annuler</button>
+                    }
+                    else if (p.State == 2)
+                    {
+                        <span class="chip">Ignoré</span>
+                        <button type="button" class="link" @onclick="() => p.State = 0">Rétablir</button>
+                    }
+                    else
+                    {
+                        @if (p.Kind == "renfort")
+                        {
+                            <select class="pt-machine" value="@p.Choice" @onchange="e => p.Choice = e.Value?.ToString()">
+                                <option value="">Machine…</option>
+                                <option value="PL02">PL02 · en marche, personne</option>
+                                <option value="PC03">PC03</option>
+                                <option value="CC02">CC02</option>
+                            </select>
+                        }
+                        else if (p.Kind == "absent")
+                        {
+                            <select class="pt-abs @(p.Choice != null ? "on" : "")" value="@p.Choice" @onchange="e => p.Choice = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString()">
+                                <option value="">Code…</option>
+                                <option value="A">A · Absent</option>
+                                <option value="M">M · Maladie</option>
+                                <option value="AT">AT · Accident de travail</option>
+                                <option value="C">C · Congé</option>
+                            </select>
+                        }
+                        <button type="button" class="pt-ok" disabled="@(!p.Ready)" @onclick="() => Apply(p)">✓ Confirmer</button>
+                        <button type="button" class="link" title="Ouvrir le sélecteur, pré-rempli">✎ Autre</button>
+                        <button type="button" class="link danger" @onclick="() => p.State = 2">Ignorer</button>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+<section class="card pt-card">
+    <div class="pt-tools">
+        <div class="segs"><button class="seg on">Tous (@_rows.Count)</button><button class="seg">À traiter (@_rows.Count(r => r.Status == "todo"))</button></div>
+        <span class="sp"></span>
+        <span class="chip warn">Brouillon, à valider</span>
+    </div>
+    <div class="scroll">
+        <table class="t pt">
+            <thead><tr><th>Nom et prénom</th><th>Badges ZK</th><th>Présence</th><th>Heures retenues</th><th>Poste tenu</th></tr></thead>
+            <tbody>
+                @foreach (var r in _rows)
+                {
+                    <tr class="@(r.Status switch { "ok" => "pt-present", "abs" => "pt-absent", "away" => "pt-ailleurs", _ => "pt-aconfirmer" })">
+                        <td>
+                            @r.Name
+                            <small>@r.Function@(r.Tag != null ? " · " : "")@if (r.Tag != null){<span class="chip acc">@r.Tag</span>}</small>
+                        </td>
+                        <td class="nowrap">
+                            <span class="badge-t @(r.In == null ? "miss" : "")">@(r.In ?? "—")</span> →
+                            <span class="badge-t @(r.Out == null ? "miss" : "")">@(r.Out ?? "—")</span>
+                        </td>
+                        <td class="nowrap">
+                            @switch (r.Status)
+                            {
+                                case "ok": <span class="chip ok">Badgé</span> break;
+                                case "abs": <span class="chip bad">@r.Note</span> break;
+                                case "away": <span class="chip acc">@r.Note</span> break;
+                                default: <span class="chip warn">@r.Note</span> break;
+                            }
+                        </td>
+                        <td class="nowrap">
+                            @if (r.Hours != null)
+                            {
+                                <span class="pt-hours-ro">@r.Hours</span><span class="src">badge</span>
+                                @if (r.Late != null) { <small class="warn-t">@r.Late</small> }
+                            }
+                        </td>
+                        <td>@r.Post</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="pt-add">
+        <span class="sp"></span>
+        <button type="button" class="bar acc" disabled="@(_props.Any(p => p.State == 0))"
+                title="Toutes les propositions doivent être traitées">Valider le pointage</button>
+    </div>
+</section>
+
+@code {
+    private sealed class Prop
+    {
+        public string Kind = "", Icon = "", Tone = "", Title = "", Why = "";
+        public int Confidence;
+        public int State; // 0 à traiter, 1 confirmé, 2 ignoré
+        public string? Choice;
+        public bool Ready => Kind is not ("renfort" or "absent") || !string.IsNullOrEmpty(Choice);
+        public Action<Prop>? OnApply, OnUndo;
+    }
+
+    private sealed class Row
+    {
+        public string Name = "", Function = "", Post = "", Status = "ok", Note = "";
+        public string? Tag, In, Out, Hours, Late;
+        public Row Clone() => (Row)MemberwiseClone();
+    }
+
+    private List<Row> _rows = new();
+    private List<Prop> _props = new();
+
+    protected override void OnInitialized()
+    {
+        _rows = new()
+        {
+            new() { Name = "Mohamed Ayari", Function = "Chef de ligne", In = "05:51", Out = "14:04", Hours = "06:00 – 14:00", Post = "Ligne 1" },
+            new() { Name = "Sami Kefi", Function = "Conducteur", Post = "PC02", Status = "todo", Note = "Badgé ailleurs" },
+            new() { Name = "Hédi Mansour", Function = "Conducteur", Post = "PC03", Status = "todo", Note = "Aucun badge" },
+            new() { Name = "Yassine Ben Ali", Function = "Conducteur", In = "06:23", Out = "14:02", Hours = "06:23 – 14:00", Late = "retard 23 min", Post = "CC02" },
+            new() { Name = "Rim Gharbi", Function = "Aide", In = "05:56", Status = "todo", Note = "Sortie manquante", Post = "PC02" },
+            new() { Name = "Amira Saidi", Function = "Aide", In = "05:48", Out = "14:01", Hours = "06:00 – 14:00", Post = "PL02" },
+            new() { Name = "Fathi Jlassi", Function = "Aide", In = "05:58", Out = "16:10", Hours = "06:00 – 16:10", Late = "2 h 10 en heures sup.", Post = "CC02" },
+            new() { Name = "Ali Ben Salah", Function = "Conducteur", Tag = "Éq. B", In = "05:52", Out = "14:03", Status = "todo", Note = "Inattendu", Post = "?" },
+            new() { Name = "Nour Trabelsi", Function = "Conducteur", Tag = "Éq. C", In = "05:57", Out = "14:00", Status = "todo", Note = "Inattendu", Post = "?" },
+            new() { Name = "Karim Selmi", Function = "Aide", Tag = "Éq. D", In = "06:04", Out = "14:05", Status = "todo", Note = "Inattendu", Post = "?" },
+        };
+        Row R(string n) => _rows.First(r => r.Name == n);
+
+        _props = new()
+        {
+            new()
+            {
+                Kind = "perm", Icon = "⇄", Title = "Permutation : Ali Ben Salah (Éq. B) ↔ Sami Kefi", Confidence = 3,
+                Why = "Ali a badgé 05:52 ici ; Sami, attendu ici, a badgé 13:54 au poste Après-midi de l'équipe B, celui d'Ali. Même fonction (Conducteur).",
+                OnApply = _ =>
+                {
+                    var a = R("Ali Ben Salah"); a.Status = "ok"; a.Hours = "06:00 – 14:00"; a.Post = "PC02 (à la place de Sami)"; a.Tag = "Renfort · Éq. B · ⇄ Permuté";
+                    var s = R("Sami Kefi"); s.Status = "away"; s.Note = "⇄ Permuté · Éq. B"; s.In = "13:54"; s.Out = "22:06";
+                },
+            },
+            new()
+            {
+                Kind = "repl", Icon = "👤", Tone = "warn", Title = "Remplacement : Nour Trabelsi (Éq. C) remplace Hédi Mansour sur PC03", Confidence = 2,
+                Why = "Hédi n'a aucun badge aujourd'hui ; Nour (repos ce jour) a badgé 05:57. Même fonction. Seul absent Conducteur du poste.",
+                OnApply = _ => { var n = R("Nour Trabelsi"); n.Status = "ok"; n.Hours = "06:00 – 14:00"; n.Post = "PC03 (remplace Hédi Mansour)"; n.Tag = "Renfort · Éq. C · jour de repos"; },
+            },
+            new()
+            {
+                Kind = "absent", Icon = "✕", Tone = "bad", Title = "Absence : Hédi Mansour — aucun badge", Confidence = 3,
+                Why = "Aucun badge sur aucun terminal depuis hier 22:00. Choisissez le code.",
+                OnApply = p => { var h = R("Hédi Mansour"); h.Status = "abs"; h.Note = p.Choice + " · absent"; },
+            },
+            new()
+            {
+                Kind = "renfort", Icon = "＋", Title = "Renfort : Karim Selmi (Éq. D)", Confidence = 3,
+                Why = "Badgé 06:04, aucun absent Aide à remplacer. PL02 tourne depuis 06:10 sans aide affectée (stats).",
+                Choice = "PL02",
+                OnApply = p => { var k = R("Karim Selmi"); k.Status = "ok"; k.Hours = "06:04 – 14:00"; k.Post = p.Choice!; k.Tag = "Renfort · Éq. D"; },
+            },
+            new()
+            {
+                Kind = "out", Icon = "⏱", Tone = "warn", Title = "Badge incomplet : Rim Gharbi — sortie manquante", Confidence = 2,
+                Why = "Entrée 05:56, pas de sortie. Proposition : sortie à la fin du poste, 14:00 (oubli de badge).",
+                OnApply = _ => { var r = R("Rim Gharbi"); r.Status = "ok"; r.Hours = "06:00 – 14:00"; r.Late = "sortie saisie (oubli de badge)"; },
+            },
+        };
+        _snapshot = Snapshot();
+    }
+
+    private Dictionary<string, Row> _snapshot = new();
+
+    private Dictionary<string, Row> Snapshot() => _rows.ToDictionary(r => r.Name, r => r.Clone());
+
+    private void Apply(Prop p)
+    {
+        p.OnApply?.Invoke(p);
+        p.State = 1;
+    }
+
+    private void Undo(Prop p)
+    {
+        // Maquette : on remet toutes les lignes, puis on rejoue les autres propositions confirmées.
+        p.State = 0;
+        var keep = _props.Where(x => x.State == 1).ToList();
+        foreach (var r in _rows)
+        {
+            var o = _snapshot[r.Name];
+            r.Status = o.Status; r.Note = o.Note; r.Tag = o.Tag; r.In = o.In; r.Out = o.Out; r.Hours = o.Hours; r.Late = o.Late; r.Post = o.Post;
+        }
+        foreach (var x in keep)
+            x.OnApply?.Invoke(x);
+    }
+}
