@@ -1,0 +1,81 @@
+@* « Mes diapositives »: which slides of the dashboard and of the Écran TV
+   this account sees (ClassicDashboard). Nothing changes until « Enregistrer ».
+   Échap or a click outside closes it. *@
+@using SpigaDashboards.App.ViewModels.Slides
+
+<div class="emp-modal" @onclick="OnClose">
+    <div class="sp-pick" @onclick:stopPropagation="true" @onkeydown="Key" tabindex="-1" @ref="_box" role="dialog" aria-modal="true" aria-label="Mes diapositives">
+        <div class="sp-pick-head">
+            <div>
+                <h2>Mes diapositives</h2>
+                <p>Votre choix, pour le tableau de bord et l'écran TV, sur tous vos postes.</p>
+            </div>
+            <button type="button" class="bar small" @onclick="OnClose" aria-label="Fermer">✕</button>
+        </div>
+        <div class="sp-pick-tools">
+            <button type="button" class="link" @onclick="_hidden.Clear">Toutes</button>
+            <button type="button" class="link" @onclick="() => _hidden.UnionWith(Slides.Select(s => s.Key))">Aucune</button>
+            <span>@Shown / @Slides.Count affichée(s)</span>
+        </div>
+        @* The scroll on its own box: columns in a box of limited height overflow sideways. *@
+        <div class="sp-pick-list"><div class="sp-pick-cols">
+            @foreach (var slide in Slides)
+            {
+                <label class="check"><input type="checkbox" checked="@(!_hidden.Contains(slide.Key))" @onchange="e => Tick(slide.Key, e.Value is true)" /> @LabelOf(slide)</label>
+            }
+        </div></div>
+        @if (Shown == 0)
+        {
+            <p class="sp-pick-warn">Choisissez au moins une diapositive.</p>
+        }
+        @if (Error != null)
+        {
+            <p class="sp-pick-warn">@Error</p>
+        }
+        <div class="q-actions">
+            <button type="button" class="bar acc" disabled="@(Shown == 0 || _saving)" @onclick="SaveAsync">Enregistrer</button>
+            <button type="button" class="bar" @onclick="OnClose">Annuler</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    // Every slide the account may see, without the page's filters.
+    [Parameter, EditorRequired] public IReadOnlyList<SlideDescriptor> Slides { get; set; } = Array.Empty<SlideDescriptor>();
+    [Parameter, EditorRequired] public IReadOnlyCollection<string> Hidden { get; set; } = Array.Empty<string>();
+    [Parameter, EditorRequired] public Func<SlideDescriptor, string> LabelOf { get; set; } = s => s.Key;
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback<IReadOnlyCollection<string>> OnSave { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private HashSet<string> _hidden = new();
+    private ElementReference _box;
+    private bool _saving;
+
+    private int Shown => Slides.Count(s => !_hidden.Contains(s.Key));
+
+    protected override void OnInitialized() => _hidden = Hidden.ToHashSet();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _box.FocusAsync();
+    }
+
+    private void Tick(string key, bool on)
+    {
+        if (on)
+            _hidden.Remove(key);
+        else
+            _hidden.Add(key);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        await OnSave.InvokeAsync(_hidden);
+        _saving = false;
+    }
+
+    private Task Key(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

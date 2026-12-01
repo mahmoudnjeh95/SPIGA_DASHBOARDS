@@ -41,4 +41,7 @@ public static class SettingKeys
     public const string OvertimeRule = "pointage.heures-sup";
     public const string AttentionRules = "vue-ensemble.a-traiter";
     public const string PermutationRule = "pointage.permutation";
+
+    // One account's own choice of dashboard slides.
+    public static string UserSlides(int userId) => $"tableau-de-bord.diapositives.{userId}";
 }
