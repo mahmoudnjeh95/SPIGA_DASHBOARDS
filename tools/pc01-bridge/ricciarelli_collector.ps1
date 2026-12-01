@@ -306,6 +306,17 @@ public static class SpigaNet {
   if($rc -ne 0){ throw "cannot connect $share as $user (Windows error $rc)" }
 }
 
+# Close the share at the end of every run. Each run is a new logon, and a Windows 10
+# panel accepts only 20 incoming sessions: left open, they fill up and every later
+# connection fails with error 71 or 59 (RIC2, 2026-12-01).
+function Disconnect-Share {
+  if(-not ('SpigaNet' -as [type])){ return }
+  $parts = $LogShare -split '\\' | Where-Object { $_ }
+  foreach($n in @("\\$($parts[0])\$($parts[1])", "\\$($parts[0])\IPC`$")){
+    [void][SpigaNet]::WNetCancelConnection2($n, 0, $true)
+  }
+}
+
 function Open-Shared([string]$path){ [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite') }
 
 # First 64 chars of a log file: identifies it across the hourly rotation.
@@ -489,8 +500,11 @@ if($Loop){
   $mutex = New-Object System.Threading.Mutex($false,("Global\SpigaRicciarelli_{0}" -f $Line))
   if(-not $mutex.WaitOne(0)){ Log "another collector instance ($Line) already running; exiting." 'WARN'; return }
   Log "=== Ricciarelli collector ($Line $Ip`:$Port) starting  Write=$Write Interval=${IntervalSec}s ==="
-  while($true){ try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' }; Start-Sleep -Seconds $IntervalSec }
+  while($true){
+    try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' } finally { if($Source -eq 'Log'){ Disconnect-Share } }
+    Start-Sleep -Seconds $IntervalSec
+  }
 } else {
   Log "=== Ricciarelli collector ($Line $Ip`:$Port) one-shot  Write=$Write ==="
-  try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' }
+  try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' } finally { if($Source -eq 'Log'){ Disconnect-Share } }
 }
