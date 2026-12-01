@@ -105,7 +105,7 @@ public class MachineDaySlideViewModel
             OngoingStop = ongoingStop,
             Recovery = ongoingStop == null ? OngoingStopService.RecentRecovery(machine.MachineId) : null,
             CurrentProduction = status?.CurrentProduction,
-            CurrentProductionLabel = FormatProduction(status?.CurrentProduction, allLots),
+            CurrentProductionLabel = FormatProduction(status?.CurrentProduction, allLots, machine.MachineId),
             FilterLabel = filter.Describe(),
             Main = ShiftSummaryViewModel.Build(mainId, date, withCharts: true,
                 isRunning: !previousShift && mainId == currentShiftId, lots, teamSchedule, now, trsBand, weightBand, lotSpans, earlierLots),
@@ -118,10 +118,10 @@ public class MachineDaySlideViewModel
     // Same French number format as the tiles (WPF bindings use fr-FR, see App).
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
-    internal static string FormatProduction(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots)
+    internal static string FormatProduction(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots, string machineId = "")
     {
         if (production == null)
-            return "Aucune donnée reçue de StatsViewer depuis 6 h";
+            return $"Aucune donnée reçue {Machine.DataSourceLabel(machineId)} depuis 6 h";
 
         var state = production.IsTerminated ? "Terminée" : "En cours";
         // Lots of this production in the loaded period first (real lot

@@ -125,7 +125,7 @@ public class MachinePeriodSlideViewModel
             OngoingStop = ongoingStop,
             Recovery = ongoingStop == null ? OngoingStopService.RecentRecovery(machine.MachineId) : null,
             CurrentProduction = status?.CurrentProduction,
-            CurrentProductionLabel = MachineDaySlideViewModel.FormatProduction(status?.CurrentProduction, allLots),
+            CurrentProductionLabel = MachineDaySlideViewModel.FormatProduction(status?.CurrentProduction, allLots, machine.MachineId),
             Kpis = kpis,
             TrsTarget = trsTarget,
             TrsSeverity = KpiCalculator.TrsSeverity(kpis.TrsPercent, trsBand),
