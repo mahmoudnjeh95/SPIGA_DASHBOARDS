@@ -5,6 +5,7 @@
 @inject ClientInfo Client
 @inject PlantData Plant
 @inject UiState Ui
+@inject IJSRuntime TvJs
 @implements IDisposable
 @using SpigaDashboards.App.ViewModels
 @using SpigaDashboards.App.ViewModels.Slides
@@ -485,7 +486,13 @@ else
                     if (!held)
                         _elapsed += 1;
                     if (!held && _elapsed >= _seconds)
-                        await StepAsync(1);
+                    {
+                        // Écran TV: a slide too full for the screen is shown in steps, each its full time.
+                        if (Tv && await NextTvStepAsync())
+                            _elapsed = 0;
+                        else
+                            await StepAsync(1);
+                    }
                     else if (Deck.Now - _loadedAt > TimeSpan.FromMinutes(Math.Max(1, Deck.Settings.DataRefreshIntervalMinutes)))
                         await ShowAsync(keepTimer: true);
                     else
@@ -558,6 +565,18 @@ else
         {
             if (version == _version)
                 _loading = false;
+        }
+    }
+
+    private async Task<bool> NextTvStepAsync()
+    {
+        try
+        {
+            return await TvJs.InvokeAsync<bool>("spigaTvFit.next");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+            return false; // the rotation never stops for it
         }
     }
 

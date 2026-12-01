@@ -137,6 +137,255 @@ window.spigaChart = (function () {
         };
     }
 
+    // ---------- Écran TV (.tv-fit): the same chart, readable from 6 to 8 m ----------
+    function onTv(el, spec) { return !spec.big && spec.kind !== "heat" && !!el.closest(".tv-fit"); }
+
+    function rgb(c) {
+        var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(c);
+        if (m) return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+        m = /rgba?\(([^,]+),([^,]+),([^,)]+)/.exec(c);
+        return m ? [+m[1], +m[2], +m[3]] : [80, 80, 80];
+    }
+    function lum(c) {
+        var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+    function light(c) { return "rgb(" + rgb(c).map(function (x) { return Math.round(x + (255 - x) * 0.22); }).join(",") + ")"; }
+    function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+    // The series' colour, moved away from the card's until it reads on it.
+    function ink(c, ground) {
+        var v = rgb(c), g = rgb(ground), to = lum(g) > 0.4 ? 0 : 255;
+        for (var i = 0; i < 20 && contrast(v, g) < 6; i++) v = v.map(function (x) { return Math.round(x + (to - x) * 0.12); });
+        return "rgb(" + v.join(",") + ")";
+    }
+
+    // One or two days on a curve is a lone dot: wide bars with their value
+    // until there are three (the user's own choice of kind stays).
+    function tvSpec(spec) {
+        if (!spec.auto || spec.times || !spec.cats || spec.cats.length > 2 || spec.min > 0) return spec;
+        var copy = Object.assign({}, spec);
+        copy.series = spec.series.map(function (s) {
+            return s.own == null && (s.kind === "line" || s.kind === "area") && !s.step ? Object.assign({}, s, { kind: "bar" }) : s;
+        });
+        return copy;
+    }
+
+    // "Cible 65 %" on two lines, its value taken from the line when its name has none.
+    function refText(s, value) {
+        var m = /^(\D+?)\s+(\d.*)$/.exec(s.name);
+        return m ? m[1] + "\n" + m[2] : value == null ? s.name : s.name + "\n" + value;
+    }
+
+    // The values of curves (and of bars too close together), one by one: the
+    // last of each series first, then its highest and lowest, then the
+    // others; above its point, under it or a little further, wherever it
+    // touches no other; else left out (never one over another).
+    function place(list, opt, spec, g) {
+        var taken = [], todo = [], pw = g.w - g.left - g.right, ph = g.h - g.head - g.foot;
+        var t0 = Infinity, t1 = -Infinity;
+        if (spec.times) spec.series.forEach(function (s) { s.data.forEach(function (d) { t0 = Math.min(t0, d[0]); t1 = Math.max(t1, d[0]); }); });
+        // Not over the name of a target, nor (if it can be helped) over a curve.
+        var curves = [];
+        function yOf(v) { return g.head + (g.hi - v) / Math.max(1e-9, g.hi - g.lo) * ph; }
+        spec.series.forEach(function (s) {
+            var vals = s.data.filter(function (d) { return typeof d[1] === "number"; });
+            if (s.kind === "ref" && g.right > 24 && vals.length) {
+                var ty = yOf(vals[0][1]);
+                taken.push({ l: g.w - g.right + 2, r: g.w, t: ty - 34, b: ty + 34 });
+            }
+        });
+        function onCurve(r) { return curves.some(function (c) { return c[0] > r.l + 4 && c[0] < r.r - 4 && c[1] > r.t + 5 && c[1] < r.b - 5; }); }
+        var bar = 0;
+        list.forEach(function (e) {
+            var g0 = e.o.type === "bar" ? bar++ : -1;
+            e.s.data.forEach(function (d, k) {
+                if (typeof d[1] !== "number" || d[3] || d[2] == null || d[2] === "") return;
+                var rank = k === e.last ? 0 : k === e.max ? 1 : k === e.min ? 2 : 3;
+                var slot = pw / g.n;
+                var x = spec.times ? g.left + (t1 > t0 ? (d[0] - t0) / (t1 - t0) : 0.5) * pw
+                    : g0 >= 0 ? g.left + slot * (k + 0.09 + (g0 + 0.5) * 0.82 / g.groups) : g.left + slot * (k + 0.5);
+                var py = g.head + (g.hi - d[1]) / Math.max(1e-9, g.hi - g.lo) * ph;
+                todo.push({ e: e, k: k, rank: rank, x: x, y: py, text: d[2], neg: g0 >= 0 && d[1] < 0, bar: g0 >= 0 });
+            });
+        });
+        list.forEach(function (e) {
+            if (e.o.type === "bar") return;
+            var pts = todo.filter(function (t) { return t.e === e; });
+            pts.forEach(function (a, q) {
+                var b = pts[q + 1];
+                if (!b) { curves.push([a.x, a.y]); return; }
+                for (var f = 0; f < 1; f += 0.1) curves.push([a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f]);
+            });
+        });
+        // Evenly spread among the others: every 8th, every 4th, every 2nd.
+        function turn(k) { return k % 8 === 0 ? 0 : k % 4 === 0 ? 1 : k % 2 === 0 ? 2 : 3; }
+        todo.sort(function (a, b) { return a.rank - b.rank || turn(a.k) - turn(b.k) || a.k - b.k; });
+        todo.forEach(function (t) {
+            var item = t.e.o.data[t.k], fs = g.all ? g.fs : t.rank === 0 ? 36 : t.rank < 3 ? 32 : 28;
+            var tw = t.text.length * fs * 0.6 + 6, th = fs * 1.06, gap = 14;
+            var xs = [0];
+            if (t.x - tw / 2 < g.left + 2) xs = [g.left + 2 - (t.x - tw / 2)];
+            else if (t.x + tw / 2 > g.w - 4) xs = [g.w - 4 - (t.x + tw / 2)];
+            var up = -gap - th / 2, down = gap + th / 2;
+            var ys = t.neg ? [down] : t.bar ? [up] : [up, down, up - th * 0.7, down + th * 0.7, up - th * 1.4, down + th * 1.4];
+            // Free of any curve first; a key value may lie on one (it has its own ground).
+            var tries = t.bar ? ys.length : t.rank < 3 ? ys.length * 2 : ys.length;
+            for (var m = 0; m < tries; m++) {
+                var j = m % ys.length;
+                var cx = t.x + xs[0], cy = t.y + ys[j];
+                var r = { l: cx - tw / 2, r: cx + tw / 2, t: cy - th / 2, b: cy + th / 2 };
+                if (r.t < 0 || r.b > g.h - g.foot + (t.neg ? 12 : 4)) continue;
+                if (taken.some(function (q) { return r.l < q.r && r.r > q.l && r.t < q.b && r.b > q.t; })) continue;
+                if (!t.bar && m < ys.length && onCurve(r)) continue;
+                taken.push(r);
+                item.label = Object.assign(item.label || {}, { show: true, fontSize: fs, position: "inside", align: "center", verticalAlign: "middle", offset: [xs[0], ys[j]], backgroundColor: g.ground, borderRadius: 8, padding: [1, 4] });
+                if (t.bar) item.label = Object.assign(item.label, { position: t.neg ? "bottom" : "top", offset: [0, 0], backgroundColor: "transparent" });
+                return;
+            }
+            item.label = Object.assign(item.label || {}, { show: false });
+        });
+    }
+
+    function tvOption(el, spec, opt) {
+        var css = getComputedStyle(el);
+        var v = function (n, f) { return css.getPropertyValue(n).trim() || f; };
+        var fg = v("--fg", "#111"), fg2 = v("--fg2", "#444"), tile = v("--tile", "#fff");
+        var w = el.clientWidth || 600, h = el.clientHeight || 220, AXIS = 26;
+        var n = spec.times ? spec.series.reduce(function (m, s) { return Math.max(m, s.data.length); }, 1) : Math.max(1, spec.cats.length);
+        var measured = spec.series.filter(function (s) { return s.kind !== "ref" && s.own == null; });
+        var longest = 1;
+        measured.forEach(function (s) { s.data.forEach(function (d) { if (d[2] != null && d[2] !== "") longest = Math.max(longest, d[2].length); }); });
+        var right = 24;
+        spec.series.forEach(function (s) {
+            var vals = s.data.filter(function (d) { return typeof d[1] === "number"; });
+            if (s.kind !== "ref" || !vals.length || !vals.every(function (d) { return d[1] === vals[0][1]; })) return;
+            refText(s, vals[0][2]).split("\n").forEach(function (t) { right = Math.max(right, t.length * 16.5 + 22); });
+        });
+        var tickW = spec.ticks.reduce(function (m, t) { return Math.max(m, t.length); }, 1) * AXIS * 0.56 + 14;
+        var plot = Math.max(100, w - right - tickW), slot = plot / n;
+        var stacks = {}, groups = 0, stacked = false;
+        measured.forEach(function (s) {
+            if (s.kind !== "bar") return;
+            if (!s.stack) groups++;
+            else { stacked = true; if (!stacks[s.stack]) { stacks[s.stack] = 1; groups++; } }
+        });
+        var lines = measured.filter(function (s) { return s.kind !== "bar"; }).length, mixed = lines > 0 && groups > 0 && !stacked;
+        // The largest size at which every value has its place, else the key
+        // values only (last, highest, lowest) and the others that fit.
+        var width = function (fs) { return longest * fs * 0.56 + 8; };
+        var top = Math.max(28, Math.min(46, h / 6)), fs = 28, all = false;
+        for (var f = Math.floor(top); f >= 28; f -= 2)
+            if (width(f) * Math.max(1, groups) <= slot) { fs = f; all = true; break; }
+        if (lines > 1 && all) fs = Math.min(fs, Math.max(28, h / (lines * 3.2)));
+        var head = Math.round(fs + 16);
+
+        var y = opt.yAxis[0], ticks = spec.ticks.length;
+        var inner = Math.max(60, h - head - 50);
+        var every = Math.max(1, Math.ceil(ticks * (AXIS + 10) / inner));
+        y.axisLabel = Object.assign({}, y.axisLabel, {
+            color: fg2, fontSize: AXIS,
+            formatter: function (x) { var i = Math.round((x - spec.min) / spec.interval); return i % every === 0 && spec.ticks[i] != null ? spec.ticks[i] : ""; }
+        });
+        y.splitLine = { lineStyle: Object.assign({}, y.splitLine.lineStyle, { width: 1.5 }) };
+        var x = opt.xAxis;
+        x.axisLabel = Object.assign({}, x.axisLabel, { color: fg, fontSize: AXIS, rotate: 0 });
+        if (!spec.times) {
+            var names = spec.cats.reduce(function (m, c) { return Math.max(m, c.length); }, 0);
+            if (n <= 8 && names * AXIS * 0.55 > slot)
+                x.axisLabel = Object.assign(x.axisLabel, { interval: 0, hideOverlap: false, width: slot - 10, overflow: "break", lineHeight: AXIS + 2, formatter: undefined });
+            else
+                x.axisLabel = Object.assign(x.axisLabel, n <= 8 ? { interval: 0, hideOverlap: false } : { interval: "auto", hideOverlap: true });
+        }
+        opt.grid = Object.assign({}, opt.grid, { top: head, right: right, left: 4 });
+        // Room under the bars below zero for their value.
+        var low = 0;
+        measured.forEach(function (s) { if (s.kind === "bar" && !s.stack) s.data.forEach(function (d) { if (typeof d[1] === "number") low = Math.min(low, d[1]); }); });
+        if (low < 0) {
+            var range = spec.max - spec.min, need = (fs + 14) / inner * range;
+            if (low - spec.min < need) y.min = spec.min - spec.interval * Math.ceil((need - (low - spec.min)) / spec.interval);
+        }
+
+        var free = [];
+        opt.series.forEach(function (o, i) {
+            var s = spec.series[i], c = color(el, s.color);
+            if (s.kind === "ref") {
+                o.lineStyle = Object.assign({}, o.lineStyle, { width: 4, type: [14, 10], opacity: 1 });
+                o.endLabel = { show: false };
+                var vals = s.data.filter(function (d) { return typeof d[1] === "number"; });
+                if (vals.length && vals.every(function (d) { return d[1] === vals[0][1]; })) {
+                    // A line across the whole chart, also over a single day.
+                    o.lineStyle.opacity = 0;
+                    o.markLine = {
+                        silent: true, symbol: "none", animation: false,
+                        lineStyle: { color: ink(c, tile), width: 4, type: [14, 10] },
+                        // At the end of the line, in a margin of its own: over no value.
+                        label: { show: true, position: "end", distance: 8, fontSize: 28, lineHeight: 30, fontWeight: 800, color: ink(c, tile), formatter: refText(s, vals[0][2]) },
+                        data: [{ yAxis: vals[0][1] }]
+                    };
+                }
+                return;
+            }
+            if (o.type === "line") {
+                o.lineStyle = Object.assign({}, o.lineStyle, { width: 7, shadowColor: fade(c, 0.45), shadowBlur: 12, shadowOffsetY: 6 });
+                o.symbolSize = n > 20 ? 12 : 18;
+                o.itemStyle = Object.assign({}, o.itemStyle, { borderColor: tile, borderWidth: 3 });
+            }
+            if (o.type === "scatter") o.symbolSize = 18;
+            if (o.type === "bar") { 
+                o.itemStyle = Object.assign({}, o.itemStyle, { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: light(c) }, { offset: 1, color: c }]) });
+                if (!s.stack) o.itemStyle.borderRadius = [12, 12, 0, 0];
+                o.barMaxWidth = 320; o.barCategoryGap = n > 8 ? "18%" : "14%"; o.barGap = "6%"; }
+            if (s.own != null) return;
+            var last = -1, max = -1, min = -1;
+            s.data.forEach(function (d, k) {
+                if (typeof d[1] !== "number") return;
+                last = k;
+                if (max < 0 || d[1] > s.data[max][1]) max = k;
+                if (min < 0 || d[1] < s.data[min][1]) min = k;
+            });
+            var tone = ink(c, tile);
+            o.label = Object.assign({}, o.label, { show: true, color: tone, fontSize: fs, fontWeight: 800 });
+            // A "stack" of one value per bar (each line in its colour): its value above it.
+            var alone = !!s.stack && s.data.every(function (d, k) {
+                return !d[1] || measured.every(function (t) { return t === s || t.stack !== s.stack || !t.data[k] || !t.data[k][1]; });
+            });
+            if (alone) o.label.position = "top";
+            else if (s.stack) o.label.fontSize = Math.max(28, Math.min(fs, 40));
+            var mix = s.stack && !alone ? (contrast(rgb(c), [255, 255, 255]) >= 4 ? "#fff" : "#0B1220") : null;
+            if (mix) o.label.color = mix;
+            o.data.forEach(function (item, k) {
+                var d = s.data[k];
+                if (!item || typeof d[1] !== "number") return;
+                if (d[3] || (alone && !d[1])) { item.label = { show: false }; return; } // a 0: nothing to say
+                var lab = {};
+                if (s.stack && !alone) {
+                    var px = Math.abs(d[1]) / Math.max(1e-9, spec.max - spec.min) * inner;
+                    if (px < o.label.fontSize + 2) lab.show = false;
+                } else if (o.type === "bar") {
+                    if (d[1] < 0) lab.position = "bottom";
+                    else if (mixed) {
+                        // Bars under a line: their value inside, the line's above it.
+                        if (d[1] / Math.max(1e-9, spec.max - spec.min) * inner < fs + 24) lab.show = false;
+                        lab.position = "insideBottom"; lab.distance = 12;
+                        lab.color = contrast(rgb(c), [255, 255, 255]) >= 4 ? "#fff" : "#0B1220";
+                    }
+                }
+                if (!all && (!s.stack || alone)) {
+                    var key = k === last || k === max || k === min;
+                    lab.fontSize = k === last ? 36 : key ? 32 : 28;
+                    // At the ends, inwards: not over the axis nor the target's name.
+                    if (o.type !== "bar" && k === 0) lab.align = "left";
+                    else if (o.type !== "bar" && k === s.data.length - 1) lab.align = "right";
+                }
+                if (Object.keys(lab).length) item.label = Object.assign(item.label || {}, lab);
+            });
+            if (s.stack && !alone) o.labelLayout = { hideOverlap: true };
+            else if (o.type !== "bar" || !all) free.push({ s: s, o: o, i: i, last: last, max: max, min: min });
+        });
+        if (free.length) place(free, opt, spec, { w: w, h: h, n: n, left: 4 + tickW, right: right, head: head, foot: 46 + (opt.dataZoom && opt.dataZoom.length ? 30 : 0), lo: y.min != null ? y.min : spec.min, hi: spec.max, fs: fs, all: all, groups: groups, ground: fade(tile, 0.86) });
+        return opt;
+    }
+
     // A grid of counts (SpigaHeatmap: stops per weekday and hour): the cells
     // in the blues of the theme, a scale that filters them (drag its ends),
     // the shifts named under the hours.
@@ -186,8 +435,10 @@ window.spigaChart = (function () {
             chart.setOption(heatOption(el, el.__spSpec), true);
             return;
         }
-        var opt = option(el, el.__spSpec);
-        var names = el.__spSpec.series.map(function (s) { return s.name + "|" + s.kind; }).join(";");
+        var tv = onTv(el, el.__spSpec), spec = tv ? tvSpec(el.__spSpec) : el.__spSpec;
+        var opt = option(el, spec);
+        if (tv) opt = tvOption(el, spec, opt);
+        var names = spec.series.map(function (s) { return s.name + "|" + s.kind; }).join(";");
         opt.series.forEach(function (s, i) { s.id = s.name + "#" + i; });
         if (existing && el.__spNames === names)
             chart.setOption(opt, { replaceMerge: ["series", "xAxis", "yAxis", "dataZoom"] });
@@ -207,10 +458,11 @@ window.spigaChart = (function () {
             el.__spSpec = JSON.parse(json);
             draw(el);
             if (!el.__spResize) {
-                el.__spResize = new ResizeObserver(function () { var c = echarts.getInstanceByDom(el); if (c) c.resize(); });
+                el.__spResize = new ResizeObserver(function () { var c = echarts.getInstanceByDom(el); if (c) { c.resize(); if (el.__spSpec && onTv(el, el.__spSpec) && el.clientWidth) draw(el); } });
                 el.__spResize.observe(el);
             }
             live.add(el);
+            if (window.spigaTvFit && onTv(el, el.__spSpec)) window.spigaTvFit.refit();
         },
         resetZoom: function (el) {
             var c = el && window.echarts && echarts.getInstanceByDom(el);
