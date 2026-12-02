@@ -67,7 +67,19 @@ window.spigaTvFit = (function () {
     // among them, the one leaving the least to fill on a step without a
     // chart (a chart takes any height, text does not). The header is never
     // alone.
+    // A block marked tv-break starts a step of its own (Vue d'ensemble: the
+    // machines, then the teams): the same layout on every line, whatever
+    // would have fitted. Each part is then cut as usual if still too full.
     function cut(atoms, avail) {
+        var groups = [[]];
+        atoms.forEach(function (a) {
+            if (a.el.classList.contains("tv-break") && groups[groups.length - 1].length) groups.push([]);
+            groups[groups.length - 1].push(a);
+        });
+        return groups.reduce(function (all, g, i) { return all.concat(cutPart(g, avail, i === 0)); }, []);
+    }
+
+    function cutPart(atoms, avail, headed) {
         var max = avail * 1.05;
         if (atoms.length < 2 || total(atoms) <= max) return [atoms];
         var best = null;
@@ -85,7 +97,7 @@ window.spigaTvFit = (function () {
             }
             if (parts.length === 4) return;
             for (var to = from + 1; to <= atoms.length; to++) {
-                if (from === 0 && to === 1) continue;
+                if (headed && from === 0 && to === 1) continue;
                 var part = atoms.slice(from, to);
                 go(to, parts.concat([part]), sum + cost(part));
             }
