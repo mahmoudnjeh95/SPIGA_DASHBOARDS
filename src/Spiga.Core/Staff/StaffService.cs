@@ -154,7 +154,7 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
             }
             if (FunctionOf(Cell(3)) is not { } function)
             {
-                rows.Add(Bad($"fonction « {Cell(3)} » inconnue (chef de conditionnement, chef de ligne, conducteur, emballage, nettoyage)"));
+                rows.Add(Bad($"fonction « {Cell(3)} » inconnue (chef de conditionnement, chef d'équipe, conducteur, manutention, nettoyage, mise en carton)"));
                 continue;
             }
             string? machine = null;
@@ -264,7 +264,7 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         var line = (await store.ListLinesAsync()).FirstOrDefault(l => l.Id == id)
                    ?? throw new RuleViolationException("Ligne introuvable (supprimée entre-temps ?).");
         if ((await store.ListEmployeesAsync()).SelectMany(e => e.Postings).Any(p => p.LineId == id))
-            throw new RuleViolationException("Des chefs de ligne y sont ou y ont été affectés : rendez-la inactive au lieu de la supprimer.");
+            throw new RuleViolationException("Des chefs d'équipe y sont ou y ont été affectés : rendez-la inactive au lieu de la supprimer.");
         await store.DeleteLineAsync(id);
         await Write(actor, AuditActions.LineDeleted, $"Ligne {line.Name}", "", string.Join(", ", line.Machines), null);
     }
@@ -313,7 +313,7 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         else if (StaffFunctions.HoldsLine(d.Function))
         {
             var line = (await store.ListLinesAsync()).FirstOrDefault(l => l.Id == d.LineId && l.IsActive)
-                       ?? throw new RuleViolationException("Un chef de ligne tient une ligne : choisissez-la (Personnel et lignes › Lignes).");
+                       ?? throw new RuleViolationException("Un chef d'équipe a la charge d'une ligne : choisissez-la (Personnel et lignes › Lignes).");
             lineId = line.Id;
         }
         return new EmployeePosting

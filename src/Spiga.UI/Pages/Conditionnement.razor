@@ -79,7 +79,7 @@
                      Sub="@($"D {Fmt.Pct(total?.AvailabilityPercent, 0)} · P {Fmt.Pct(total?.PerformancePercent, 0)} · Q {Fmt.Pct(total?.QualityPercent, 0)}")" />
             <KpiTile Label="Vitesse moy." Hint="sacs/min" Value="@Fmt.Num(total?.SpeedBagsPerMinute, 1)"
                      Sub="@($"max atteinte {Fmt.Num(total?.MaxSpeedBagsPerMinute, 1)}")" />
-            <KpiTile Label="Taux conformité" Value="@Fmt.Pct(total?.QualityPercent)" Css="@(total?.QualityPercent >= 98 ? "ok" : total?.QualityPercent == null ? "nd" : "warn")"
+            <KpiTile Label="Taux de conformité" Value="@Fmt.Pct(total?.QualityPercent)" Css="@(total?.QualityPercent >= 98 ? "ok" : total?.QualityPercent == null ? "nd" : "warn")"
                      Sub="@($"sous tol. {Fmt.Num(total?.BagsUnderTolerance)} · sur tol. {Fmt.Num(total?.BagsOverTolerance)}")" />
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(total?.WeightDeviationPercent)"
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"

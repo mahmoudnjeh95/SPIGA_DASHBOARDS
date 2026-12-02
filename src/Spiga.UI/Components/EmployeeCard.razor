@@ -227,12 +227,12 @@
         @if (P.HoldsMachines)
         {
             <section class="emp-panel">
-                <h3>Lui contre l'habituel des mêmes machines</h3>
+                <h3>Comparé à la moyenne habituelle des mêmes machines</h3>
                 @Meter("TRS", P.Own.Trs, P.Usual.Trs, v => Fmt.Pct(v), true, TrsPoints, Math.Max(100, Math.Max(P.Own.Trs ?? 0, P.Usual.Trs ?? 0) * 1.05), "pts")
                 @Meter("Arrêts par heure", P.Own.StopPerHour, P.Usual.StopPerHour, v => Fmt.Num(v, 1) + " min", false, Share)
                 @Meter("Sacs dans la tolérance", P.Own.Quality, P.Usual.Quality, v => Fmt.Pct(v), true, QualityPoints, 100, "pts")
                 @if (HasWaste) { @Meter("Déchets d'emballage", P.WastePerTonne, P.UsualWastePerTonne, v => Fmt.Num(v, 1) + " kg/t", false, Share) }
-                <p class="emp-legend"><i class="emp-legend-bar"></i> lui <i class="emp-legend-tick"></i> habituel des mêmes machines sur la période</p>
+                <p class="emp-legend"><i class="emp-legend-bar"></i> lui <i class="emp-legend-tick"></i> niveau habituel des mêmes machines sur la période</p>
             </section>
         }
     };
@@ -261,7 +261,7 @@
                             <b>@PostName(s)</b>
                             <small>@StaffFunctions.Label(s.Function) @if (higher) { <span class="chip acc">supérieur</span> }</small>
                         </div>
-                        <div class="emp-pips" title="occasionnel : moins de @EmployeeProfiles.FormedPostes postes · formé : moins de @EmployeeProfiles.AutonomousPostes, ou TRS à plus de @EmployeeProfiles.AutonomousGap pts sous l'habituel · autonome : au-delà">
+                        <div class="emp-pips" title="occasionnel : moins de @EmployeeProfiles.FormedPostes postes · formé : moins de @EmployeeProfiles.AutonomousPostes, ou TRS à plus de @EmployeeProfiles.AutonomousGap pts sous le niveau habituel · autonome : au-delà">
                             @for (var k = 1; k <= 3; k++)
                             {
                                 <i class="@(k <= step ? "on l" + step : "")"></i>
@@ -315,7 +315,7 @@
         }
         var trend = P.Trend.Where(t => t.Trs != null).ToList();
         <section class="emp-panel">
-            <h3>Lui contre l'habituel des mêmes machines</h3>
+            <h3>Comparé à la moyenne habituelle des mêmes machines</h3>
             @Meter("TRS", P.Own.Trs, P.Usual.Trs, v => Fmt.Pct(v), true, TrsPoints, Math.Max(100, Math.Max(P.Own.Trs ?? 0, P.Usual.Trs ?? 0) * 1.05), "pts")
             @Meter("Vitesse", P.Own.Speed, P.Usual.Speed, v => Fmt.Num(v, 1) + "/min", true, Pace)
             @Meter("Production par heure-machine", P.Own.KgPerHour, P.Usual.KgPerHour, v => Fmt.Mass(v), true, Pace)
@@ -332,7 +332,7 @@
                             Format="@(v => Fmt.Pct(v))"
                             Series="@(new[]
                                     {
-                                        new ChartSeries("TRS sous lui", trend.Select(t => t.Trs).ToList(), "var(--bar)"),
+                                        new ChartSeries("TRS avec lui", trend.Select(t => t.Trs).ToList(), "var(--bar)"),
                                         new ChartSeries("TRS habituel", trend.Select(t => t.UsualTrs).ToList(), "var(--target)", ChartKind.Line, Reference: true),
                                     })" />
                 @if (trend.Count >= 4)
@@ -341,7 +341,7 @@
                     var early = trend.Take(half).Average(t => t.Trs!.Value - (t.UsualTrs ?? t.Trs!.Value));
                     var recent = trend.Skip(half).Average(t => t.Trs!.Value - (t.UsualTrs ?? t.Trs!.Value));
                     <p class="emp-hint">
-                        Tendance : @Fmt.SignedPct(early, 1) vs habituel sur ses premiers postes, @Fmt.SignedPct(recent, 1) sur les plus récents
+                        Tendance : @Fmt.SignedPct(early, 1) par rapport à l'habitude sur ses premiers postes, @Fmt.SignedPct(recent, 1) sur les plus récents
                         @(recent > early + 1 ? "— en progrès." : recent < early - 1 ? "— en recul." : "— stable.")
                     </p>
                 }
@@ -361,7 +361,7 @@
             return;
         }
         <section class="emp-panel">
-            <h3>Lui contre l'habituel des mêmes machines</h3>
+            <h3>Comparé à la moyenne habituelle des mêmes machines</h3>
             @Meter("Arrêts par heure", P.Own.StopPerHour, P.Usual.StopPerHour, v => Fmt.Num(v, 1) + " min", false, Share)
             @Meter("Sacs dans la tolérance", P.Own.Quality, P.Usual.Quality, v => Fmt.Pct(v), true, QualityPoints, 100, "pts")
             @Meter("Sacs sous la tolérance", P.Own.UnderPct, P.Usual.UnderPct, v => Fmt.Pct(v, 2), false, QualityPoints)

@@ -64,7 +64,7 @@ public static class ModuleCatalog
         new ModuleInfo(Modules.RhNominatif, "Équipes (nominatif)", "Équipes", "Taux d'absence par ouvrier. Donnée personnelle."),
         new ModuleInfo(Modules.SaisieDechets, "Saisie des déchets", "Production", "Déchets emballage et produit."),
         new ModuleInfo(Modules.Pointage, "Pointage", "Équipes", "Présences, absences, renforts et remplacements par poste."),
-        new ModuleInfo(Modules.SaisieQuantites, "Saisie quantités et relevés", "Production", "Quantités du rendement, relevés énergie."),
+        new ModuleInfo(Modules.SaisieQuantites, "Saisie des quantités et des relevés", "Production", "Quantités du rendement, relevés énergie."),
         new ModuleInfo(Modules.Objectifs, "Objectifs", "Administration", "Cibles et objectifs de coûts et consommations."),
         new ModuleInfo(Modules.Referentiels, "Référentiels", "Administration", "Machines, produits, équipes, motifs, personnel et lignes."),
         new ModuleInfo(Modules.Utilisateurs, "Utilisateurs et rôles", "Administration", "Comptes, rôles, règles de sécurité."),

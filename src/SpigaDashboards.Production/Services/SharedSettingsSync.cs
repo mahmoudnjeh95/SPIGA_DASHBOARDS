@@ -81,7 +81,7 @@ public class SharedSettingsSync
             var who = row == null ? "un autre poste" : $"{row.UpdatedBy} le {row.UpdatedAt:dd/MM à HH:mm}";
             return new(SharedSaveOutcome.Conflict,
                 $"Modifiés entre-temps sur {who}, {SharedPart} gardent la version de ce poste-là : vos changements de ces réglages n'ont pas été enregistrés (le reste l'est). "
-                + "Annuler puis rouvrir Paramètres pour voir la version à jour, ou Enregistrer à nouveau pour la remplacer par la vôtre.");
+                + "Annulez puis rouvrez Paramètres pour voir la version à jour, ou enregistrez à nouveau pour la remplacer par la vôtre.");
         }
         catch (Exception ex)
         {
@@ -89,7 +89,7 @@ public class SharedSettingsSync
             AppLogger.Log($"Paramètres partagés non enregistrés : {ex.Message}");
             return new(SharedSaveOutcome.Failed,
                 $"Base inaccessible : {SharedPart}, partagés entre les postes, n'ont pas été enregistrés (le reste l'est). "
-                + $"Réessayer une fois la connexion rétablie. ({ex.Message})");
+                + $"Réessayez une fois la connexion rétablie. ({ex.Message})");
         }
         finally
         {

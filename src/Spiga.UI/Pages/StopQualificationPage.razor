@@ -554,7 +554,7 @@ else
                 <div class="q-inline">
                     <input id="q-exp-date" type="date" value="@(_expectedDate?.ToString("yyyy-MM-dd") ?? "")"
                            @onchange="e => _expectedDate = DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null" />
-                    <input type="time" aria-label="Heure de retour prévu" value="@_expectedTime" @onchange="e => _expectedTime = e.Value?.ToString() ?? string.Empty" />
+                    <input type="time" aria-label="Heure de retour prévue" value="@_expectedTime" @onchange="e => _expectedTime = e.Value?.ToString() ?? string.Empty" />
                     @if (_expectedDate != null || _expectedTime.Length > 0)
                     {
                         <button type="button" class="link" @onclick="() => { _expectedDate = null; _expectedTime = string.Empty; }">Effacer</button>

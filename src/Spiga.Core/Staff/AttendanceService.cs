@@ -393,7 +393,7 @@ public sealed class AttendanceService(
                     if (l.IsActing)
                     {
                         if (l.ActingFrom is not { } from || !OnStep(from) || from < entry || from >= exit)
-                            list.Add((l.EmployeeId, $"{l.FullName} : le remplacement commence entre son entrée et sa sortie."));
+                            list.Add((l.EmployeeId, $"{l.FullName} : le remplacement doit commencer entre son entrée et sa sortie."));
                         var replaced = sheet.Lines.FirstOrDefault(x => x.EmployeeId == l.ReplacesEmployeeId);
                         if (replaced == null || replaced.EmployeeId == l.EmployeeId)
                             list.Add((l.EmployeeId, $"{l.FullName} : la personne remplacée n'est pas sur la feuille."));

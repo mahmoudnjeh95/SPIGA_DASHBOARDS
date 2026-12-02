@@ -141,7 +141,7 @@ public sealed class PlanningBoardService(
     public async Task MoveEventAsync(Actor actor, ChangeAuthor author, MaintenanceEvent e, DateTime start, DateTime end)
     {
         if (e.Status != PlanStatus.Planned)
-            throw new RuleViolationException("Seul un créneau encore planifié se déplace.");
+            throw new RuleViolationException("Seul un créneau encore planifié peut être déplacé.");
         if (end <= start)
             throw new RuleViolationException("La fin doit être après le début.");
         var (oldStart, oldMinutes) = (e.PlannedStart, e.DurationMinutes);

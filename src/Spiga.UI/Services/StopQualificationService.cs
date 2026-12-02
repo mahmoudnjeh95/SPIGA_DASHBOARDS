@@ -228,7 +228,7 @@ public sealed class StopQualificationService(
         if (string.IsNullOrWhiteSpace(time))
             return day.Date.AddHours(6);
         if (!TimeSpan.TryParse(time.Trim(), CultureInfo.InvariantCulture, out var t) || t < TimeSpan.Zero || t >= TimeSpan.FromDays(1))
-            throw new RuleViolationException("Heure de retour prévu : format HH:mm (ex. 14:30).");
+            throw new RuleViolationException("Heure de retour prévue : format HH:mm (ex. 14:30).");
         return day.Date + t;
     }
 
