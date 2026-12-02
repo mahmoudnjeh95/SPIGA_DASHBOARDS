@@ -79,7 +79,7 @@
     [Parameter, EditorRequired] public StatusSlide Slide { get; set; } = default!;
 
     // Two rows of lines, in line order, the first holding about half of
-    // the machines (CC1, CC2, PC1 | PC2, PL1+2): every tile stays large
+    // the machines (CC1, CC2, PC1 | PC2, PL1+PL2): every tile stays large
     // enough to read on the TV, whatever the screen's width.
     public static List<List<StatusGroup>> Rows(IReadOnlyList<StatusGroup> groups)
     {

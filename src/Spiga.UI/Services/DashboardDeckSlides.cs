@@ -215,13 +215,20 @@ public sealed partial class DashboardDeckService
             tiles, columns, rows, teamChart, machineChart);
     }
 
+    // Vue usine over the top-bar period; Cumul usine (cumulative) over the
+    // month in progress, from its first day, whatever the top-bar period.
     public async Task<PlantSlide> PlantAsync(Actor actor, IReadOnlyList<(DashboardLine Line, IReadOnlyList<Machine> Machines)> lines,
-        DashboardPeriod period, DateTime? customFrom, DateTime? customTo, DashboardFilter filter, CancellationToken cancel = default)
+        DashboardPeriod period, DateTime? customFrom, DateTime? customTo, DashboardFilter filter, CancellationToken cancel = default,
+        bool cumulative = false)
     {
         filter = ForActor(actor, filter);
         var repository = Repository(actor);
         var machines = lines.SelectMany(l => l.Machines).ToList();
+        if (cumulative)
+            period = DashboardPeriod.Month;
         var (lots, label) = await GroupLotsAsync(repository, machines, period, customFrom, customTo, filter, cancel);
+        if (cumulative)
+            label = PlantMonthLabel(Now) + label[PeriodRanges.Label(DashboardPeriod.Month, Now, Now).Length..];
         var live = await LiveAsync(repository, machines, cancel);
         var byMachine = lots.ToLookup(l => l.MachineId);
 
@@ -243,9 +250,37 @@ public sealed partial class DashboardDeckService
             colors, v => $"{v:0} %", targets.Count == 1 ? targets[0] : null);
         var productionChart = DeckCharts.ColoredBars(names, cards.Select(c => (double?)Math.Round(c.Figures.ProductionKg)).ToList(), colors,
             v => KpiCalculator.FormatMass(v));
+
+        // The plant's TRS by poste and by team: every poste (unless one is
+        // chosen) against every team, with the totals of each.
+        var postes = Enumerable.Range(1, 3).Where(id => filter.ShiftId is null || filter.ShiftId == id).ToList();
+        var columns = TeamColumns(lots, filter);
+        var byTeam = lots.ToLookup(teams.TeamOf);
+        var byPoste = lots.ToLookup(l => l.ShiftId);
+        var teamTotals = columns.Select(t => PackCell.Of(byTeam[t], plantBand)).ToList();
+        var posteRows = postes.Select(id => new PackRow($"{KpiCalculator.ShiftName(id)} ({KpiCalculator.ShiftTimeRange(id)})", false,
+            columns.Select(t => PackCell.Of(byPoste[id].Where(l => teams.TeamOf(l) == t), plantBand)).ToList(),
+            PackCell.Of(byPoste[id], plantBand))).ToList();
+        posteRows.Add(new PackRow("Total usine", true, teamTotals, overall));
+        var target = targets.Count == 1 ? targets[0] : (double?)null;
+        var teamChart = TrsBars(columns, teamTotals.Select(c => c.Kpis.TrsPercent).ToList(), target);
+        var posteChart = TrsBars(postes.Select(KpiCalculator.ShiftName).ToList(),
+            posteRows.Take(postes.Count).Select(r => r.Total.Kpis.TrsPercent).ToList(), target);
+
         return new PlantSlide(label, filter.Describe(), overall, plantBand.Target,
-            live.Values.Count(h => h.Running), live.Values.Count(h => h.Stopped), cards, trsChart, productionChart);
+            live.Values.Count(h => h.Running), live.Values.Count(h => h.Stopped), cards, trsChart, productionChart)
+        {
+            Cumulative = cumulative,
+            Teams = columns,
+            Postes = posteRows,
+            TeamChart = teamChart,
+            PosteChart = posteChart,
+        };
     }
+
+    // "Cumul de décembre 2026".
+    public static string PlantMonthLabel(DateTime now)
+        => "Cumul de " + PeriodRanges.ProductionDay(now).ToString("MMMM yyyy", Fmt.French);
 
     // État des machines: every machine shown, live, grouped by line in line
     // order (a line's machines not connected yet greyed, with the whole line
@@ -287,7 +322,7 @@ public sealed partial class DashboardDeckService
 
         var headers = live.Values.ToList();
         return new StatusSlide(groups, headers.Count(h => h.Running), headers.Count(h => h.Stopped),
-            headers.Count(h => h.Slot != null), headers.Count(h => !h.Connected && h.Slot == null))
+            headers.Count(h => h.Scheduled), headers.Count(h => h.Offline))
         { OnBreak = headers.Count(h => h.OnBreak) };
     }
 
@@ -391,4 +426,13 @@ public sealed record PlantLine(string Name, string Sector, string Color, PackCel
     int Planned);
 
 public sealed record PlantSlide(string PeriodLabel, string FilterLabel, PackCell Overall, double TrsTarget, int Running, int Stopped,
-    IReadOnlyList<PlantLine> Lines, DeckChart TrsChart, DeckChart ProductionChart);
+    IReadOnlyList<PlantLine> Lines, DeckChart TrsChart, DeckChart ProductionChart)
+{
+    // Cumul usine: the month in progress, not the top-bar period.
+    public bool Cumulative { get; init; }
+    // The plant's TRS by poste (rows, then "Total usine") and team (columns).
+    public IReadOnlyList<string> Teams { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<PackRow> Postes { get; init; } = Array.Empty<PackRow>();
+    public DeckChart TeamChart { get; init; } = DeckChart.Empty;
+    public DeckChart PosteChart { get; init; } = DeckChart.Empty;
+}

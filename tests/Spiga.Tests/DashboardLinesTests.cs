@@ -36,9 +36,9 @@ public class DashboardLinesTests
             "ligne:CC2", "machine:CC01", "machine:CC02",
             "ligne:PC1", "machine:RIC1",
             "ligne:PC2", "machine:PC01", "machine:PC02", "machine:PC03",
-            "ligne:PL1+2", "machine:RIC2", "machine:PL03", "machine:PL02", "machine:PL01",
-            "synthese-ligne:CC1", "synthese-ligne:CC2", "synthese-ligne:PC1", "synthese-ligne:PC2", "synthese-ligne:PL1+2",
-            "usine",
+            "ligne:PL1+PL2", "machine:RIC2", "machine:PL03", "machine:PL02", "machine:PL01",
+            "synthese-ligne:CC1", "synthese-ligne:CC2", "synthese-ligne:PC1", "synthese-ligne:PC2", "synthese-ligne:PL1+PL2",
+            "usine", "usine-mois",
         }, keys);
     }
 
@@ -96,8 +96,8 @@ public class DashboardLinesTests
         string Layout(params StatusGroup[] groups)
             => string.Join(" | ", Spiga.UI.Components.Deck.StatusSlideView.Rows(groups).Select(r => string.Join(",", r.Select(g => g.Name))));
 
-        // The plant: CC1, CC2, PC1 (with RIC B PC) then PC2, PL1+2.
-        Assert.Equal("CC1,CC2,PC1 | PC2,PL1+2", Layout(Group("CC1", 2), Group("CC2", 2), Group("PC1", 2), Group("PC2", 3), Group("PL1+2", 4)));
+        // The plant: CC1, CC2, PC1 (with RIC B PC) then PC2, PL1+PL2.
+        Assert.Equal("CC1,CC2,PC1 | PC2,PL1+PL2", Layout(Group("CC1", 2), Group("CC2", 2), Group("PC1", 2), Group("PC2", 3), Group("PL1+PL2", 4)));
         Assert.Equal("A | B", Layout(Group("A", 9), Group("B", 1)));
         Assert.Equal("A", Layout(Group("A", 3)));
     }
@@ -107,13 +107,13 @@ public class DashboardLinesTests
     {
         var ric1 = Plant.Single(m => m.MachineId == "RIC1");
         Assert.Equal("Pate courte", WebDeck.SectorOf(Lines, ric1));
-        Assert.Equal("PL1+2", WebDeck.LineOf(Lines, "ric2")?.Name);
+        Assert.Equal("PL1+PL2", WebDeck.LineOf(Lines, "ric2")?.Name);
 
         string Name(string id) => Plant.Single(m => m.MachineId == id).MachineName;
         Assert.Equal("Machine - RIC A PC (Ligne PC1)", WebDeck.Label(new MachineSlideDescriptor("Pate courte", "RIC1"), Name, Lines));
         Assert.Equal("Ligne CC2 - Vue d'ensemble", WebDeck.Label(new LineSlideDescriptor("CC2", new[] { "CC01" }, Array.Empty<string>()), Name, Lines));
         Assert.Equal("Machine - STV C CC2 (Ligne CC2)", WebDeck.Label(new MachineSlideDescriptor("Couscous", "CC01"), Name, Lines));
-        Assert.Equal("Synthèse - Ligne PL1+2", WebDeck.Label(new LineSynthesisSlideDescriptor("PL1+2", new[] { "RIC2" }, Array.Empty<string>()), Name, Lines));
+        Assert.Equal("Synthèse - Ligne PL1+PL2", WebDeck.Label(new LineSynthesisSlideDescriptor("PL1+PL2", new[] { "RIC2" }, Array.Empty<string>()), Name, Lines));
 
         // One colour per line, none twice among the five.
         Assert.Equal(5, Lines.Select(l => WebDeck.ColorOf(Lines, l.Name)).Distinct().Count());
@@ -177,5 +177,48 @@ public class DashboardLinesTests
         var filter = new DashboardFilter { MachineIds = new[] { "CC03", "CC04" }, MachineNames = new[] { "RICC A CC1", "RICC B CC1" }, ScopeLabel = "Ligne CC1", ShiftId = 1 };
         Assert.Equal("Ligne CC1 · Poste Matin", filter.Describe());
         Assert.Equal("RICC A CC1", (filter with { ScopeLabel = null, MachineIds = new[] { "CC03" }, MachineNames = new[] { "RICC A CC1" }, ShiftId = null }).Describe());
+    }
+
+    [Fact]
+    public void A_line_saved_as_pl1_plus_2_is_now_pl1_plus_pl2_with_its_slides()
+    {
+        var lines = new List<DashboardLine> { new() { Name = "CC1", Sector = "Couscous" }, new() { Name = "PL1+2", Sector = "Pate longue" } };
+        var slides = new[] { "ligne:PL1+2", "synthese-ligne:PL1+2", "usine" }.Select(k => new SlideSetting { Key = k }).ToList();
+        DashboardLine.Upgrade(lines, slides);
+        Assert.Equal(new[] { "CC1", "PL1+PL2" }, lines.Select(l => l.Name));
+        Assert.Equal(new[] { "ligne:PL1+PL2", "synthese-ligne:PL1+PL2", "usine" }, slides.Select(s => s.Key));
+
+        // Read back from the shared settings too.
+        var settings = new AppSettings();
+        var shared = SharedSettings.From(settings);
+        shared.DashboardLines = new List<DashboardLine> { new() { Name = "PL1+2", Sector = "Pate longue" } };
+        shared.ApplyTo(settings);
+        Assert.Equal("PL1+PL2", Assert.Single(settings.DashboardLines).Name);
+        Assert.Equal("Cumul usine - mois en cours", WebDeck.Label(new PlantMonthSlideDescriptor(new[] { "CC1" }), id => id, Lines));
+    }
+
+    [Fact]
+    public void A_machine_with_no_production_planned_is_a_planned_stop_not_without_data()
+    {
+        var noPlan = new OngoingStop
+        {
+            MachineId = "PL01", Start = DateTime.Now.AddDays(-8), IsNoData = true,
+            Qualification = new StopQualification { MachineId = "PL01", CauseCode = "NOPLAN" },
+        };
+        var off = new MachineHeader("PL01", "STV 5 PL", "Pate longue", false, false, null, noPlan, null);
+        Assert.True(off.Scheduled);
+        Assert.False(off.Offline);
+        Assert.False(off.Stopped);
+        Assert.Equal("is-planned", off.State);
+        Assert.Equal("Arrêt planifié", off.StateText);
+
+        // No stop known and no data: still "Pas de données".
+        var nothing = off with { Stop = null };
+        Assert.True(nothing.Offline);
+        Assert.Equal("Pas de données", nothing.StateText);
+        // A stop with no cause yet stays "à l'arrêt".
+        var stopped = new MachineHeader("PL01", "STV 5 PL", "Pate longue", true, false, null, new OngoingStop { MachineId = "PL01", Start = DateTime.Now }, null);
+        Assert.True(stopped.Stopped);
+        Assert.False(stopped.Scheduled);
     }
 }
