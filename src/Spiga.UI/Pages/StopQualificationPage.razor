@@ -409,7 +409,7 @@ else
                     : _onlyOpen || bulk ? _view!.Rows.FirstOrDefault() : targets[0]);
                 Info = many > 1
                     ? $"Enregistré : {cause} sur {many} arrêts."
-                    : $"Enregistré : {cause} sur {targets[0].MachineName}" + (written > 1 ? $" (et les {written - 1} autres postes du même arrêt)." : ".");
+                    : $"Enregistré : {cause} sur {targets[0].MachineName}" + (written == 2 ? " (et l'autre poste du même arrêt)." : written > 2 ? $" (et les {written - 1} autres postes du même arrêt)." : ".");
             }
         }
         finally

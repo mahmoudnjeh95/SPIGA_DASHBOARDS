@@ -41,7 +41,7 @@
     </div>
 
     <section class="card">
-        <div class="card-head"><h2>Événements <small>@_entries.Count affiché(s)@(_entries.Count >= Limit ? $", limités aux {Limit} plus récents" : "")</small></h2></div>
+        <div class="card-head"><h2>Événements <small>@_entries.Count @Plural.Word(_entries.Count, "affiché")@(_entries.Count >= Limit ? $", limités aux {Limit} plus récents" : "")</small></h2></div>
         <GridTable TItem="AuditEntry" Items="_entries" Columns="Columns" Empty="Aucun événement sur la période." />
     </section>
 </RequireAccess>

@@ -103,7 +103,7 @@ public sealed partial class AccessAdminService(
         if (role.IsSystem)
             throw new RuleViolationException("Le rôle Administrateur ne peut pas être supprimé.");
         if (role.UserCount > 0)
-            throw new RuleViolationException($"{role.UserCount} compte(s) ont le rôle « {role.Name} » : retirez-le-leur ou désactivez le rôle.");
+            throw new RuleViolationException($"{Plural.Of(role.UserCount, "compte")} {(role.UserCount > 1 ? "ont" : "a")} le rôle « {role.Name} » : retirez-le-leur ou désactivez le rôle.");
         await roles.DeleteAsync(roleId);
         await Write(actor, AuditActions.RoleDeleted, role.Name, "", role.Permissions.Describe(), null);
     }
@@ -113,7 +113,7 @@ public sealed partial class AccessAdminService(
         actor.Demand(Perm.RolesGerer);
         var count = await InstallTemplatesAsync(roles);
         if (count > 0)
-            await Write(actor, AuditActions.RoleCreated, "Modèles", $"{count} rôles types ajoutés.", null, null);
+            await Write(actor, AuditActions.RoleCreated, "Modèles", $"{Plural.Of(count, "rôle type ajouté", "rôles types ajoutés")}.", null, null);
         return count;
     }
 
@@ -168,7 +168,7 @@ public sealed partial class AccessAdminService(
         await platforms.UpdateAsync(updated);
         if (before.Describe() != updated.Describe())
             await Write(actor, AuditActions.PlatformUpdated, updated.Name,
-                before.AssignmentCount > 0 ? $"S'applique aux {before.AssignmentCount} attribution(s) de rôle qui la nomment." : "",
+                before.AssignmentCount > 0 ? (before.AssignmentCount == 1 ? "S'applique à l'attribution de rôle qui la nomme." : $"S'applique aux {before.AssignmentCount} attributions de rôle qui la nomment.") : "",
                 before.Describe(), updated.Describe());
     }
 
@@ -179,7 +179,7 @@ public sealed partial class AccessAdminService(
                        ?? throw new RuleViolationException("Plateforme introuvable.");
         if (platform.AssignmentCount > 0)
             throw new RuleViolationException(
-                $"{platform.AssignmentCount} attribution(s) de rôle utilisent « {platform.Name} » : retirez-la des comptes ou désactivez-la.");
+                $"{Plural.Of(platform.AssignmentCount, "attribution")} de rôle {(platform.AssignmentCount > 1 ? "utilisent" : "utilise")} « {platform.Name} » : retirez-la des comptes ou désactivez-la.");
         await platforms.DeleteAsync(platformId);
         await Write(actor, AuditActions.PlatformDeleted, platform.Name, "", platform.Describe(), null);
     }

@@ -187,7 +187,7 @@
                         <button type="button" class="bar" disabled="@string.IsNullOrWhiteSpace(_importText)" @onclick="PreviewImportAsync">Vérifier</button>
                         @if (_import != null && _import.Any(r => r.Ok))
                         {
-                            <button type="button" class="bar acc" @onclick="ImportAsync">Importer @_import.Count(r => r.Ok) employé(s)</button>
+                            <button type="button" class="bar acc" @onclick="ImportAsync">Importer @Plural.Of(_import.Count(r => r.Ok), "employé")</button>
                         }
                     </div>
                     @if (_import != null)
@@ -341,7 +341,7 @@
             _import = null;
             _importText = "";
             await LoadAsync();
-            Info = $"{added} employé(s) importé(s)." + (errors > 0 ? $" {errors} ligne(s) en erreur non importée(s)." : "");
+            Info = $"{Plural.Of(added, "employé importé", "employés importés")}." + (errors > 0 ? $" {Plural.Of(errors, "ligne en erreur non importée", "lignes en erreur non importées")}." : "");
         }
     }
 

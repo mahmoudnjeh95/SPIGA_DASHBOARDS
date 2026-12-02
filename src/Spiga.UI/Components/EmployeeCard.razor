@@ -240,7 +240,7 @@
     private RenderFragment PolyvalenceTab => __builder =>
     {
         <div class="row">
-            <KpiTile Label="Postes tenus" Value="@P.Skills.Count.ToString()" Sub="@($"{P.Skills.Count(s => s.Level != SkillLevel.Occasionnel)} formé(s) ou autonome(s)")" />
+            <KpiTile Label="Postes tenus" Value="@P.Skills.Count.ToString()" Sub="@($"{P.Skills.Count(s => s.Level != SkillLevel.Occasionnel)} {Plural.Word(P.Skills.Count(s => s.Level != SkillLevel.Occasionnel), "formé ou autonome", "formés ou autonomes")}")" />
             <KpiTile Label="Remplacements" Value="@P.Acting.Count.ToString()" Sub="@($"dont {P.StepUps} sur un poste supérieur")" />
             <KpiTile Label="Heures sur poste supérieur" Value="@Fmt.Num(P.StepUpHours, 1)" Sub="@($"sur {Fmt.Num(P.ActingHours, 1)} h en remplacement")" />
             <KpiTile Label="Renforts" Value="@P.RenfortPostes.ToString()" Sub="@("équipes : " + (P.TeamsWorked.Count == 0 ? Fmt.Missing : string.Join(", ", P.TeamsWorked)))" />
@@ -269,7 +269,7 @@
                             <span>@(s.Level switch { SkillLevel.Autonome => "Autonome", SkillLevel.Forme => "Formé", _ => "Occasionnel" })</span>
                         </div>
                         <div class="emp-skill-foot">
-                            <span>@s.Postes poste(s) · @Fmt.Num(s.Hours, 0) h</span>
+                            <span>@Plural.Of(s.Postes, "poste") · @Fmt.Num(s.Hours, 0) h</span>
                             <span class="emp-delta @(s.Gap is { } g ? g >= -2 ? "ok" : g >= -8 ? "warn" : "bad" : "nd")">TRS @Fmt.Pct(s.Trs) @(s.Gap is { } g2 ? $"({(g2 >= 0 ? "+" : "")}{Fmt.Num(g2, 1)} pts)" : "")</span>
                         </div>
                     </div>
@@ -371,7 +371,7 @@
                 <i class="emp-legend-bar"></i> lui <i class="emp-legend-tick"></i> habituel ·
                 arrêts au total @ProductionStop.FormatDuration(P.Own.StoppedMinutes) ·
                 @(P.Own.GiveawayKg is { } g ? Fmt.Giveaway(g) : "poids non mesuré") ·
-                @Fmt.Num(P.Own.MetalRejects) rejet(s) métal sur @Fmt.Num(P.Own.Bags) sacs ·
+                @Plural.Of(P.Own.MetalRejects, "rejet") métal sur @Plural.Of(P.Own.Bags, "sac") ·
                 @(HasWaste ? Fmt.Mass(P.WasteKg) + " de déchets d'emballage saisis" : "aucun déchet d'emballage saisi sur ses machines")
             </p>
         </section>
@@ -396,7 +396,7 @@
         };
         var total = Math.Max(1, parts.Sum(x => x.Count));
         <section class="emp-panel">
-            <h3>@a.Postes poste(s) sur la période · @Fmt.Num(a.WorkedHours, 1) h travaillées</h3>
+            <h3>@Plural.Of(a.Postes, "poste") sur la période · @Fmt.Num(a.WorkedHours, 1) h travaillées</h3>
             <div class="emp-stack" role="img" aria-label="@string.Join(", ", parts.Where(x => x.Count > 0).Select(x => $"{x.Label} {x.Count}"))">
                 @foreach (var x in parts.Where(x => x.Count > 0))
                 {
@@ -413,7 +413,7 @@
         <div class="row">
             <KpiTile Label="Taux de présence" Value="@Fmt.Pct(a.Rate)" Css="@(a.Rate is { } r ? r >= 97 ? "ok" : r >= 90 ? "warn" : "bad" : "nd")" Sub="congés exclus" />
             <KpiTile Label="Facteur de Bradford" Value="@a.Bradford.ToString()" Css="@(a.Bradford < 50 ? "ok" : a.Bradford < 200 ? "warn" : "bad")"
-                     Sub="@($"{a.Spells} période(s)² × {a.A + a.M} jour(s) A/M · alerte dès 50")" />
+                     Sub="@($"{Plural.Of(a.Spells, "période")}² × {Plural.Of(a.A + a.M, "jour")} A/M · alerte dès 50")" />
             <KpiTile Label="Retards" Value="@a.Lates.ToString()" Css="@(a.Lates == 0 ? "ok" : a.Lates < 3 ? "warn" : "bad")" Sub="@($"{Fmt.Num(a.LateMinutes)} min au total")" />
             <KpiTile Label="Départs anticipés" Value="@a.Early.ToString()" Css="@(a.Early == 0 ? "ok" : a.Early < 3 ? "warn" : "bad")" Sub="@($"{Fmt.Num(a.EarlyMinutes)} min au total")" />
             <KpiTile Label="Heures supplémentaires" Value="@Fmt.Num(a.OvertimeMinutes / 60, 1)" Sub="h, comme sur l'écran Heures sup." />

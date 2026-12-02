@@ -1084,7 +1084,7 @@ public sealed class AttendanceService(
     {
         var problems = Problems(sheet, validating).Concat((await overtime.BookAsync(sheet.ProductionDate)).Problems(sheet)).ToList();
         if (problems.Count > 0)
-            throw new RuleViolationException(problems[0].Message + (problems.Count > 1 ? $" (et {problems.Count - 1} autre(s) point(s) à corriger)" : ""));
+            throw new RuleViolationException(problems[0].Message + (problems.Count > 1 ? $" (et {Plural.Of(problems.Count - 1, "autre point", "autres points")} à corriger)" : ""));
 
         if (validating)
         {

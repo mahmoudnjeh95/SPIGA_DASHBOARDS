@@ -43,7 +43,7 @@ public static class ConnectionTester
             var latestText = latest is null or DBNull
                 ? "aucun relevé dans produzione"
                 : $"dernier relevé Stiavelli : {Convert.ToDateTime(latest):dd/MM/yyyy HH:mm}";
-            var message = $"Connexion réussie - {machines} machine(s), {latestText}.";
+            var message = $"Connexion réussie - {machines} {(machines > 1 ? "machines" : "machine")}, {latestText}.";
             AppLogger.Log(message);
             return (true, message);
         }

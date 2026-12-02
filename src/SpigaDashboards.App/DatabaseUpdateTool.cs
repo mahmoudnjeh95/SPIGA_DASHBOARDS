@@ -44,7 +44,7 @@ internal static class DatabaseUpdateTool
             var ran = await Task.Run(() => new Migrator(new AppDb(options)).MigrateAsync());
             await AppData.ImportLegacyAsync(production, options);
             mode = (await PlantDataLocation.ReadAsync(appData))?.Mode ?? PlantDataMode.Application;
-            var report = $"{ran} mise(s) à jour appliquée(s) ; base en version {Migrator.CurrentVersion}.\n" +
+            var report = $"{Spiga.Core.Plural.Of(ran, "mise à jour appliquée", "mises à jour appliquées")} ; base en version {Migrator.CurrentVersion}.\n" +
                          $"Planification, note et réglages partagés : {AppData.Describe(mode)}.";
             AppLogger.Log($"Mise à jour de la base applicative par {Environment.UserName} : {report.Replace('\n', ' ')}");
             MessageBox.Show(report, Title, MessageBoxButton.OK, MessageBoxImage.Information);

@@ -200,7 +200,7 @@ public partial class HistoryViewModel : ObservableObject
 
         _report = ProductionReport.Build(lots, machines, rowList, _teamSchedule, _settings, from, to, filter.Describe());
         Summary = _report.Summary;
-        StatusMessage = $"{rowList.Count} ligne(s) trouvée(s) (une par machine, heure et production).";
+        StatusMessage = $"{Spiga.Core.Plural.Of(rowList.Count, "ligne trouvée", "lignes trouvées")} (une par machine, heure et production).";
     }
 
     // « Exporter » (SPIGA Suivi Production): without it the export buttons

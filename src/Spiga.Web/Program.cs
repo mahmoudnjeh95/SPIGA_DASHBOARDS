@@ -52,7 +52,7 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
     var updateOptions = string.IsNullOrWhiteSpace(admin) ? appDb : new AppDbOptions { Provider = AppDbProvider.SqlServer, ConnectionString = admin };
     var ran = await new Migrator(new AppDb(updateOptions)).MigrateAsync();
     await AppData.ImportLegacyAsync(production, updateOptions);
-    Console.WriteLine($"{ran} mise(s) à jour appliquée(s) ; base en version {Migrator.CurrentVersion}.");
+    Console.WriteLine($"{Spiga.Core.Plural.Of(ran, "mise à jour appliquée", "mises à jour appliquées")} ; base en version {Migrator.CurrentVersion}.");
     // Once every PC runs 2.1 (see DatabaseUpdateTool): planning, note and
     // shared settings move from stats to the application database.
     if (args.Contains("--switch-plant-data", StringComparer.OrdinalIgnoreCase))

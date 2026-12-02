@@ -14,7 +14,7 @@
     <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
         <button type="button" class="bar acc small" @onclick="ValidateAllAsync"
                 title="Valide les saisies telles qu'affichées ; une saisie modifiée entre-temps n'est pas validée">
-            Valider les @_validatable.Count saisies affichées
+            @(_validatable.Count == 1 ? "Valider la saisie affichée" : $"Valider les {_validatable.Count} saisies affichées")
         </button>
     </div>
 }
@@ -273,8 +273,8 @@ else
                 refused.Add($"n°{e.Id} : {ex.Message}");
             }
         }
-        Info = done > 0 ? $"{done} saisie(s) validée(s)." : null;
-        Error = refused.Count > 0 ? $"{refused.Count} non validée(s) — " + string.Join(" ; ", refused) : null;
+        Info = done > 0 ? $"{Plural.Of(done, "saisie validée", "saisies validées")}." : null;
+        Error = refused.Count > 0 ? $"{refused.Count} non {Plural.Word(refused.Count, "validée")} — " + string.Join(" ; ", refused) : null;
         Close();
         await OnChanged.InvokeAsync();
     }

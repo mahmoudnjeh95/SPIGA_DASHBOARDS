@@ -41,12 +41,12 @@
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "pas de pesée sur la période")" />
             <KpiTile Label="Production" Hint="conditionnement" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))"
-                     Sub="@(total == null ? "" : $"{Fmt.Num(total.TotalBags)} sacs · conformité {Fmt.Pct(total.QualityPercent)}")" />
+                     Sub="@(total == null ? "" : $"{Plural.Of(total.TotalBags, "sac")} · conformité {Fmt.Pct(total.QualityPercent)}")" />
             @* No entry is not "0 kg": the tile says nothing was entered. *@
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))"
                      Css="@(_snap.PackagingWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période"
-                            : $"{(_snap.PackagingWastePercent is { } p ? Fmt.Pct(p, 2) + " de la production" : "aucune production")}{(_snap.DraftEntries > 0 ? $" · {_snap.DraftEntries} non validée(s)" : "")}")" />
+                            : $"{(_snap.PackagingWastePercent is { } p ? Fmt.Pct(p, 2) + " de la production" : "aucune production")}{(_snap.DraftEntries > 0 ? $" · {_snap.DraftEntries} non {Plural.Word(_snap.DraftEntries, "validée")}" : "")}")" />
             <KpiTile Label="Déchet produit" Value="@(_snap.ProductEntries == 0 ? "—" : Fmt.Kg(_snap.ProductWasteKg))" Css="@(_snap.ProductWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.ProductEntries == 0 ? "aucune saisie sur la période"
                             : string.Join(" · ", _snap.Sectors.Where(s => s.ProductWasteKg > 0).Select(s => $"{Sectors.Label(s.Sector)} {Fmt.Kg(s.ProductWasteKg)}")))" />
@@ -55,7 +55,7 @@
         <div class="row">
             <section class="card" style="flex:4 1 360px">
                 <div class="card-head">
-                    <h2>À traiter · Machines <small>@(_alerts.Count == 0 ? "rien à signaler" : $"{_alerts.Count} point(s)")</small></h2>
+                    <h2>À traiter · Machines <small>@(_alerts.Count == 0 ? "rien à signaler" : Plural.Of(_alerts.Count, "point"))</small></h2>
                     @if (Session.Can(Perm.Regles))
                     {
                         <a class="link" href="admin/regles" title="Seuils et règles de ces alertes">Règles</a>
@@ -82,7 +82,7 @@
             {
                 <section class="card" style="flex:4 1 360px">
                     <div class="card-head">
-                        <h2>À traiter · Personnel <small>@(_people.Count == 0 ? "rien à signaler" : $"{_people.Count} personne(s)") · pointages validés au @_peopleAt.ToString("dd/MM")</small></h2>
+                        <h2>À traiter · Personnel <small>@(_people.Count == 0 ? "rien à signaler" : Plural.Of(_people.Count, "personne")) · pointages validés au @_peopleAt.ToString("dd/MM")</small></h2>
                         @if (Session.Can(Perm.Regles))
                         {
                             <a class="link" href="admin/regles" title="Seuils et règles de ces alertes">Règles</a>
@@ -133,7 +133,7 @@
                                         {
                                             @Sectors.Label(s.Sector)
                                         }
-                                        <small>@s.Machines machines</small>
+                                        <small>@Plural.Of(s.Machines, "machine")</small>
                                     </td>
                                     <td class="@Fmt.Css(TrsBand.ForTarget(s.TrsTarget).Severity(s.Kpi?.TrsPercent))">@Fmt.Pct(s.Kpi?.TrsPercent)</td>
                                     <td>@(s.Kpi == null ? Fmt.Missing : Fmt.Mass(s.Kpi.ProductionKg))</td>
@@ -242,7 +242,7 @@
             return "";
         var running = _snap.Machines.Count(m => m.State?.Running == true);
         return _snap.IsLive
-            ? $" · {running} machine(s) en marche sur {_snap.Machines.Count}"
+            ? $" · {Plural.Of(running, "machine")} en marche sur {_snap.Machines.Count}"
             : "";
     }
 
@@ -317,18 +317,18 @@
             alerts.Add(new("bad", $"{m.Machine.Name} : TRS {Fmt.Pct(m.Figures.Kpi.TrsPercent)}",
                 $"Cible {Fmt.Num(m.Figures.TrsTarget)} % ({below}) · {Sectors.Label(m.Machine.Sector)}", packaging, "Voir"));
         if (lowTrs.Count > rules.TrsMaxListed)
-            alerts.Add(new("bad", $"{lowTrs.Count - rules.TrsMaxListed} autre(s) machine(s) loin de la cible TRS", "Conditionnement", packaging, "Voir"));
+            alerts.Add(new("bad", $"{Plural.Of(lowTrs.Count - rules.TrsMaxListed, "autre machine", "autres machines")} loin de la cible TRS", "Conditionnement", packaging, "Voir"));
 
         var pending = rules.WastePending ? await Waste.PendingValidationCountAsync(Actor, from, to.AddDays(-1)) : 0;
         if (pending > 0)
-            alerts.Add(new("warn", $"{pending} saisie(s) de déchets à valider", "Saisies non validées de la période, dans votre périmètre",
+            alerts.Add(new("warn", $"{Plural.Of(pending, "saisie")} de déchets à valider", "Saisies non validées de la période, dans votre périmètre",
                 "production/dechets/a-valider", "Valider"));
 
         if (rules.WasteReturned && Session.Can(Modules.SaisieDechets, AppAction.Saisir))
         {
             var returned = await Waste.ReturnedToAsync(Actor);
             if (returned.Count > 0)
-                alerts.Add(new("bad", $"{returned.Count} de vos saisies renvoyée(s) à corriger", "Saisie · un validateur vous demande une correction",
+                alerts.Add(new("bad", $"{returned.Count} de vos saisies {Plural.Word(returned.Count, "renvoyée")} à corriger", "Saisie · un validateur vous demande une correction",
                     returned[0].Kind == WasteKind.Emballage ? "production/dechets/emballage" : "production/dechets/produit", "Corriger"));
         }
 

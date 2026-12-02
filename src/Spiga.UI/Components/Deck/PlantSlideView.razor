@@ -48,7 +48,7 @@
                 }
                 @if (line.Planned > 0)
                 {
-                    <li class="planned"><i class="dk-sdot is-off" aria-hidden="true"></i>@(line.Planned == 1 ? "1 machine en préparation" : $"{line.Planned} machines en préparation")</li>
+                    <li class="planned"><i class="dk-sdot is-off" aria-hidden="true"></i>@Plural.Of(line.Planned, "machine") en préparation</li>
                 }
             </ul>
         </section>

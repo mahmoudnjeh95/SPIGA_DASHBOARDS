@@ -66,7 +66,7 @@ public sealed class AuthService(
         user.Id = await users.InsertAsync(user);
         var templates = installTemplates ? await AccessAdminService.InstallTemplatesAsync(roles) : 0;
         await Write(login, AuditActions.SetupDone, login,
-            $"Compte {login} créé avec le rôle Administrateur{(templates > 0 ? $" ; {templates} rôles types créés" : "")}.");
+            $"Compte {login} créé avec le rôle Administrateur{(templates > 0 ? $" ; {Plural.Of(templates, "rôle type créé", "rôles types créés")}" : "")}.");
         return await BuildActorAsync(user) ?? throw new InvalidOperationException("Administrateur sans rôle.");
     }
 

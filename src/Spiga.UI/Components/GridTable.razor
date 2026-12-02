@@ -73,7 +73,7 @@
 </div>
 @if (Items.Count > 0 && rows.Count != Items.Count)
 {
-    <p class="n grid-count">@rows.Count ligne(s) sur @Items.Count · <button type="button" class="link" @onclick="ClearFilters">effacer les filtres</button></p>
+    <p class="n grid-count">@Plural.Of(rows.Count, "ligne") sur @Items.Count · <button type="button" class="link" @onclick="ClearFilters">effacer les filtres</button></p>
 }
 
 @code {

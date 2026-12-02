@@ -76,7 +76,7 @@
                     </form>
                     @if (MissingTemplates > 0)
                     {
-                        <button type="button" class="link" style="align-self:flex-start" @onclick="AddTemplatesAsync">Ajouter les @MissingTemplates rôles types manquants</button>
+                        <button type="button" class="link" style="align-self:flex-start" @onclick="AddTemplatesAsync">@(MissingTemplates == 1 ? "Ajouter le rôle type manquant" : $"Ajouter les {MissingTemplates} rôles types manquants")</button>
                     }
                 }
             </section>
@@ -86,7 +86,7 @@
             {
                 <section class="card" style="flex:4 1 620px">
                     <div class="card-head">
-                        <h2>@_role.Name <small>@HolderCount(_role) titulaire(s) · @(_role.IsSystem ? PermissionCatalog.All.Count : _draft.Count) permission(s) sur @PermissionCatalog.All.Count</small></h2>
+                        <h2>@_role.Name <small>@Plural.Of(HolderCount(_role), "titulaire") · @Plural.Of(_role.IsSystem ? PermissionCatalog.All.Count : _draft.Count, "permission") sur @PermissionCatalog.All.Count</small></h2>
                         @if (CanRoles)
                         {
                             <div class="segs">
@@ -333,7 +333,7 @@
                                             <label class="check" title="@string.Join(", ", p.Machines.Select(m => Plant.NameOf(m.MachineId)))">
                                                 <input type="checkbox" checked="@a.Platforms.Contains(p.Id)" disabled="@(!editable)"
                                                        @onchange="e => ToggleIn(a.Platforms, p.Id, e.Value is true)" />@p.Name@(p.IsActive ? "" : " (inactive)")
-                                                <small class="nd">&nbsp;@p.Machines.Count machine(s)</small>
+                                                <small class="nd">&nbsp;@Plural.Of(p.Machines.Count, "machine")</small>
                                             </label>
                                         }
                                     </div>
@@ -426,7 +426,7 @@
             {
                 <section class="card" style="flex:4 1 620px">
                     <div class="card-head">
-                        <h2>@(_platform == null ? "Nouvelle plateforme" : _platform.Name) <small>@_pfMachines.Count machine(s)</small></h2>
+                        <h2>@(_platform == null ? "Nouvelle plateforme" : _platform.Name) <small>@Plural.Of(_pfMachines.Count, "machine")</small></h2>
                         @if (CanPlatforms && _platform != null)
                         {
                             <button type="button" class="bar small danger" @onclick="DeletePlatformAsync" disabled="@(_platform.AssignmentCount > 0)"
@@ -502,7 +502,7 @@
                     @if (CanPlatforms)
                     {
                         <div class="savebar">
-                            <span class="nd">@(PlatformDirty ? (_platform?.AssignmentCount > 0 ? $"Non enregistré · s'appliquera aux {_platform.AssignmentCount} attribution(s) qui la nomment" : "Modifications non enregistrées") : "")</span>
+                            <span class="nd">@(PlatformDirty ? (_platform?.AssignmentCount > 0 ? (_platform.AssignmentCount == 1 ? "Non enregistré · s'appliquera à l'attribution qui la nomme" : $"Non enregistré · s'appliquera aux {_platform.AssignmentCount} attributions qui la nomment") : "Modifications non enregistrées") : "")</span>
                             @if (_platform != null)
                             {
                                 <button type="button" class="bar" @onclick="() => SelectPlatform(_platform)" disabled="@(!PlatformDirty)">Annuler</button>
@@ -810,7 +810,7 @@
         var count = 0;
         if (await Run(async () => count = await Admin.AddTemplatesAsync(Actor)))
         {
-            Info = $"{count} rôles types ajoutés ; modifiez-les librement.";
+            Info = (count == 1 ? "1 rôle type ajouté ; modifiez-le librement." : $"{count} rôles types ajoutés ; modifiez-les librement.");
             await ReloadAsync();
         }
     }

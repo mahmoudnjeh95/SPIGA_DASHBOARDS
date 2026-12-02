@@ -34,7 +34,7 @@
     @if (_returned.Count > 0)
     {
         <div class="notice warn" role="status">
-            <span>@_returned.Count de vos saisies renvoyée(s) par un validateur : « @_returned[0].ReturnComment »</span>
+            <span>@_returned.Count de vos saisies @Plural.Word(_returned.Count, "renvoyée") par un validateur : « @_returned[0].ReturnComment »</span>
             <a class="link" style="margin-left:auto" href="production/dechets/emballage">Corriger</a>
         </div>
     }
@@ -118,7 +118,7 @@
                             Déchet du poste : <b>@(m.WasteEntries == 0 ? "aucun" : Fmt.Kg(m.WasteKg))</b>
                             @if (m.WasteEntries > 0)
                             {
-                                <small>@m.WasteEntries saisie(s)@(m.WasteShare is { } p ? " · " + Fmt.Pct(p, p < 0.1 ? 3 : 2) + " de la production" : "")</small>
+                                <small>@Plural.Of(m.WasteEntries, "saisie")@(m.WasteShare is { } p ? " · " + Fmt.Pct(p, p < 0.1 ? 3 : 2) + " de la production" : "")</small>
                             }
                         </span>
                     </div>
@@ -133,7 +133,7 @@
 
         <section class="card">
             <div class="card-head">
-                <h2>Mes saisies du poste <small>@_mine.Count saisie(s) · total @Fmt.Kg(_mine.Where(e => e.Counts).Sum(e => e.QuantityKg))</small></h2>
+                <h2>Mes saisies du poste <small>@Plural.Of(_mine.Count, "saisie") · total @Fmt.Kg(_mine.Where(e => e.Counts).Sum(e => e.QuantityKg))</small></h2>
                 <a class="link" href="production/dechets/emballage">Saisie détaillée</a>
             </div>
             <WasteEntryTable Entries="_mine" OnEdit="EditDetailed" OnChanged="LoadAsync" Empty="Aucune saisie pour ce poste : utilisez « Déclarer un déchet » sur une machine." />

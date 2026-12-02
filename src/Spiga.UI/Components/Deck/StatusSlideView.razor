@@ -17,7 +17,7 @@
     }
     @if (Slide.Scheduled > 0)
     {
-        <span class="chip warn">@Slide.Scheduled arrêt planifié / maintenance</span>
+        <span class="chip warn">@(Slide.Scheduled == 1 ? "1 arrêt planifié / maintenance" : $"{Slide.Scheduled} arrêts planifiés / maintenances")</span>
     }
     @if (Slide.Offline > 0)
     {

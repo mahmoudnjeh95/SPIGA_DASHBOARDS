@@ -112,7 +112,7 @@
             .ToList();
 
         <div class="row">
-            <KpiTile Label="Personnes" Value="@rows.Count.ToString()" Sub="@($"{shown.Count} poste(s) pointé(s)")" />
+            <KpiTile Label="Personnes" Value="@rows.Count.ToString()" Sub="@(Plural.Of(shown.Count, "poste pointé", "postes pointés"))" />
             <KpiTile Label="Présences" Value="@shown.Count(e => e.Kinds.Contains(CalKind.Present)).ToString()"
                      Sub="@($"{Fmt.Num(shown.Sum(e => e.WorkedHours), 1)} h travaillées")" />
             <KpiTile Label="Retards" Value="@shown.Count(e => e.Kinds.Contains(CalKind.Retard)).ToString()"
@@ -159,7 +159,7 @@
                             }
                             @if (events.Count > MonthMax)
                             {
-                                <div class="cal-more">+ @(events.Count - MonthMax) autre(s)</div>
+                                <div class="cal-more">+ @Plural.Of(events.Count - MonthMax, "autre")</div>
                             }
                         </div>
                     }
@@ -225,7 +225,7 @@
             var dayEntries = shown.Where(e => e.Date == openDay).ToList();
             <section class="card">
                 <div class="card-head">
-                    <h2>@openDay.ToString("dddd d MMMM", Fmt.French) <small>@dayEntries.Count(e => e.Kinds.Contains(CalKind.Present)) présent(s), @dayEntries.Count(IsEvent) événement(s)</small></h2>
+                    <h2>@openDay.ToString("dddd d MMMM", Fmt.French) <small>@Plural.Of(dayEntries.Count(e => e.Kinds.Contains(CalKind.Present)), "présent"), @Plural.Of(dayEntries.Count(IsEvent), "événement")</small></h2>
                     <span class="sp"></span>
                     <button type="button" class="link" @onclick="() => _day = null">Fermer</button>
                 </div>
@@ -276,7 +276,7 @@
                         <tbody>
                             @foreach (var team in rows.GroupBy(r => r.Team))
                             {
-                                <tr class="cal-team"><td class="cal-name" colspan="@(days.Count + 6)">@team.Key <small>@team.Count() personne(s)</small></td></tr>
+                                <tr class="cal-team"><td class="cal-name" colspan="@(days.Count + 6)">@team.Key <small>@Plural.Of(team.Count(), "personne")</small></td></tr>
                                 @foreach (var r in team)
                                 {
                                     <tr>

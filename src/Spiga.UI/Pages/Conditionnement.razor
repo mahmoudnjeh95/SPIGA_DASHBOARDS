@@ -84,7 +84,7 @@
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(total?.WeightDeviationPercent)"
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "")" />
-            <KpiTile Label="Production" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))" Sub="@($"{Fmt.Num(total?.TotalBags)} sacs")" />
+            <KpiTile Label="Production" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))" Sub="@(total == null ? Fmt.Missing + " sacs" : Plural.Of(total.TotalBags, "sac"))" />
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))" Css="@(_snap.PackagingWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période" : _snap.PackagingWastePercent is { } p ? Fmt.Pct(p, 2) + " de la production" : "")" />
         </div>
@@ -129,7 +129,7 @@
                                     }
                                     <td class="@Fmt.Css(m.Figures.TrsSeverity)">@Fmt.Pct(k.TrsPercent)@if (Math.Abs(m.Figures.TrsTarget - _snap.TrsTarget) > 0.05) { <small>cible @Fmt.Num(m.Figures.TrsTarget) %</small> }</td>
                                     <td class="n">@Fmt.Pct(k.AvailabilityPercent, 0) · @Fmt.Pct(k.PerformancePercent, 0) · @Fmt.Pct(k.QualityPercent, 0)</td>
-                                    <td class="r">@(m.Figures.HasProduction ? Fmt.Mass(k.ProductionKg) : "—")<small>@Fmt.Num(k.TotalBags) sacs</small></td>
+                                    <td class="r">@(m.Figures.HasProduction ? Fmt.Mass(k.ProductionKg) : "—")<small>@Plural.Of(k.TotalBags, "sac")</small></td>
                                     <td class="r @Fmt.Css(m.Figures.WeightSeverity)">@Fmt.SignedGrams(k.WeightDeviationGrams)<small>@Fmt.SignedPct(k.WeightDeviationPercent)</small></td>
                                     <td class="r">@Fmt.Pct(k.QualityPercent)</td>
                                     <td class="r">@(m.WasteKg > 0 ? Fmt.Kg(m.WasteKg) : "—")</td>

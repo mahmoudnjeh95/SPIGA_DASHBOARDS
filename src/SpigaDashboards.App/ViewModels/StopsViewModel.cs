@@ -146,7 +146,7 @@ public partial class StopsViewModel : ObservableObject
 
         SummaryText = stops.Count == 0
             ? ""
-            : $"{stops.Count} arrêt(s), durée totale hors pauses : {ProductionStop.FormatDuration(stops.Sum(s => s.NetMinutes))}";
+            : $"{Spiga.Core.Plural.Of(stops.Count, "arrêt")}, durée totale hors pauses : {ProductionStop.FormatDuration(stops.Sum(s => s.NetMinutes))}";
         StatusMessage = stops.Count == 0 ? "Aucun arrêt sur cette période." : "";
         OnPropertyChanged(nameof(SettingsText));
     }

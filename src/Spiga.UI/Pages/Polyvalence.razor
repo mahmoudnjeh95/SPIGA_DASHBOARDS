@@ -72,7 +72,7 @@
             </div>
 
             <section class="card">
-                <div class="card-head"><h2>Par personne <small>@people.Count personne(s) · cliquez sur une ligne pour ouvrir sa fiche</small></h2></div>
+                <div class="card-head"><h2>Par personne <small>@Plural.Of(people.Count, "personne") · cliquez sur une ligne pour ouvrir sa fiche</small></h2></div>
                 <GridTable TItem="EmployeeProfile" Items="people" Columns="PersonColumns" MaxHeight="calc(100vh - 190px)"
                            RowClass="@(p => _open?.EmployeeId == p.EmployeeId ? "sel" : "")" OnRowClick="@(p => _open = p)"
                            Empty="@(_actingOnly ? "Aucun remplacement sur cette période (feuilles validées seulement)." : "Aucune feuille validée sur cette période.")" />

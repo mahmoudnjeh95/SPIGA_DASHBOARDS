@@ -68,7 +68,7 @@
 
         <div class="row">
             <KpiTile Label="Taux d'absence" Value="@(pointed == 0 ? "—" : Fmt.Pct(100.0 * absentLines / pointed))" Css="@(pointed == 0 ? "nd" : "")"
-                     Sub="@($"{absentLines} absence(s) sur {pointed} personnes-postes, {sheets.Count} feuille(s)")" />
+                     Sub="@($"{Plural.Of(absentLines, "absence")} sur {Plural.Of(pointed, "personne-poste", "personnes-postes")}, {Plural.Of(sheets.Count, "feuille")}")" />
             <KpiTile Label="Retards" Value="@late.Count.ToString()" Css="@(late.Count == 0 ? "ok" : "")"
                      Sub="@($"{Fmt.Num(late.Sum(e => e.Minutes))} min au total")" />
             <KpiTile Label="Événements avec impact" Value="@impact.Count.ToString()" Css="@(impact.Count == 0 ? "ok" : "bad")"
@@ -77,7 +77,7 @@
                      Css="@(impact.Any(e => e.KgLost != null) ? "bad" : "nd")"
                      Sub="@($"cadence × minutes d'arrêt × poids cible · {Fmt.Num(impact.Sum(e => e.PacksLost ?? 0))} paquets")" />
             <KpiTile Label="Absences compensées" Value="@absences.Count(e => e.Impact == ImpactKind.Compensee).ToString()"
-                     Sub="@($"sur {absences.Count} absence(s)")" />
+                     Sub="@($"sur {Plural.Of(absences.Count, "absence")}")" />
         </div>
 
         @if (_r.Events.Count > 0)
