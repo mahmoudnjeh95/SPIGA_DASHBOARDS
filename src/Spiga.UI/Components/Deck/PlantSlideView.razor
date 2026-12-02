@@ -26,7 +26,7 @@
 
 <div class="row dk-kpis">
     <KpiTile Label="TRS usine" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" Sub="@($"{Fmt.Num(Slide.Overall.TotalBags)} sacs")" />
+    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Machines en marche" Value="@($"{Slide.Running} / {Slide.Lines.Sum(l => l.Machines.Count)}")" />
 </div>
@@ -38,7 +38,7 @@
             <span class="pre">@line.Sector</span>
             <h3>@line.Name</h3>
             <span class="chip big @Fmt.Css(line.Figures.TrsSeverity)" title="@($"Cible {line.TrsTarget:0} %")">TRS @Fmt.Pct(line.Figures.Kpis.TrsPercent)</span>
-            <p>@KpiCalculator.FormatMass(line.Figures.ProductionKg) · @Fmt.Num(line.Figures.TotalBags) sacs</p>
+            <p>@KpiCalculator.FormatMass(line.Figures.ProductionKg)</p>
             <ul class="dk-pstates">
                 @foreach (var m in line.Machines)
                 {

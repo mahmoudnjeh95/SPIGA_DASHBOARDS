@@ -249,31 +249,52 @@ window.spigaTvFit = (function () {
         queued = requestAnimationFrame(function () { queued = 0; fit(); });
     }
 
+    // An element added or removed (a block, a stop banner, a row), not a
+    // text that changed: "10 min" -> "11 min" or a figure read again keeps
+    // the layout; fitting the whole slide again for it made it jump.
+    function grew(r) {
+        if (r.type !== "childList") return false;
+        function el(list) { for (var i = 0; i < list.length; i++) if (list[i].nodeType === 1) return true; return false; }
+        return el(r.addedNodes) || el(r.removedNodes);
+    }
+
+    // Text of the slide when it was last fitted for being too full: fitted
+    // again for that only once per content, never back and forth.
+    var forced = null;
+
     function start() {
-        // New blocks or texts of the slide; not the charts' own drawing nor
-        // the figures counting up.
+        // New blocks of the slide; not the charts' own drawing nor the
+        // figures counting up, nor a text changed in place.
         new MutationObserver(function (records) {
             // A new slide: fitted before it is painted.
             var v = view(), slide = v && v.querySelector(".dk-slide");
-            if (slide && slide !== shown) fit();
+            if (slide && slide !== shown) { forced = null; fit(); return; }
             for (var i = 0; i < records.length; i++) {
                 var t = records[i].target.nodeType === 1 ? records[i].target : records[i].target.parentElement;
-                if (t && !t.closest(".chart-plot, .kpi .v, .tv-bar, .dk-timer")) { queue(); return; }
+                if (t && grew(records[i]) && !t.closest(".chart-plot, .kpi .v, .tv-bar, .dk-timer, .tv-paused")) { queue(); return; }
             }
-        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+        }).observe(document.body, { childList: true, subtree: true });
         // The account's theme written again (Blazor): light again.
         new MutationObserver(function () { var v = view(); if (v) light(v); })
             .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-theme"] });
         window.addEventListener("resize", queue);
-        // A figure that grew (data read again) without a new block.
+        // A figure that grew (data read again) without a new block: fitted
+        // again once for that content, so a layout that stays a hair too
+        // full doesn't flip between two sizes every 2 s.
         setInterval(function () {
             var v = view(), s = v && v.querySelector(".dk-slide");
             if (!s) return;
-            if (s !== shown || s.scrollHeight > s.clientHeight + 2) queue();
-            else Array.prototype.some.call(s.querySelectorAll(".dk-kpis .kpi .kv"), function (e) {
-                if (e.scrollWidth > e.clientWidth + 2) { queue(); return true; }
-                return false;
+            if (s !== shown) { queue(); return; }
+            // A new text keeps its figures with their units, as at the fit.
+            glue(s);
+            var full = s.scrollHeight > s.clientHeight + 2 || Array.prototype.some.call(s.querySelectorAll(".dk-kpis .kpi .kv"), function (e) {
+                return e.scrollWidth > e.clientWidth + 2;
             });
+            if (!full) return;
+            var text = s.textContent;
+            if (text === forced) return;
+            forced = text;
+            queue();
         }, 2000);
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(queue);
         // Photos have their size only once loaded.
@@ -287,6 +308,13 @@ window.spigaTvFit = (function () {
         // The next step of the slide shown; false when it was the last one,
         // which stays until the next slide is read (the first step must not
         // come back meanwhile). alone: the deck's only slide, shown again.
+        // The step before (remote control ▲): false on the first one.
+        prev: function () {
+            if (!view() || steps.length < 2 || step === 0) return false;
+            step--;
+            fit();
+            return true;
+        },
         next: function (alone) {
             if (!view() || steps.length < 2 || step + 1 >= steps.length) {
                 if (alone && step !== 0) { step = 0; queue(); }
@@ -295,6 +323,54 @@ window.spigaTvFit = (function () {
             step++;
             fit();
             return true;
+        }
+    };
+})();
+
+// Écran TV, remote control (Google TV, Android TV: the D-pad and media keys
+// come to the page as keys): ◀ ▶ slide before / after, OK or ⏯ pause and
+// resume, ▲ ▼ step before / after of a slide shown in steps. Only on the
+// TV view (.tv-fit), never while a form field or the slide list is open.
+window.spigaTvKeys = (function () {
+    "use strict";
+    var target = null;
+    // key, then keyCode for the TV browsers that only give that.
+    var KEYS = {
+        ArrowRight: "next", MediaTrackNext: "next", MediaFastForward: "next", PageDown: "next",
+        ArrowLeft: "prev", MediaTrackPrevious: "prev", MediaRewind: "prev", PageUp: "prev",
+        Enter: "pause", " ": "pause", MediaPlayPause: "pause", MediaPlay: "play", MediaPause: "hold", Pause: "hold",
+        ArrowDown: "step-next", ArrowUp: "step-prev"
+    };
+    var CODES = { 39: "next", 176: "next", 417: "next", 34: "next", 37: "prev", 177: "prev", 412: "prev", 33: "prev",
+        13: "pause", 32: "pause", 179: "pause", 85: "pause", 415: "play", 126: "play", 19: "hold", 127: "hold", 40: "step-next", 38: "step-prev" };
+
+    function onKey(e) {
+        if (!target || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (!document.querySelector(".tv-view.tv-fit")) return;
+        var a = document.activeElement;
+        if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return;
+        if (document.querySelector(".sp-pick, .emp-box, .chart-modal")) return;
+        var action = KEYS[e.key] || CODES[e.keyCode];
+        if (!action) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (a && a !== document.body && a.blur) a.blur();
+        if (action === "step-next" || action === "step-prev") {
+            var moved = window.spigaTvFit && (action === "step-next" ? window.spigaTvFit.next(false) : window.spigaTvFit.prev());
+            if (moved) target.invokeMethodAsync("TvKey", "step").catch(function () { });
+            return;
+        }
+        target.invokeMethodAsync("TvKey", action).catch(function () { });
+    }
+
+    return {
+        attach: function (ref) {
+            if (!target) document.addEventListener("keydown", onKey, true);
+            target = ref;
+        },
+        detach: function () {
+            document.removeEventListener("keydown", onKey, true);
+            target = null;
         }
     };
 })();

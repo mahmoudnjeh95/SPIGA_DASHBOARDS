@@ -28,7 +28,7 @@
 
 <div class="row dk-kpis">
     <KpiTile Label="TRS de la ligne" Value="@Fmt.Pct(Slide.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.TrsSeverity)" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Kpis.ProductionKg)" Sub="@($"{Fmt.Num(Slide.Kpis.TotalBags)} sacs")" />
+    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Kpis.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Kpis.WeightDeviationPercent)" Sub="@Slide.Kpis.GiveawayLabel" />
     <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(Slide.Kpis.SpeedBagsPerMinute, 1)" />
 </div>
@@ -41,7 +41,7 @@
                 <h2>@line.Name</h2>
                 <span class="chip @Fmt.Css(line.TrsSeverity)" title="@($"Cible {line.TrsTarget:0} %")">TRS @Fmt.Pct(line.Kpis.TrsPercent)</span>
             </div>
-            <p class="nd">@KpiCalculator.FormatMass(line.Kpis.ProductionKg) · @Fmt.Num(line.Kpis.TotalBags) sacs · écart
+            <p class="nd">@KpiCalculator.FormatMass(line.Kpis.ProductionKg) · écart
                 <span class="chip @Fmt.Css(line.WeightSeverity)">@Fmt.SignedPct(line.Kpis.WeightDeviationPercent)</span> · @line.Kpis.GiveawayLabel</p>
             @if (line.Kpis.Weights.Count == 0)
             {
@@ -56,7 +56,7 @@
                             @foreach (var w in line.Kpis.Weights)
                             {
                                 <tr>
-                                    <td>@w.TargetWeight.ToString("0", Fmt.French) g <small>@w.ProductName</small></td>
+                                    <td>@w.TargetWeight.ToString("0", Fmt.French) g</td>
                                     <td class="r"><span class="chip @Fmt.Css(w.TrsSeverity)">@Fmt.Pct(w.TrsPercent)</span></td>
                                     <td class="r">@w.ProductionText</td>
                                     <td class="r">@Fmt.Grams(w.AvgWeight)</td>

@@ -77,7 +77,8 @@ public sealed partial class DashboardDeckService(
         var slot = (await repository.GetActiveSlotKindsAsync()).TryGetValue(machine.MachineId, out var s) ? s : (SlotKind?)null;
         cancel.ThrowIfCancellationRequested();
         var header = new MachineHeader(machine.MachineId, machine.MachineName, machine.Sector, status?.IsConnected ?? false,
-            (status?.BeltRunning ?? false) && ongoing == null, slot, ongoing, ongoing == null ? OngoingStopService.RecentRecovery(machine.MachineId) : null);
+            (status?.BeltRunning ?? false) && ongoing == null, slot, ongoing, ongoing == null ? OngoingStopService.RecentRecovery(machine.MachineId) : null)
+        { BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), now) };
         var trsBand = settings.TrsBandFor(machine.MachineId);
         var weightBand = settings.WeightBandFor(machine.MachineId);
 
@@ -107,7 +108,7 @@ public sealed partial class DashboardDeckService(
                 // lots that complete its last 1000-bag group).
                 var spans = (await repository.GetLotSpansAsync(machine.MachineId, mainStart, mainStart.AddHours(10)))
                     ?.Where(l => filter.MatchesWeight(l.Target)).ToList();
-                return new MachineSlide(header, previous ? "Poste précédent" : "", SlideText.Production(status?.CurrentProduction, allLots),
+                return new MachineSlide(header, previous ? "Poste précédent" : "", SlideText.Production(status?.CurrentProduction, allLots, web: true),
                     filter.Describe(),
                     Poste(mainId, date, true, !previous && mainId == currentShift, lots, now, trsBand, weightBand, earlier, spans),
                     postes.Take(postes.Count - 1).Select(id => Poste(id, date, false, false, lots, now, trsBand, weightBand, null)).ToList(),
@@ -150,7 +151,7 @@ public sealed partial class DashboardDeckService(
         var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now));
         var figures = new PosteFigures(label, "", "", false, kpis, trsBand.Target, KpiCalculator.TrsSeverity(kpis.TrsPercent, trsBand),
             KpiCalculator.WeightDeviationSeverity(kpis.WeightDeviationPercent, weightBand), null, null, null);
-        return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots), filter.Describe(), figures,
+        return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots, web: true), filter.Describe(), figures,
             Array.Empty<PosteFigures>(),
             new PeriodCharts("par " + PeriodRanges.GrainName(grain), teamRows, DeckCharts.Trs(steps, trsBand.Target), DeckCharts.Speed(steps),
                 DeckCharts.ProductionByWeight(steps), DeckCharts.Deviation(steps)));
@@ -201,9 +202,16 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     OngoingStop? Stop, StopRecovery? Recovery)
 {
     public string SectorLabel => Machine.SectorLabel(Sector);
-    public string State => Slot is not null ? "is-planned" : !Connected ? "is-off" : Running ? "is-run" : "is-stop";
+
+    // Standing still inside a planned break (Paramètres > Pauses), before it
+    // counts as a stop: a pause, not a stop to explain. Its end.
+    public DateTime? BreakUntil { get; init; }
+    public bool OnBreak => BreakUntil != null && Slot == null && Connected && !Running && Stop == null;
+    public bool Stopped => Connected && !Running && Slot == null && !OnBreak;
+
+    public string State => Slot is not null || OnBreak ? "is-planned" : !Connected ? "is-off" : Running ? "is-run" : "is-stop";
     public string StateText => Slot == SlotKind.Maintenance ? "Maintenance" : Slot == SlotKind.PlannedStop ? "Arrêt planifié"
-        : !Connected ? "Pas de données" : Running ? "En marche" : "À l'arrêt";
+        : !Connected ? "Pas de données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}" : "À l'arrêt";
 }
 
 public sealed record PosteFigures(string Name, string Hours, string Team, bool Running, KpiSummary Kpis, double TrsTarget,

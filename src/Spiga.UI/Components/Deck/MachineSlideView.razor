@@ -86,7 +86,7 @@
              Trend="@(m.WeightOnTarget ? null : m.WeightTrend)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(m.Kpis.WeightDeviationPercent)" Css="@Fmt.Css(m.WeightSeverity)" Sub="@m.Kpis.GiveawayLabel"
              Flash="@_flash["deviation"].Text" FlashGood="@_flash["deviation"].Good" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(m.Kpis.ProductionKg)" Sub="@($"{Fmt.Num(m.Kpis.TotalBags)} sacs")" />
+    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(m.Kpis.ProductionKg)" />
 </div>
 
 @if (Slide.Period is { } p)
@@ -108,7 +108,7 @@
         {
             <div class="tbl-wrap">
                 <table class="t">
-                    <thead><tr><th>Équipe</th><th class="r">TRS</th><th class="r">Vitesse</th><th class="r">Poids moyen</th><th class="r">Écart</th><th class="r">Production</th><th class="r">Sacs</th></tr></thead>
+                    <thead><tr><th>Équipe</th><th class="r">TRS</th><th class="r">Vitesse</th><th class="r">Poids moyen</th><th class="r">Écart</th><th class="r">Production</th></tr></thead>
                     <tbody>
                         @foreach (var t in p.Teams)
                         {
@@ -119,7 +119,6 @@
                                 <td class="r">@KpiCalculator.FormatAverages(t.Kpis.Weights)</td>
                                 <td class="r"><span class="chip @Fmt.Css(t.WeightSeverity)">@Fmt.SignedPct(t.Kpis.WeightDeviationPercent)</span></td>
                                 <td class="r">@KpiCalculator.FormatMass(t.Kpis.ProductionKg)</td>
-                                <td class="r">@Fmt.Num(t.Kpis.TotalBags)</td>
                             </tr>
                         }
                     </tbody>
@@ -200,13 +199,12 @@ else if (m.Charts is { } c)
             <div class="card-head"><h2>Production par poids</h2></div>
             <div class="tbl-wrap">
                 <table class="t">
-                    <thead><tr><th>Poids / produit</th><th class="r">Sacs</th><th class="r">Production</th><th class="r">Poids moyen</th><th class="r">Écart</th><th class="r">Surpoids</th><th class="r">TRS</th></tr></thead>
+                    <thead><tr><th>Poids</th><th class="r">Production</th><th class="r">Poids moyen</th><th class="r">Écart</th><th class="r">Surpoids</th><th class="r">TRS</th></tr></thead>
                     <tbody>
                         @foreach (var w in weights.OrderByDescending(w => w.ProductionKg))
                         {
                             <tr>
-                                <td><b>@($"{w.TargetWeight:0} g")</b> <small>@w.ProductName</small></td>
-                                <td class="r">@Fmt.Num(w.TotalBags)</td>
+                                <td><b>@($"{w.TargetWeight:0} g")</b></td>
                                 <td class="r">@KpiCalculator.FormatMass(w.ProductionKg)</td>
                                 <td class="r">@(w.AvgWeight is { } a ? a.ToString("N1", Fmt.French) + " g" : Fmt.Missing)</td>
                                 <td class="r"><span class="chip @Fmt.Css(w.DeviationSeverity)">@Fmt.SignedGrams(w.DeviationGrams)</span> <small>@Fmt.SignedPct(w.DeviationPercent)</small></td>

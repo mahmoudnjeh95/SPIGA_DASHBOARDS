@@ -48,6 +48,38 @@ public sealed class UserSession : IDisposable
     }
     public SecurityPolicy Policy { get; private set; } = new();
 
+    // This device is a TV remembered for the account ("Garder cet écran TV
+    // connecté"): only SPIGA TV opens, and signing out forgets the device.
+    public bool OnTvDevice { get; private set; }
+    public bool CanRememberDevice => _store.CanRememberDevice;
+
+    // Right after sign-in, the box ticked: the device opens SPIGA TV directly
+    // from now on, without the password.
+    public async Task RememberDeviceAsync()
+    {
+        if (Actor == null || IsScreen || await _auth.DeviceStampAsync(Actor.User.Id) is not { } stamp)
+            return;
+        await _store.RememberDeviceAsync(Actor.User.Id, stamp);
+        OnTvDevice = true;
+        Notify();
+    }
+
+    // The TV (or its browser) started again: the account remembered on it.
+    public async Task<bool> TryResumeDeviceAsync()
+    {
+        if (await _store.LoadDeviceAsync() is not { } d)
+            return false;
+        var actor = await _auth.ResumeDeviceAsync(d.UserId, d.Stamp);
+        if (actor == null || !actor.CanEverywhere(Perm.EcranTv))
+        {
+            await _store.ForgetDeviceAsync();
+            return false;
+        }
+        OnTvDevice = true;
+        await SignInAsync(actor);
+        return true;
+    }
+
     // Shown before sign-in (login page); the user's own choice afterwards.
     public string Theme => Actor?.User.Theme ?? "light";
 
@@ -87,6 +119,8 @@ public sealed class UserSession : IDisposable
         Policy = await _auth.GetPolicyAsync();
         Touch();
         await _store.SaveAsync(actor.User.Id, _lastActivity);
+        // A reload of a remembered TV stays one.
+        OnTvDevice = await _store.LoadDeviceAsync() is { } d && d.UserId == actor.User.Id;
         return true;
     }
 
@@ -98,6 +132,9 @@ public sealed class UserSession : IDisposable
         Actor = null;
         IsLocked = false;
         await _store.ClearAsync();
+        if (OnTvDevice)
+            await _store.ForgetDeviceAsync();
+        OnTvDevice = false;
         Notify();
     }
 
@@ -128,7 +165,17 @@ public sealed class UserSession : IDisposable
         {
             Actor = null;
             await _store.ClearAsync();
+            if (OnTvDevice)
+                await _store.ForgetDeviceAsync();
+            OnTvDevice = false;
             Notify();
+            return;
+        }
+        // A remembered TV whose password was changed or reset: forgotten now,
+        // not only at its next start.
+        if (OnTvDevice && await _store.LoadDeviceAsync() is { } d && d.Stamp != AuthService.DeviceStamp(fresh.User))
+        {
+            await SignOutAsync();
             return;
         }
         await _store.SaveAsync(fresh.User.Id, _lastActivity);

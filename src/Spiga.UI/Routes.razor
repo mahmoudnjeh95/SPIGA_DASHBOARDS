@@ -69,7 +69,7 @@
             </div>
         </div>
     }
-    else if (_mode == null && !Desktop.IsAvailable && OpenModes.For(Session.Actor) is { Count: > 1 } choice)
+    else if (_mode == null && !Session.OnTvDevice && !Desktop.IsAvailable && OpenModes.For(Session.Actor) is { Count: > 1 } choice)
     {
         <ModeChooser Modes="choice" OnPick="Pick" />
     }
@@ -82,7 +82,9 @@
     }
     else if (Mode == SpigaMode.Tv)
     {
-        var several = OpenModes.For(Session.Actor).Count > 1;
+        // A remembered TV opens SPIGA TV only: leaving it signs out (and
+        // forgets the device).
+        var several = !Session.OnTvDevice && OpenModes.For(Session.Actor).Count > 1;
         <KioskScreen OnLeave="@(several ? EventCallback.Factory.Create(this, () => SetMode(null)) : EventCallback.Factory.Create(this, Session.SignOutAsync))"
                      LeaveLabel="@(several ? "Changer d'écran" : "Se déconnecter")" />
     }
@@ -121,6 +123,8 @@
     {
         get
         {
+            if (Session.OnTvDevice && OpenModes.For(Session.Actor).Contains(SpigaMode.Tv))
+                return SpigaMode.Tv;
             if (_mode is { } chosen)
                 return chosen;
             var open = OpenModes.For(Session.Actor);
@@ -156,9 +160,15 @@
             {
                 // A reload keeps the sign-in: it keeps the chosen screen too
                 // (as long as the account may still open it).
-                if (await Session.TryResumeAsync() && await Store.LoadModeAsync() is { } kept
-                    && OpenModes.For(Session.Actor).Contains(kept))
-                    _mode = kept;
+                if (await Session.TryResumeAsync())
+                {
+                    if (await Store.LoadModeAsync() is { } kept && OpenModes.For(Session.Actor).Contains(kept))
+                        _mode = kept;
+                }
+                // The browser was closed (TV turned off): a TV remembered on
+                // this device opens SPIGA TV again, without the password.
+                else if (Screen == null && await Session.TryResumeDeviceAsync())
+                    _mode = SpigaMode.Tv;
             }
             _hadActor = Session.Actor != null;
             if (!_needsSetup && Screen is "kiosk" or "tv" && Session.Actor == null)

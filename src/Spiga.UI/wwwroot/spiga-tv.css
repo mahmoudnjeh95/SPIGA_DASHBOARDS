@@ -34,6 +34,8 @@
 .tv-fit .tv-bar { opacity: 1; gap: 20px; min-height: 48px; }
 .tv-fit .tv-bar .dk-timer { height: 10px; flex: 1 1 60px; min-width: 40px; }
 .tv-fit .tv-bar > :not(.dk-timer) { flex: none; }
+/* rotation paused with the remote control (OK / ⏯) */
+.tv-paused { font-weight: 800; color: #FFFFFF; background: #D97706; border-radius: 99px; padding: 4px 16px; box-shadow: 0 4px 14px rgba(217, 119, 6, .4); }
 .tv-fit .tv-title { font-size: 30px; color: var(--fg); max-width: none; overflow: visible; }
 .tv-fit .tv-title[data-step]::after { content: "  ·  " attr(data-step); white-space: pre; color: var(--accent); }
 .tv-fit .tv-shift { font-size: 30px; color: var(--fg); padding: 2px 16px; gap: 10px; white-space: nowrap; }

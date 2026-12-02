@@ -156,6 +156,10 @@ else
         @* Écran TV: the slides alone, full screen; the timer bar and two discreet buttons. *@
         <div class="tv-bar">
             <div class="dk-timer"><i style="width:@((_seconds <= 0 ? 0 : Math.Clamp(_elapsed / _seconds * 100, 0, 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i></div>
+            @if (_paused)
+            {
+                <span class="tv-paused" title="Télécommande : OK ou ⏯ pour reprendre">⏸ Pause</span>
+            }
             <span class="tv-title">@(_slides.Count == 0 ? "" : LabelOf(_slides[_index]))</span>
             @if (_shiftLabel.Length > 0)
             {
@@ -425,8 +429,59 @@ else
         await ShowAsync();
     }
 
+    // Écran TV: the remote control's keys (spigaTvKeys, spiga-tv.js).
+    private DotNetObjectReference<ClassicDashboard>? _keys;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !Tv || !Allowed)
+            return;
+        _keys = DotNetObjectReference.Create(this);
+        try
+        {
+            await TvJs.InvokeVoidAsync("spigaTvKeys.attach", _keys);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
+    }
+
+    // ◀ ▶ slide before / after, OK or ⏯ pause and resume (play / hold for
+    // the remotes with two keys), "step": a step of the slide was shown.
+    [JSInvokable]
+    public Task TvKey(string action) => InvokeAsync(async () =>
+    {
+        switch (action)
+        {
+            case "next":
+                await StepAsync(1);
+                break;
+            case "prev":
+                await StepAsync(-1);
+                break;
+            case "pause":
+                TogglePause();
+                break;
+            case "play":
+                _paused = false;
+                break;
+            case "hold":
+                SetPaused();
+                break;
+            case "step":
+                _elapsed = 0;
+                break;
+        }
+        StateHasChanged();
+    });
+
     public void Dispose()
     {
+        if (_keys != null)
+        {
+            _ = TvJs.InvokeVoidAsync("spigaTvKeys.detach").AsTask().ContinueWith(_ => { }, TaskScheduler.Default);
+            _keys.Dispose();
+        }
         _life?.Cancel();
         _life?.Dispose();
         _reading?.Cancel();
@@ -480,6 +535,8 @@ else
                         StateHasChanged();
                         return;
                     }
+                    if (Tv && _paused && Deck.Now - _pausedAt >= PauseKept)
+                        _paused = false;
                     // Held while paused or while a chart is enlarged: the time
                     // stops where it is and goes on from there when it closes.
                     var held = _paused || _picking || Ui.Enlarged.Count > 0;
@@ -597,7 +654,24 @@ else
         return ShowAsync();
     }
 
-    private void TogglePause() => _paused = !_paused;
+    // A TV left paused goes on by itself after a while: a wall screen is
+    // never left frozen on one slide.
+    private static readonly TimeSpan PauseKept = TimeSpan.FromMinutes(10);
+    private DateTime _pausedAt;
+
+    private void TogglePause()
+    {
+        if (_paused)
+            _paused = false;
+        else
+            SetPaused();
+    }
+
+    private void SetPaused()
+    {
+        _paused = true;
+        _pausedAt = Deck.Now;
+    }
 
     // ---------- Mes diapositives ----------
 

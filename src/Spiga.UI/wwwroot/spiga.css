@@ -578,6 +578,10 @@ h3.sub { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transfor
 .gate-card .bar.acc:disabled { opacity: .75; }
 .gate-card .bar.acc:disabled::before { animation: sp-shine 1s linear infinite; }
 .gate-foot { font-size: 12px; color: var(--fg3); }
+/* Écran TV remembered on this device (Login) */
+.gate-remember { align-items: flex-start; font-weight: 600; font-size: 13px; }
+.gate-remember input { margin-top: 2px; flex: none; }
+.gate-remember small { display: block; font-weight: 500; font-size: 12px; color: var(--fg3); }
 
 /* Sign-in accepted: the button turns into a tick, the card greets the
    person, then leaves (ease-in) before the application comes up. */

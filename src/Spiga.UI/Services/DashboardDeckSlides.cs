@@ -134,6 +134,7 @@ public sealed partial class DashboardDeckService
     {
         var slots = await repository.GetActiveSlotKindsAsync();
         var stops = await OngoingStopService.GetAsync(repository, settings);
+        var breakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), Now);
         var headers = new Dictionary<string, MachineHeader>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in machines)
         {
@@ -141,7 +142,8 @@ public sealed partial class DashboardDeckService
             var status = await repository.GetLatestStatusAsync(m.MachineId);
             var stop = stops.GetValueOrDefault(m.MachineId);
             headers[m.MachineId] = new MachineHeader(m.MachineId, m.MachineName, m.Sector, status?.IsConnected ?? false,
-                (status?.BeltRunning ?? false) && stop == null, slots.TryGetValue(m.MachineId, out var slot) ? slot : null, stop, null);
+                (status?.BeltRunning ?? false) && stop == null, slots.TryGetValue(m.MachineId, out var slot) ? slot : null, stop, null)
+            { BreakUntil = breakUntil };
         }
         return headers;
     }
@@ -200,7 +202,7 @@ public sealed partial class DashboardDeckService
 
         return new LineSlide(line.Label, Machine.SectorLabel(line.Sector), WebDeck.ColorOf(Lines, line.Name), label, filter.Describe(),
             overall, groupBand.Target, KpiCalculator.WeightDeviationSeverity(overall.Kpis.WeightDeviationPercent, WeightBand.Default),
-            live.Values.Count(h => h.Running), live.Values.Count(h => h.Connected && !h.Running && h.Slot == null),
+            live.Values.Count(h => h.Running), live.Values.Count(h => h.Stopped),
             tiles, columns, rows, teamChart, machineChart);
     }
 
@@ -233,7 +235,7 @@ public sealed partial class DashboardDeckService
         var productionChart = DeckCharts.ColoredBars(names, cards.Select(c => (double?)Math.Round(c.Figures.ProductionKg)).ToList(), colors,
             v => KpiCalculator.FormatMass(v));
         return new PlantSlide(label, filter.Describe(), overall, plantBand.Target,
-            live.Values.Count(h => h.Running), live.Values.Count(h => h.Connected && !h.Running && h.Slot == null), cards, trsChart, productionChart);
+            live.Values.Count(h => h.Running), live.Values.Count(h => h.Stopped), cards, trsChart, productionChart);
     }
 
     // État des machines: every machine shown, live, grouped by line in line
@@ -275,8 +277,9 @@ public sealed partial class DashboardDeckService
             groups.Add(new StatusGroup("Autres machines", "", "#8A93A0", others.Select(Tile).ToList()));
 
         var headers = live.Values.ToList();
-        return new StatusSlide(groups, headers.Count(h => h.Running), headers.Count(h => h.Connected && !h.Running && h.Slot == null),
-            headers.Count(h => h.Slot != null), headers.Count(h => !h.Connected && h.Slot == null));
+        return new StatusSlide(groups, headers.Count(h => h.Running), headers.Count(h => h.Stopped),
+            headers.Count(h => h.Slot != null), headers.Count(h => !h.Connected && h.Slot == null))
+        { OnBreak = headers.Count(h => h.OnBreak) };
     }
 
     private static DeckChart TrsBars(IReadOnlyList<string> labels, IReadOnlyList<double?> values, double? target)
@@ -333,7 +336,11 @@ public sealed record StatusTile(string Name, string State, string StateText, boo
 public sealed record StatusGroup(string Name, string Sector, string Color, IReadOnlyList<StatusTile> Tiles);
 
 // Scheduled = in a planned stop or maintenance slot; Offline = no data.
-public sealed record StatusSlide(IReadOnlyList<StatusGroup> Groups, int Running, int Stopped, int Scheduled, int Offline);
+public sealed record StatusSlide(IReadOnlyList<StatusGroup> Groups, int Running, int Stopped, int Scheduled, int Offline)
+{
+    // Standing still inside a planned break (MachineHeader.OnBreak).
+    public int OnBreak { get; init; }
+}
 
 // The line a machine slide belongs to (badge in its title).
 public sealed record LineTag(string Label, string SectorLabel, string Color);
