@@ -25,6 +25,13 @@
             <label for="password">Mot de passe</label>
             <input id="password" type="password" @bind="_password" @bind:event="oninput" autocomplete="current-password" />
         </div>
+        @if (Session.CanRememberDevice)
+        {
+            <label class="check gate-remember" title="Pour un écran TV du hall : à la mise en marche, SPIGA TV s'ouvre directement sur cet appareil, sans mot de passe. « Se déconnecter » ou un changement du mot de passe du compte l'arrête.">
+                <input type="checkbox" @bind="_remember" />
+                <span>Écran TV : garder cet appareil connecté<small>ouvre directement SPIGA TV à chaque mise en marche</small></span>
+            </label>
+        }
         <button class="bar acc @(_greeting != null ? "done" : "")" type="submit" disabled="@(_busy || _greeting != null)">
             @if (_greeting != null)
             {
@@ -51,6 +58,7 @@
     private string? _error;
     private string? _greeting;
     private bool _busy;
+    private bool _remember;
 
     // autofocus only works on a page load; the form also comes up after the
     // welcome screen.
@@ -68,12 +76,16 @@
         {
             var result = await Auth.LoginAsync(_login, _password);
             _password = "";
-            if (result.Status == LoginStatus.Success)
+            if (result.Status == LoginStatus.Success && _remember && !OpenModes.For(result.Actor).Contains(SpigaMode.Tv))
+                _error = "Ce compte ne peut pas ouvrir SPIGA TV : décochez « Écran TV » ou utilisez le compte de l'écran.";
+            else if (result.Status == LoginStatus.Success)
             {
                 _greeting = result.Actor!.DisplayName;
                 StateHasChanged();
                 await Task.Delay(SuccessTime);
                 await Session.SignInAsync(result.Actor!);
+                if (_remember)
+                    await Session.RememberDeviceAsync();
             }
             else
                 _error = result.Message;

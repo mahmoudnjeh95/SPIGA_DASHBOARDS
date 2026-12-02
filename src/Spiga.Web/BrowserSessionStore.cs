@@ -4,13 +4,44 @@ using Spiga.UI.Services;
 namespace Spiga.Web;
 
 // The tab's sessionStorage, encrypted and signed by ASP.NET Data Protection:
-// a reload keeps the sign-in, closing the tab ends it.
-public sealed class BrowserSessionStore(ProtectedSessionStorage storage) : ISessionStore
+// a reload keeps the sign-in, closing the tab ends it. A TV remembered on
+// this device ("Garder cet écran TV connecté") goes to localStorage instead,
+// encrypted the same way: it survives the browser and the TV being closed.
+public sealed class BrowserSessionStore(ProtectedSessionStorage storage, ProtectedLocalStorage device) : ISessionStore
 {
     private const string Key = "spiga.session";
     private const string ModeKey = "spiga.mode";
+    private const string DeviceKey = "spiga.tv-device";
 
     private sealed record Stored(int UserId, DateTime LastActivity);
+    private sealed record StoredDevice(int UserId, string Stamp);
+
+    public bool CanRememberDevice => true;
+
+    public async Task RememberDeviceAsync(int userId, string stamp)
+    {
+        try { await device.SetAsync(DeviceKey, new StoredDevice(userId, stamp)); }
+        catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException or TaskCanceledException) { }
+    }
+
+    public async Task<(int UserId, string Stamp)?> LoadDeviceAsync()
+    {
+        try
+        {
+            var result = await device.GetAsync<StoredDevice>(DeviceKey);
+            return result.Success && result.Value != null ? (result.Value.UserId, result.Value.Stamp) : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException or System.Security.Cryptography.CryptographicException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    public async Task ForgetDeviceAsync()
+    {
+        try { await device.DeleteAsync(DeviceKey); }
+        catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException or TaskCanceledException) { }
+    }
 
     public async Task SaveAsync(int userId, DateTime lastActivity)
     {

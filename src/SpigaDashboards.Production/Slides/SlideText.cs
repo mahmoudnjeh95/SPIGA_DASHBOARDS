@@ -19,7 +19,9 @@ public static class SlideText
     // Same French number format as the tiles (WPF bindings use fr-FR, see App).
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
-    public static string Production(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots)
+    // web: the web deck's wording, without the product name and the bag
+    // count (the screens follow the weight made, not the program's name).
+    public static string Production(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots, bool web = false)
     {
         if (production == null)
             return "Aucun relevé reçu de la machine depuis 6 h";
@@ -33,6 +35,8 @@ public static class SlideText
         var since = production.StartTime.Date == DateTime.Now.Date
             ? $"depuis {production.StartTime:HH:mm}"
             : $"depuis le {production.StartTime:dd/MM HH:mm}";
+        if (web)
+            return string.Create(French, $"{state} : {production.TargetNetWeight:0} g  ·  {since}  ·  {quality} conformes{weight}").Replace(' ', ' ');
         return string.Create(French, $"{state} : {production.ProductName} {production.TargetNetWeight:0} g  ·  {since}  ·  ") +
                string.Create(French, $"{production.TotalBags:N0} sacs  ·  {quality} conformes{weight}").Replace(' ', ' ');
     }

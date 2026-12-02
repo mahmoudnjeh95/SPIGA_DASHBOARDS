@@ -24,6 +24,16 @@ public static class BreakSchedule
         return merged;
     }
 
+    // End of the planned break going on at `at`, null outside every break.
+    public static DateTime? CurrentEnd(IReadOnlyList<(int Start, int End)> windows, DateTime at)
+    {
+        for (var day = at.Date.AddDays(-1); day <= at.Date; day = day.AddDays(1))
+            foreach (var (start, end) in windows)
+                if (at >= day.AddSeconds(start) && at < day.AddSeconds(end))
+                    return day.AddSeconds(end);
+        return null;
+    }
+
     // Minutes of [from, to) that fall inside a planned break.
     public static double OverlapMinutes(IReadOnlyList<(int Start, int End)> windows, DateTime from, DateTime to)
     {

@@ -28,7 +28,7 @@
 <div class="row dk-kpis">
     <KpiTile Label="TRS de la ligne" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)"
              Sub="@Dpq(Slide.Overall)" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" Sub="@($"{Fmt.Num(Slide.Overall.TotalBags)} sacs")" />
+    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Css="@Fmt.Css(Slide.WeightSeverity)"
              Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(Slide.Overall.Kpis.SpeedBagsPerMinute, 1)" />
@@ -44,7 +44,7 @@
             <div class="dk-minfo">
                 <div class="dk-mhead">
                     <b>@t.Name</b>
-                    <span class="chip @StateCss(t.State)">@(t.Planned ? "En préparation" : t.Stop is { } s ? $"{t.StateText} · {s.DurationText}" : t.StateText)</span>
+                    <span class="chip @(t.StateText.StartsWith("Pause") ? "" : StateCss(t.State))">@(t.Planned ? "En préparation" : t.Stop is { } s ? $"{t.StateText} · {s.DurationText}" : t.StateText)</span>
                 </div>
                 @if (t.Planned)
                 {
@@ -61,7 +61,6 @@
                         <div>
                             <span>Production</span>
                             <strong>@(f.HasProduction ? KpiCalculator.FormatMass(f.ProductionKg) : "—")</strong>
-                            <small>@Fmt.Num(f.TotalBags) sacs</small>
                         </div>
                         <div>
                             <span>Vitesse <i>sacs/min</i></span>
@@ -161,7 +160,6 @@
                 {
                     <span class="chip @Fmt.Css(cell.TrsSeverity)">TRS @Fmt.Pct(cell.Kpis.TrsPercent, 0)</span>
                 }
-                @Fmt.Num(cell.TotalBags) sacs
             </small>
         }
     };

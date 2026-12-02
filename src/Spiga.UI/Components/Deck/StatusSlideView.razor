@@ -11,6 +11,10 @@
     {
         <span class="chip bad">@Slide.Stopped à l'arrêt</span>
     }
+    @if (Slide.OnBreak > 0)
+    {
+        <span class="chip">@Slide.OnBreak en pause</span>
+    }
     @if (Slide.Scheduled > 0)
     {
         <span class="chip warn">@Slide.Scheduled arrêt planifié / maintenance</span>

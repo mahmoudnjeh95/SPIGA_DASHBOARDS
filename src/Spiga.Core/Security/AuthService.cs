@@ -184,6 +184,33 @@ public sealed class AuthService(
         return await BuildActorAsync(user);
     }
 
+    // Écran TV remembered on a device ("Garder cet écran TV connecté"): what
+    // the device keeps, tied to the account's password, so changing or
+    // resetting the password (or disabling the account) ends it.
+    public static string DeviceStamp(AppUser user)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"spiga-tv|{user.Id}|{user.PasswordHash}")))[..32];
+
+    public async Task<string?> DeviceStampAsync(int userId)
+        => await users.GetAsync(userId) is { } user ? DeviceStamp(user) : null;
+
+    // The TV turned on again: its remembered account, if still valid.
+    public async Task<Actor?> ResumeDeviceAsync(int userId, string stamp)
+    {
+        var user = await users.GetAsync(userId);
+        if (user == null || !user.IsActive || user.IsLocked(Now) || user.MustChangePassword
+            || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.ASCII.GetBytes(DeviceStamp(user)), System.Text.Encoding.ASCII.GetBytes(stamp ?? "")))
+            return null;
+        var actor = await BuildActorAsync(user);
+        if (actor == null)
+            return null;
+        user.LastLoginAt = Now;
+        await users.UpdateAsync(user);
+        await Write(user.Login, AuditActions.LoginOk, user.Login, "Écran TV mémorisé sur cet appareil.");
+        return actor;
+    }
+
     public async Task SetThemeAsync(Actor actor, string theme)
     {
         var user = await users.GetAsync(actor.User.Id);

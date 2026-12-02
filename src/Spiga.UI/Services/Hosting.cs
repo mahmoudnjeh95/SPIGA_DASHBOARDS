@@ -159,6 +159,13 @@ public interface ISessionStore
     // the same screen. Hosts that never reload keep the defaults.
     Task SaveModeAsync(SpigaMode? mode) => Task.CompletedTask;
     Task<SpigaMode?> LoadModeAsync() => Task.FromResult<SpigaMode?>(null);
+
+    // Écran TV remembered on this device (web: the browser's encrypted local
+    // storage, kept when the browser closes): it opens SPIGA TV directly.
+    bool CanRememberDevice => false;
+    Task RememberDeviceAsync(int userId, string stamp) => Task.CompletedTask;
+    Task<(int UserId, string Stamp)?> LoadDeviceAsync() => Task.FromResult<(int, string)?>(null);
+    Task ForgetDeviceAsync() => Task.CompletedTask;
 }
 
 public sealed class NoSessionStore : ISessionStore
