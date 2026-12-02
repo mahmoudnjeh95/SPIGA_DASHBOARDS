@@ -83,6 +83,7 @@ public class SharedSettings
             settings.WebSlides = WebSlides;
         if (ShowWebStopAlerts is bool alerts)
             settings.ShowWebStopAlerts = alerts;
+        DashboardLine.Upgrade(settings.DashboardLines, settings.WebSlides);
     }
 
     public static string Serialize(AppSettings settings) => JsonSerializer.Serialize(From(settings));

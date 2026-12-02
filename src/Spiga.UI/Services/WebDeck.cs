@@ -30,10 +30,16 @@ public sealed record StatusSlideDescriptor(IReadOnlyList<string> MachineIds) : S
     public override string Key => SlideKey;
 }
 
-// Every line side by side.
+// Every line side by side, over the top-bar period.
 public sealed record PlantSlideDescriptor(IReadOnlyList<string> Lines) : SlideDescriptor
 {
     public override string Key => "usine";
+}
+
+// Cumul usine: the same as the Vue usine over the month in progress.
+public sealed record PlantMonthSlideDescriptor(IReadOnlyList<string> Lines) : SlideDescriptor
+{
+    public override string Key => "usine-mois";
 }
 
 public static class WebDeck
@@ -95,7 +101,10 @@ public static class WebDeck
 
         var producing = parts.Where(p => p.Ids.Count > 0).Select(p => p.Line.Name).ToList();
         if (producing.Count >= 2)
+        {
             slides.Add(new PlantSlideDescriptor(producing));
+            slides.Add(new PlantMonthSlideDescriptor(producing));
+        }
         return slides;
     }
 
@@ -121,6 +130,7 @@ public static class WebDeck
         LineSlideDescriptor l => $"{DashboardLine.LabelOf(l.Line)} - Vue d'ensemble",
         LineSynthesisSlideDescriptor s => $"Synthèse - {DashboardLine.LabelOf(s.Line)}",
         PlantSlideDescriptor => "Vue usine - toutes les lignes",
+        PlantMonthSlideDescriptor => "Cumul usine - mois en cours",
         MachineSlideDescriptor m when LineOf(lines, m.MachineId) is { } line => $"Machine - {machineName(m.MachineId)} ({line.Label})",
         MachineSlideDescriptor m => $"Machine - {machineName(m.MachineId)} ({Machine.SectorLabel(m.Sector)})",
         _ => slide.Key,

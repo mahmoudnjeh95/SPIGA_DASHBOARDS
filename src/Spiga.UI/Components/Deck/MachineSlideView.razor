@@ -60,7 +60,7 @@
 
 @if (declared != null)
 {
-    <section class="card dk-declared @(declared.Kind == OngoingStopKind.Maintenance ? "maint" : "planned")">
+    <section class="card dk-declared @(declared.IsMaintenance ? "maint" : "planned")">
         <h2>@declared.Title</h2>
         <p>@declared.SinceText (@declared.DurationText) · @declared.CauseText</p>
         @if (declared.ExpectedEndText.Length > 0)

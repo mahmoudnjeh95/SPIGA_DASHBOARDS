@@ -1,11 +1,13 @@
 @* Vue usine: every production line side by side over the top-bar period,
    each in its colour with the state of its machines now, then the lines
-   compared (TRS, production). *@
+   compared (TRS, production), then the plant's TRS by poste and by team.
+   Cumul usine: the same over the month in progress. Écran TV: the poste x
+   team table always starts a step of its own (tv-break). *@
 @using SpigaDashboards.App.Services
 
 <section class="card dk-head plain">
     <div class="dk-title">
-        <span class="pre">Vue usine</span>
+        <span class="pre">@(Slide.Cumulative ? "Cumul usine · mois en cours" : "Vue usine")</span>
         <h2>Toutes les lignes</h2>
         <p class="dk-sub">
             <b>@Slide.PeriodLabel</b>
@@ -25,7 +27,7 @@
 </section>
 
 <div class="row dk-kpis">
-    <KpiTile Label="TRS usine" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
+    <KpiTile Label="@(Slide.Cumulative ? "TRS usine du mois" : "TRS usine")" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
     <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Machines en marche" Value="@($"{Slide.Running} / {Slide.Lines.Sum(l => l.Machines.Count)}")" />
@@ -58,6 +60,59 @@
     <section class="card">@DeckChartView.Render("Production par ligne", "plant-prod", Slide.ProductionChart)</section>
 </div>
 
+@if (Slide.Postes.Count > 0)
+{
+    <section class="card tv-break">
+        <h2>TRS usine par poste et par équipe@(Slide.Cumulative ? " · cumul du mois" : "")</h2>
+        <div class="tbl-wrap">
+            <table class="t dk-pack">
+                <thead>
+                    <tr>
+                        <th>Poste</th>
+                        @foreach (var team in Slide.Teams)
+                        {
+                            <th class="r">@team</th>
+                        }
+                        <th class="r">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Slide.Postes)
+                    {
+                        <tr class="@(row.IsTotal ? "total" : "")">
+                            <td>@row.Label</td>
+                            @foreach (var cell in row.Cells)
+                            {
+                                <td class="r">@Cell(cell)</td>
+                            }
+                            <td class="r"><b>@Cell(row.Total)</b></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <div class="dk-charts">
+        <section class="card">@DeckChartView.Render("TRS usine par équipe", "plant-trs-team", Slide.TeamChart)</section>
+        <section class="card">@DeckChartView.Render("TRS usine par poste", "plant-trs-poste", Slide.PosteChart)</section>
+    </div>
+}
+
 @code {
     [Parameter, EditorRequired] public PlantSlide Slide { get; set; } = default!;
+
+    // The TRS of that poste / team, its production under it.
+    private static RenderFragment Cell(PackCell cell) => __builder =>
+    {
+        @if (!cell.HasProduction || cell.Kpis.TrsPercent is null)
+        {
+            <span class="nd">—</span>
+        }
+        else
+        {
+            <span class="chip @Fmt.Css(cell.TrsSeverity)">TRS @Fmt.Pct(cell.Kpis.TrsPercent, 1)</span>
+            <small class="dk-dpq">@KpiCalculator.FormatMass(cell.ProductionKg)</small>
+        }
+    };
 }

@@ -57,7 +57,7 @@
                             }
                             else
                             {
-                                <span class="dk-cause" style="background:@(stop.Kind == OngoingStopKind.Maintenance ? "#FAB219" : stop.TickerColor);color:@(stop.Kind == OngoingStopKind.Maintenance ? "#1A1406" : "#FFFFFF")">
+                                <span class="dk-cause" style="background:@(stop.IsMaintenance ? "#FAB219" : stop.TickerColor);color:@(stop.IsMaintenance ? "#1A1406" : "#FFFFFF")">
                                     @stop.ShortCause · @stop.DurationText
                                 </span>
                             }
@@ -79,7 +79,7 @@
     [Parameter, EditorRequired] public StatusSlide Slide { get; set; } = default!;
 
     // Two rows of lines, in line order, the first holding about half of
-    // the machines (CC1, CC2, PC1 | PC2, PL1+2): every tile stays large
+    // the machines (CC1, CC2, PC1 | PC2, PL1+PL2): every tile stays large
     // enough to read on the TV, whatever the screen's width.
     public static List<List<StatusGroup>> Rows(IReadOnlyList<StatusGroup> groups)
     {

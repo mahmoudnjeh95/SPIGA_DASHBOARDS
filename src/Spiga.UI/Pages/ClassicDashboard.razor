@@ -588,6 +588,9 @@ else
             var machines = _machines;
             var synthesisPeriod = _synthesisPeriod;
             List<Machine> Of(IEnumerable<string> ids) => ids.Select(id => machines.FirstOrDefault(m => m.MachineId == id)).OfType<Machine>().ToList();
+            List<(SpigaDashboards.App.Models.DashboardLine, IReadOnlyList<Machine>)> PlantLines(IEnumerable<string> names)
+                => names.Select(Deck.Line).OfType<SpigaDashboards.App.Models.DashboardLine>()
+                    .Select(l => (l, (IReadOnlyList<Machine>)Of(l.MachineIds.Where(id => filter.MachineIds.Count == 0 || filter.MachineIds.Contains(id))))).ToList();
             var ok = await Run(async () => content = await Task.Run(async () => slide switch
             {
                 MachineSlideDescriptor ms when machines.FirstOrDefault(m => m.MachineId == ms.MachineId) is { } machine
@@ -597,9 +600,8 @@ else
                     => await Deck.LineAsync(actor, line, Of(ld.MachineIds), ld.Planned, period, from, to, filter, cancel),
                 LineSynthesisSlideDescriptor sd when Deck.Line(sd.Line) is { } line
                     => await Deck.SynthesisAsync(actor, line, Of(sd.MachineIds), sd.Planned, synthesisPeriod, filter, cancel),
-                PlantSlideDescriptor pd => await Deck.PlantAsync(actor, pd.Lines.Select(Deck.Line).OfType<SpigaDashboards.App.Models.DashboardLine>()
-                    .Select(l => (l, (IReadOnlyList<Machine>)Of(l.MachineIds.Where(id => filter.MachineIds.Count == 0 || filter.MachineIds.Contains(id))))).ToList(),
-                    period, from, to, filter, cancel),
+                PlantSlideDescriptor pd => await Deck.PlantAsync(actor, PlantLines(pd.Lines), period, from, to, filter, cancel),
+                PlantMonthSlideDescriptor pm => await Deck.PlantAsync(actor, PlantLines(pm.Lines), period, from, to, filter, cancel, cumulative: true),
                 _ => (object?)null,
             }, cancel));
             if (version != _version || !ok)

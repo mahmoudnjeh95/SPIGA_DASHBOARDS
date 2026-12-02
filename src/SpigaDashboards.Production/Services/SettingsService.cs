@@ -26,6 +26,7 @@ public class SettingsService
             var json = File.ReadAllText(SettingsPath);
             var settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
             UpgradePassword(settings);
+            DashboardLine.Upgrade(settings.DashboardLines, settings.WebSlides);
             return settings;
         }
         catch (Exception ex) when (ex is IOException or JsonException)
