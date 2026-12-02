@@ -400,6 +400,7 @@ public sealed class StationSettingsEditor(
         if (result.Outcome == SharedSaveOutcome.Saved)
             _sharedAtOpen = SharedSettings.Serialize(settings);
         settingsService.Save(settings);
+        DashboardDeckService.ForgetFigures();
         AppLogger.Log($"Paramètres enregistrés par {author.Login} ({author.Workstation}).");
 
         var message = result.Message;

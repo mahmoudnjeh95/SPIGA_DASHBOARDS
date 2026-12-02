@@ -24,6 +24,15 @@ public sealed partial class DashboardDeckService
     private static readonly TimeSpan GroupCache = TimeSpan.FromMinutes(10);
     private static readonly ConcurrentDictionary<string, (DateTime LoadedAt, List<ProductionBucket> Lots)> Cache = new();
 
+    // Paramètres saved (on this site or on another PC): the figures kept were
+    // worked out with the old cadences, pauses or TRS settings, so every
+    // screen reads them again at its next refresh, not up to 30 min later.
+    public static void ForgetFigures()
+    {
+        Cache.Clear();
+        ProductionRepository.ClearDayCache();
+    }
+
     private static async Task<List<ProductionBucket>> CachedAsync(string key, TimeSpan keep, DateTime now, Func<Task<List<ProductionBucket>>> read)
     {
         if (Cache.TryGetValue(key, out var hit) && now - hit.LoadedAt <= keep)
