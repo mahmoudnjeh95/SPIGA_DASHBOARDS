@@ -1,7 +1,9 @@
 @* Vue d'ensemble of a production line: its figures over the top-bar period,
    the live state of each of its machines (a machine not connected yet
    shows greyed, counted nowhere), the machine x team table (production and
-   TRS) and its TRS per team / production per machine. *@
+   TRS) and its TRS per team / production per machine. Écran TV: always
+   two steps, the machines then the teams (tv-break), the production chart
+   left to the PC screens (tv-hide): the table already says it. *@
 @using SpigaDashboards.App.Services
 
 <section class="card dk-head plain dk-lhead" style="--lc:@Slide.Color">
@@ -95,7 +97,7 @@
 
 @if (Slide.Rows.Count > 0)
 {
-    <section class="card">
+    <section class="card tv-break">
         <div class="tbl-wrap">
             <table class="t dk-pack">
                 <thead>
@@ -127,7 +129,7 @@
 
     <div class="dk-charts">
         <section class="card">@DeckChartView.Render("TRS par équipe", "line-trs-team", Slide.TeamChart)</section>
-        <section class="card">@DeckChartView.Render("Production par machine et par équipe", "line-machine", Slide.MachineChart)</section>
+        <section class="card tv-hide">@DeckChartView.Render("Production par machine et par équipe", "line-machine", Slide.MachineChart)</section>
     </div>
 }
 

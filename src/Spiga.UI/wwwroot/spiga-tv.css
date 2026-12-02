@@ -114,6 +114,8 @@
 /* charts */
 .tv-fit .dk-charts, .tv-fit .dk-charts.three { display: flex; flex-wrap: wrap; align-content: stretch; }
 .tv-fit .dk-charts > .card { flex: 1 1 0; min-height: 270px; }
+/* left to the PC screens (e.g. a chart the TV's table already says) */
+.tv-fit .tv-hide { display: none !important; }
 .tv-fit .dk-slide .dk-charts > .card { padding: 8px 12px 4px; }
 .tv-fit .dk-charts > .card:nth-child(n+3):not(.dk-charts.three > *) { flex-basis: calc(50% - 4px); }
 .tv-fit .dk-charts:not(.three):has(> :nth-child(3)) > .card { flex-basis: calc(50% - 4px); }
