@@ -6,6 +6,7 @@
 @inject PlantData Plant
 @inject UiState Ui
 @inject IJSRuntime TvJs
+@inject SpigaDashboards.App.Services.SharedSettingsSync SharedSettings
 @implements IDisposable
 @using SpigaDashboards.App.ViewModels
 @using SpigaDashboards.App.ViewModels.Slides
@@ -744,6 +745,12 @@ else
         if (Session.Actor == null)
             return;
         var actor = Actor;
+        // Paramètres saved on another PC (cadences, pauses, TRS targets):
+        // followed within a minute, with the figures worked out again.
+        var version = Deck.Settings.SharedSettingsVersion;
+        await SharedSettings.PullAsync();
+        if (Deck.Settings.SharedSettingsVersion != version)
+            DashboardDeckService.ForgetFigures();
         try
         {
             // Text being typed is never overwritten by the refresh.
