@@ -209,16 +209,20 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     public bool OnBreak => BreakUntil != null && Slot == null && Connected && !Running && Stop == null;
 
     // In a planned stop or a maintenance: a slot of the calendar, or a stop
-    // qualified "Planifié" (Pas de production prévue...), even with the
-    // machine switched off: an arrêt planifié, neither "à l'arrêt" nor
-    // "sans données".
+    // qualified "Planifié" (Pas de production prévue, Maintenance
+    // préventive...), even with the machine switched off: neither "à
+    // l'arrêt" nor "sans données".
     public bool Scheduled => Slot != null || Stop?.Kind is OngoingStopKind.Planned or OngoingStopKind.Maintenance;
-    public bool Stopped => Connected && !Running && !Scheduled && !OnBreak;
-    public bool Offline => !Connected && !Scheduled;
+    public bool Maintenance => Slot == SlotKind.Maintenance || Slot == null && Stop?.IsMaintenance == true;
+    // A stop known (panne, repair, cause to give): stopped, even switched
+    // off. "Sans données" only for a machine off with nothing known.
+    public bool Stopped => !Running && !Scheduled && !OnBreak && (Connected || Stop != null);
+    public bool Offline => !Connected && !Scheduled && Stop == null;
 
-    public string State => Scheduled || OnBreak ? "is-planned" : !Connected ? "is-off" : Running ? "is-run" : "is-stop";
-    public string StateText => !Scheduled ? !Connected ? "Pas de données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}" : "À l'arrêt"
-        : Slot == SlotKind.Maintenance || Slot == null && Stop?.Kind == OngoingStopKind.Maintenance ? "Maintenance" : "Arrêt planifié";
+    public string State => Scheduled || OnBreak ? "is-planned" : Offline ? "is-off" : Running ? "is-run" : "is-stop";
+    public string StateText => Scheduled ? Maintenance ? "Maintenance" : "Arrêt planifié"
+        : Offline ? "Pas de données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}"
+        : Stop?.Kind == OngoingStopKind.Panne ? "En panne" : "À l'arrêt";
 }
 
 public sealed record PosteFigures(string Name, string Hours, string Team, bool Running, KpiSummary Kpis, double TrsTarget,

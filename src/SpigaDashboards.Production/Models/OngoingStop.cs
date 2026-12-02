@@ -42,6 +42,11 @@ public sealed class OngoingStop
 
     public bool IsUnqualified => Kind == OngoingStopKind.Unqualified;
 
+    // A maintenance: a maintenance slot of the calendar, or a stop qualified
+    // "Maintenance préventive".
+    public bool IsMaintenance => Kind == OngoingStopKind.Maintenance
+        || Slot == null && Qualification?.CauseCode == "PREV";
+
     // Planned stop / maintenance (calendar or "Planifié"): the poste slide
     // gives the whole view to it until the line runs again. Any other stop
     // keeps the figures on screen, with the scrolling bar (StopTicker).

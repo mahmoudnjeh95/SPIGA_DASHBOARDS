@@ -57,7 +57,7 @@
                             }
                             else
                             {
-                                <span class="dk-cause" style="background:@(stop.Kind == OngoingStopKind.Maintenance ? "#FAB219" : stop.TickerColor);color:@(stop.Kind == OngoingStopKind.Maintenance ? "#1A1406" : "#FFFFFF")">
+                                <span class="dk-cause" style="background:@(stop.IsMaintenance ? "#FAB219" : stop.TickerColor);color:@(stop.IsMaintenance ? "#1A1406" : "#FFFFFF")">
                                     @stop.ShortCause · @stop.DurationText
                                 </span>
                             }

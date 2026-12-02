@@ -212,6 +212,22 @@ public class DashboardLinesTests
         Assert.Equal("is-planned", off.State);
         Assert.Equal("Arrêt planifié", off.StateText);
 
+        // Maintenance préventive, machine switched off: a maintenance.
+        var prev = off with { Stop = new OngoingStop { MachineId = "PL01", Start = DateTime.Now, IsNoData = true,
+            Qualification = new StopQualification { MachineId = "PL01", CauseCode = "PREV" } } };
+        Assert.False(prev.Offline);
+        Assert.Equal("Maintenance", prev.StateText);
+        // Calendar maintenance slot, no data.
+        var slot = new MachineHeader("PL01", "STV 5 PL", "Pate longue", false, false, SlotKind.Maintenance, null, null);
+        Assert.False(slot.Offline);
+        Assert.Equal("Maintenance", slot.StateText);
+        // In repair (panne), switched off: en panne, not without data.
+        var panne = off with { Stop = new OngoingStop { MachineId = "PL01", Start = DateTime.Now, IsNoData = true,
+            Qualification = new StopQualification { MachineId = "PL01", CauseCode = "MECA" } } };
+        Assert.False(panne.Offline);
+        Assert.True(panne.Stopped);
+        Assert.Equal("En panne", panne.StateText);
+
         // No stop known and no data: still "Pas de données".
         var nothing = off with { Stop = null };
         Assert.True(nothing.Offline);
