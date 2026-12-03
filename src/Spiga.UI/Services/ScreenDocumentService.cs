@@ -6,8 +6,8 @@ namespace Spiga.UI.Services;
 
 // The document of the web dashboard and the Écran TV (consignes,
 // instructions, document qualité, an announcement): a PDF, an image or a
-// text file, imported from any kiosk / TV PC or by an account allowed to
-// launch the Écran TV (or Paramètres), kept in the application database (AppSettings,
+// text file, imported from any PC by an account that opens SPIGA Dashboard
+// (the kiosk) or SPIGA TV (or Paramètres), kept in the application database (AppSettings,
 // SettingKeys.ScreenDocument) so every screen shows it, browsers and TV
 // kiosks alike, with no file path to share between PCs. A PDF shows its
 // first page, as on the desktop kiosk (PdfSlideViewModel).
@@ -54,14 +54,13 @@ public sealed class ScreenDocumentService(ISettingsStore store, TimeProvider clo
 
     public static string Key => SettingKeys.ScreenDocument;
 
-    // Who may import or remove it: an account allowed to launch the Écran
-    // TV on the whole plant, or to change Paramètres; and the kiosk and TV
-    // PCs of the installed application without sign-in (ScreenAccount has
-    // the Écran TV right): the document is the screens' own, imported from
-    // the kiosk it shows on. isScreen is kept for the callers: a hall
-    // screen exists only in the desktop application, never in a browser.
+    // Who may import or remove it: a signed-in account that may open SPIGA
+    // Dashboard (the kiosk) or SPIGA TV after sign-in (OpenModes), or change
+    // Paramètres. Not a hall screen of the desktop application without
+    // sign-in (ScreenAccount): it writes nothing.
     public static bool CanEdit(Actor? actor, bool isScreen)
-        => actor != null && (actor.CanEverywhere(Perm.EcranTv) || NativePages.IsAllowed(actor, NativePage.Settings));
+        => actor != null && !isScreen
+           && (OpenModes.For(actor).Any(m => m is SpigaMode.Dashboard or SpigaMode.Tv) || NativePages.IsAllowed(actor, NativePage.Settings));
 
     // The document now, null when none was imported.
     public async Task<DocumentSlide?> CurrentAsync(CancellationToken cancel = default)
@@ -101,7 +100,7 @@ public sealed class ScreenDocumentService(ISettingsStore store, TimeProvider clo
     public async Task<string?> ImportAsync(Stream file, string fileName, Actor actor, bool isScreen, CancellationToken cancel = default)
     {
         if (!CanEdit(actor, isScreen))
-            throw new AccessDeniedException("Importer le document des écrans demande le droit « Lancer l'écran TV » sur toute l'usine.");
+            throw new AccessDeniedException("Importer le document des écrans demande un compte qui ouvre SPIGA Dashboard ou SPIGA TV.");
         using var buffer = new MemoryStream();
         await file.CopyToAsync(buffer, cancel);
         var bytes = buffer.ToArray();
@@ -133,7 +132,7 @@ public sealed class ScreenDocumentService(ISettingsStore store, TimeProvider clo
     public async Task RemoveAsync(Actor actor, bool isScreen)
     {
         if (!CanEdit(actor, isScreen))
-            throw new AccessDeniedException("Retirer le document des écrans demande le droit « Lancer l'écran TV » sur toute l'usine.");
+            throw new AccessDeniedException("Retirer le document des écrans demande un compte qui ouvre SPIGA Dashboard ou SPIGA TV.");
         await store.SetAsync(Key, new ScreenDocument("", Array.Empty<byte>(), clock.GetLocalNow().DateTime, actor.Login), actor.Login);
         _cache = new Cached(clock.GetUtcNow().UtcDateTime, null);
     }
