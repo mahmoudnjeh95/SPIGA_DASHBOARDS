@@ -123,3 +123,11 @@ jobs:
           -SitePath "${{ vars.SPIGA_SITE_PATH || 'C:\inetpub\SpigaWeb' }}"
           -AppPool "${{ vars.SPIGA_APP_POOL || 'SpigaWeb' }}"
           -HealthUrl "${{ vars.SPIGA_HEALTH_URL || 'http://localhost/' }}"
+
+      # ONE-TIME (04/12/2026): the screens' document (message Conditionnement,
+      # vider la balance). Removed with deploy/Import-ScreenDocument.ps1 right after.
+      - name: Import screen document (one-time)
+        shell: powershell
+        env:
+          SPIGA_ADMIN_SQL: ${{ vars.SPIGA_ADMIN_SQL || 'Server=.\SQLEXPRESS;Database=spiga_suivi;Integrated Security=true;TrustServerCertificate=true' }}
+        run: ./deploy/Import-ScreenDocument.ps1 -Path deploy/screen-document/message-conditionnement-balance.jpg
