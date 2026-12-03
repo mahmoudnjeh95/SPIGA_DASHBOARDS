@@ -3,6 +3,7 @@
 @inject StationSettingsEditor Editor
 @inject ClientInfo Client
 @inject PlantData Plant
+@inject ScreenDocumentService Documents
 
 @* Paramètres: was the WPF Paramètres page of the desktop application
    (SettingsView) until the web migration. The shared part works in both
@@ -124,7 +125,77 @@ else
     protected override async Task OnInitializedAsync()
     {
         if (NativePages.IsAllowed(Session.Actor, NativePage.Settings))
+        {
             await ReloadAsync();
+            await ReadDocumentAsync();
+        }
+    }
+
+    // ---------- document of the screens (web dashboard and Écran TV) ----------
+
+    private DocumentSlide? _document;
+    private bool _importing;
+
+    private async Task ReadDocumentAsync()
+    {
+        try
+        {
+            _document = await Task.Run(() => Documents.CurrentAsync());
+        }
+        catch (Exception ex)
+        {
+            Error = "Document des écrans non lu : " + ex.Message;
+        }
+    }
+
+    // Imported at once, on its own (not with « Enregistrer »): every screen
+    // shows it within a minute.
+    private async Task ImportDocumentAsync(InputFileChangeEventArgs e)
+    {
+        Error = Info = null;
+        var file = e.File;
+        if (file.Size > ScreenDocumentService.MaxBytes)
+        {
+            Error = $"« {file.Name} » dépasse {ScreenDocumentService.MaxBytes / 1024 / 1024} Mo.";
+            return;
+        }
+        _importing = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(ScreenDocumentService.MaxBytes);
+            var problem = await Documents.ImportAsync(stream, file.Name, Actor.Login);
+            if (problem != null)
+                Error = $"« {file.Name} » non importé : {problem}";
+            else
+            {
+                await ReadDocumentAsync();
+                Info = $"« {file.Name} » importé : il s'affiche sur le tableau de bord web et l'écran TV.";
+            }
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Document des écrans non importé : " + ex);
+            Error = "Document non importé : " + ex.Message;
+        }
+        finally
+        {
+            _importing = false;
+        }
+    }
+
+    private async Task RemoveDocumentAsync()
+    {
+        Error = Info = null;
+        try
+        {
+            await Documents.RemoveAsync(Actor.Login);
+            _document = null;
+            Info = "Document retiré : la diapositive document ne s'affiche plus.";
+        }
+        catch (Exception ex)
+        {
+            Error = "Document non retiré : " + ex.Message;
+        }
     }
 
     private async Task ReloadAsync()
@@ -408,6 +479,34 @@ else
                 défaut ci-dessus. Une ligne modifiée apparaît ici une fois enregistrée.</p>
             @SlideTable(Editor.WebSlides)
             <div class="form"><button type="button" class="bar small" title="Toutes les diapositives, ordre d'origine, durée par défaut" @onclick="Editor.ResetWebSlides">Ordre par défaut</button></div>
+
+            <h3 class="pe-sub">Document externe (diapositive PDF, tableau de bord web et écran TV)</h3>
+            <p class="nd">Consignes, instructions ou document qualité : la première page du PDF s'affiche en plein écran (sa place et sa durée se règlent
+                ci-dessus, « Document externe (PDF) »). Le fichier est enregistré dans la base : tous les écrans l'affichent dans la minute, sans chemin
+                à partager. @(ScreenDocumentService.MaxBytes / 1024 / 1024) Mo au plus.</p>
+            <div class="form">
+                <label class="bar @(_importing ? "is-off" : "")">
+                    @(_importing ? "Import en cours…" : _document == null ? "Importer un PDF…" : "Remplacer le PDF…")
+                    <InputFile accept="application/pdf,.pdf" OnChange="ImportDocumentAsync" disabled="@_importing" style="display:none" />
+                </label>
+                @if (_document != null)
+                {
+                    <button type="button" class="bar" title="Ne plus afficher de document" disabled="@_importing" @onclick="RemoveDocumentAsync">Retirer</button>
+                }
+            </div>
+            @if (_document != null)
+            {
+                <p class="nd">« @_document.Name », importé le @_document.ImportedAt.ToString("dd/MM/yyyy HH:mm", StationSettingsEditor.French).
+                    @if (_document.Problem != null) { <b class="bad">@_document.Problem</b> }</p>
+                @if (_document.Image != null)
+                {
+                    <img class="doc-preview" src="@_document.Image" alt="Aperçu de @_document.Name" />
+                }
+            }
+            else
+            {
+                <p class="nd">Aucun document importé : pas de diapositive document.</p>
+            }
         }
         else
         {

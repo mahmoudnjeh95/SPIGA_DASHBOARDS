@@ -350,3 +350,7 @@
 .tv-fit .dk-lines:has(> :nth-child(3)) > .card:not(:has(tbody tr:nth-child(2))) .t :is(th, td):nth-child(4) { padding-right: 8px; }
 /* the slide stays fully lit while the next one is read */
 .tv-fit .stats-body.stale { opacity: 1; }
+
+/* Document slide: the page fills the slide, whatever its shape. */
+.tv-fit .dk-slide > .dk-doc { flex: 1 1 0; min-height: 0; position: relative; }
+.tv-fit .dk-doc img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); max-height: none; }
