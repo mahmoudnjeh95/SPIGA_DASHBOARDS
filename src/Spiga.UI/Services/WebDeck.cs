@@ -42,8 +42,8 @@ public sealed record PlantMonthSlideDescriptor(IReadOnlyList<string> Lines) : Sl
     public override string Key => "usine-mois";
 }
 
-// The document imported in Paramètres > Affichage (consignes, instructions,
-// document qualité): page 1 of the PDF, full screen (ScreenDocumentService).
+// The document of the screens (consignes, instructions, document qualité):
+// a PDF (page 1), an image or a text, full screen (ScreenDocumentService).
 public sealed record DocumentSlideDescriptor : SlideDescriptor
 {
     public const string SlideKey = "document";
@@ -75,7 +75,7 @@ public static class WebDeck
     // The default order. `all` = every machine the account sees, `shown` =
     // those the filters keep: a line's planned machines only come with the
     // whole line. Machines in no line come after the lines, by sector.
-    // document: the imported PDF's slide, after the machines (as on the kiosk).
+    // document: the imported document's slide, after the machines (as on the kiosk).
     public static List<SlideDescriptor> Default(IReadOnlyList<Machine> all, IReadOnlyList<Machine> shown, IReadOnlyList<DashboardLine> lines,
         bool document = false)
     {
@@ -144,7 +144,7 @@ public static class WebDeck
         LineSynthesisSlideDescriptor s => $"Synthèse - {DashboardLine.LabelOf(s.Line)}",
         PlantSlideDescriptor => "Vue usine - toutes les lignes",
         PlantMonthSlideDescriptor => "Cumul usine - mois en cours",
-        DocumentSlideDescriptor => "Document externe (PDF)",
+        DocumentSlideDescriptor => "Document externe (PDF, image ou texte)",
         MachineSlideDescriptor m when LineOf(lines, m.MachineId) is { } line => $"Machine - {machineName(m.MachineId)} ({line.Label})",
         MachineSlideDescriptor m => $"Machine - {machineName(m.MachineId)} ({Machine.SectorLabel(m.Sector)})",
         _ => slide.Key,

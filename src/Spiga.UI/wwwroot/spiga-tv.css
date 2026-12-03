@@ -354,3 +354,4 @@
 /* Document slide: the page fills the slide, whatever its shape. */
 .tv-fit .dk-slide > .dk-doc { flex: 1 1 0; min-height: 0; position: relative; }
 .tv-fit .dk-doc img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); max-height: none; }
+.tv-fit .dk-doc-text { max-height: 100%; font-size: clamp(26px, calc(80px - var(--len) * 0.018px), 80px); }

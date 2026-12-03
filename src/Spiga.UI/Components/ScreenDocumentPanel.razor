@@ -1,0 +1,157 @@
+@* The document of the screens (ScreenDocumentService): import, replace,
+   remove, and what it looks like. Paramètres > Affichage, and « Document »
+   of the dashboard and the Écran TV for the accounts allowed to launch the
+   Écran TV. Imported at once, on its own: every screen shows it within a
+   minute. Changed: the dashboard puts the slide in or takes it out. *@
+@inject ScreenDocumentService Documents
+@inject UserSession Session
+
+<p class="nd">Un PDF (sa première page), une image ou un fichier texte (.txt) : consignes, instructions, document qualité, annonce. Il s'affiche en plein
+    écran sur le tableau de bord web et l'écran TV (« Document externe » dans les diapositives). Il est enregistré dans la base : tous les écrans l'affichent
+    dans la minute. @(ScreenDocumentService.MaxBytes / 1024 / 1024) Mo au plus.</p>
+
+@if (_error != null)
+{
+    <div class="notice error" role="alert">@_error</div>
+}
+@if (_info != null)
+{
+    <div class="notice" role="status">@_info</div>
+}
+
+@if (!_read)
+{
+    <Loader />
+}
+else
+{
+    @if (ScreenDocumentService.CanEdit(Session.Actor, Session.IsScreen))
+    {
+        <div class="form">
+            <label class="bar @(_busy ? "is-off" : "")">
+                @(_busy ? "Import en cours…" : _document == null ? "Importer un fichier…" : "Remplacer…")
+                <InputFile accept="@ScreenDocumentService.Accept" OnChange="ImportAsync" disabled="@_busy" style="display:none" />
+            </label>
+            @if (_document != null)
+            {
+                <button type="button" class="bar" title="Ne plus afficher de document" disabled="@_busy" @onclick="RemoveAsync">Retirer</button>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="nd">Importer un document demande de se connecter avec un compte qui peut lancer l'écran TV.</p>
+    }
+
+    @if (_document == null)
+    {
+        <p class="nd">Aucun document importé : pas de diapositive document.</p>
+    }
+    else
+    {
+        <p class="nd">« @_document.Name » (@_document.KindLabel), importé le @_document.ImportedAt.ToString("dd/MM/yyyy HH:mm", StationSettingsEditor.French)
+            @(_document.ImportedBy.Length > 0 ? $"par {_document.ImportedBy}" : "").
+            @if (_document.Problem != null) { <b class="bad">@_document.Problem</b> }</p>
+        @if (_document.Image != null)
+        {
+            <img class="doc-preview" src="@_document.Image" alt="Aperçu de @_document.Name" />
+        }
+        else if (_document.Text != null)
+        {
+            <pre class="doc-preview doc-preview-text">@_document.Text</pre>
+        }
+    }
+}
+
+@code {
+    // Imported or removed: the dashboard shows it, or not, at once.
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private DocumentSlide? _document;
+    private bool _read;
+    private bool _busy;
+    private string? _error;
+    private string? _info;
+
+    protected override async Task OnInitializedAsync() => await ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        try
+        {
+            _document = await Task.Run(() => Documents.CurrentAsync());
+        }
+        catch (Exception ex)
+        {
+            _error = "Document des écrans non lu : " + ex.Message;
+        }
+        _read = true;
+    }
+
+    private async Task ImportAsync(InputFileChangeEventArgs e)
+    {
+        _error = _info = null;
+        var file = e.File;
+        if (file.Size > ScreenDocumentService.MaxBytes)
+        {
+            _error = $"« {file.Name} » dépasse {ScreenDocumentService.MaxBytes / 1024 / 1024} Mo.";
+            return;
+        }
+        if (Session.Actor is not { } actor)
+            return;
+        _busy = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(ScreenDocumentService.MaxBytes);
+            var problem = await Documents.ImportAsync(stream, file.Name, actor, Session.IsScreen);
+            if (problem != null)
+            {
+                _error = $"« {file.Name} » non importé : {problem}";
+                return;
+            }
+            await ReadAsync();
+            _info = $"« {file.Name} » importé : il s'affiche sur le tableau de bord web et l'écran TV.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (AccessDeniedException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Document des écrans non importé : " + ex);
+            _error = "Document non importé : " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        _error = _info = null;
+        if (Session.Actor is not { } actor)
+            return;
+        _busy = true;
+        try
+        {
+            await Documents.RemoveAsync(actor, Session.IsScreen);
+            _document = null;
+            _info = "Document retiré : la diapositive document ne s'affiche plus.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is AccessDeniedException)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = "Document non retiré : " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

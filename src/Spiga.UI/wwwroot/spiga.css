@@ -1858,4 +1858,10 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 /* ---------- document slide (DocumentSlideView) ---------- */
 .dk-doc { display: flex; align-items: center; justify-content: center; padding: 10px; background: #FFFFFF; }
 .dk-doc img { display: block; max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; }
-.doc-preview { display: block; max-width: 320px; max-height: 240px; border: 1px solid var(--line, #D0D5DD); border-radius: 6px; background: #FFFFFF; }
+.dk-doc.is-text { background: var(--tile); }
+/* Text: large while short, smaller as it grows (3000 characters at most). */
+.dk-doc-text { width: 100%; max-height: calc(100vh - 220px); overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.35;
+    font-size: clamp(18px, calc(56px - var(--len) * 0.012px), 56px); font-weight: 600; color: var(--fg); padding: 8px 16px; }
+.doc-preview { display: block; max-width: 320px; max-height: 240px; border: 1px solid var(--line); border-radius: 6px; background: #FFFFFF; }
+.doc-preview-text { max-width: 520px; overflow: auto; margin: 0; padding: 8px 10px; white-space: pre-wrap; font: inherit; font-size: 13px; background: var(--tile); }
+.sp-pick.doc-pick { max-width: 640px; overflow: auto; }

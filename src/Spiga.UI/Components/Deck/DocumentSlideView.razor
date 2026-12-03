@@ -1,12 +1,16 @@
-@* Document externe: page 1 of the PDF imported in Paramètres > Affichage
-   (consignes, instructions, document qualité), as large as the screen
-   lets it, as on the kiosk. Écran TV: one block filling the slide, never
-   cut in steps (spiga-tv.js leaves .dk-doc alone). *@
+@* Document externe: the document of the screens (ScreenDocumentService),
+   as large as the screen lets it: page 1 of a PDF or the image, as on the
+   kiosk, or the text, its lines as typed. Écran TV: one block filling the
+   slide, never cut in steps (spiga-tv.js leaves .dk-doc alone). *@
 
-<section class="card dk-doc">
+<section class="card dk-doc @(Slide.Text != null ? "is-text" : "")">
     @if (Slide.Image != null)
     {
         <img src="@Slide.Image" alt="@Slide.Name" />
+    }
+    else if (Slide.Text != null)
+    {
+        <div class="dk-doc-text" style="--len:@Slide.Text.Length">@Slide.Text</div>
     }
     else
     {

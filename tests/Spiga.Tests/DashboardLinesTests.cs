@@ -50,7 +50,7 @@ public class DashboardLinesTests
         var keys = WebDeck.Default(Plant, Plant, Lines, document: true).Select(s => s.Key).ToList();
         Assert.Equal(keys.IndexOf("machine:PL01") + 1, keys.IndexOf(DocumentSlideDescriptor.SlideKey));
         Assert.Equal(keys.IndexOf("synthese-ligne:CC1") - 1, keys.IndexOf(DocumentSlideDescriptor.SlideKey));
-        Assert.Equal("Document externe (PDF)", WebDeck.Label(new DocumentSlideDescriptor(), id => id, Lines));
+        Assert.Equal("Document externe (PDF, image ou texte)", WebDeck.Label(new DocumentSlideDescriptor(), id => id, Lines));
     }
 
     [Fact]
