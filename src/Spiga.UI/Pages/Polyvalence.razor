@@ -28,7 +28,7 @@
                 <p>
                     Chaque fois qu'un chef de conditionnement affecte quelqu'un au poste d'un absent, c'est enregistré ici.
                     Le résultat de la machine (TRS, vitesse, arrêts, qualité) est comparé à son niveau <b>habituel</b> sur la même période,
-                    pour comparer chaque personne à la même machine, pas à une autre. Cliquez une personne pour sa fiche.
+                    pour comparer chaque personne à la même machine, pas à une autre. Cliquez sur une personne pour ouvrir sa fiche.
                 </p>
             </div>
         </div>
@@ -72,7 +72,7 @@
             </div>
 
             <section class="card">
-                <div class="card-head"><h2>Par personne <small>@people.Count personne(s) · cliquez une ligne pour sa fiche</small></h2></div>
+                <div class="card-head"><h2>Par personne <small>@Plural.Of(people.Count, "personne") · cliquez sur une ligne pour ouvrir sa fiche</small></h2></div>
                 <GridTable TItem="EmployeeProfile" Items="people" Columns="PersonColumns" MaxHeight="calc(100vh - 190px)"
                            RowClass="@(p => _open?.EmployeeId == p.EmployeeId ? "sel" : "")" OnRowClick="@(p => _open = p)"
                            Empty="@(_actingOnly ? "Aucun remplacement sur cette période (feuilles validées seulement)." : "Aucune feuille validée sur cette période.")" />
@@ -101,8 +101,8 @@
         new GridColumn<EmployeeProfile>("Postes tenus", p => p.Skills.Count.ToString(), p => p.Skills.Count, css: "r"),
         new GridColumn<EmployeeProfile>("Remplacements", p => $"{Shown(p).Count}{(p.StepUps > 0 ? $" ({p.StepUps} sup.)" : "")}", p => Shown(p).Count, css: "r"),
         new GridColumn<EmployeeProfile>("Machines", p => string.Join(", ", p.Held.SelectMany(h => h.Machines).Distinct(StringComparer.OrdinalIgnoreCase).Select(Plant.NameOf)), css: "n"),
-        new GridColumn<EmployeeProfile>("TRS vs habituel", p => Fmt.SignedPct(Gap(p), 1), p => Gap(p), css: "r",
-            cell: p => _machinesPending ? Waiting : @<span class="chip @GapCss(Gap(p))" title="@($"TRS sous lui {Fmt.Pct(p.Own.Trs)} · habituel {Fmt.Pct(p.Usual.Trs)}")">@(Gap(p) is { } g ? (g > 0 ? "+" : "") + Fmt.Num(g, 1) + " pts" : Fmt.Missing)</span>),
+        new GridColumn<EmployeeProfile>("TRS / habitude", p => Fmt.SignedPct(Gap(p), 1), p => Gap(p), css: "r",
+            cell: p => _machinesPending ? Waiting : @<span class="chip @GapCss(Gap(p))" title="@($"TRS avec lui {Fmt.Pct(p.Own.Trs)} · habituel {Fmt.Pct(p.Usual.Trs)}")">@(Gap(p) is { } g ? (g > 0 ? "+" : "") + Fmt.Num(g, 1) + " pts" : Fmt.Missing)</span>),
         new GridColumn<EmployeeProfile>("Présence", p => Fmt.Pct(p.Presence.Rate, 0), p => p.Presence.Rate, css: "r",
             cell: p => @<span class="chip @RateCss(p.Presence.Rate)">@Fmt.Pct(p.Presence.Rate, 0)</span>),
     };

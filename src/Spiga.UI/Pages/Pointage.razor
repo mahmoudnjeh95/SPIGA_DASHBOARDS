@@ -64,7 +64,7 @@
     @if (_missing.Count > 0)
     {
         <div class="notice warn pt-missing" role="status">
-            <b>@_missing.Count poste(s) non pointé(s) :</b>
+            <b>@Plural.Of(_missing.Count, "poste non pointé", "postes non pointés") :</b>
             @foreach (var m in _missing.Take(_allMissing ? 99 : 4))
             {
                 <button type="button" class="chip warn" @onclick="() => AskSwitch(m.Date, m.ShiftId)">
@@ -73,7 +73,7 @@
             }
             @if (_missing.Count > 4)
             {
-                <button type="button" class="link" @onclick="() => _allMissing = !_allMissing">@(_allMissing ? "moins" : $"+ {_missing.Count - 4} autres")</button>
+                <button type="button" class="link" @onclick="() => _allMissing = !_allMissing">@(_allMissing ? "moins" : "+ " + Plural.Of(_missing.Count - 4, "autre"))</button>
             }
         </div>
     }
@@ -149,7 +149,7 @@
                                 <tr class="pt-group">
                                     <td colspan="4">
                                         <b>@title</b>
-                                        <small>@group.Count personne(s)@(pending.Count > 0 ? $" · {pending.Count} à confirmer" : "")</small>
+                                        <small>@Plural.Of(group.Count, "personne")@(pending.Count > 0 ? $" · {pending.Count} à confirmer" : "")</small>
                                         @if (editable && mine.Count > 0)
                                         {
                                             <button type="button" class="pt-ok pt-all" title="Présents aux heures du poste : vérifiez d'abord les absents et les retards"
@@ -417,7 +417,7 @@
                     @if (editable && blocking.Count > 0)
                     {
                         <div class="pt-todo">
-                            <b>Encore @blocking.Count point(s) avant de valider</b>
+                            <b>Encore @Plural.Of(blocking.Count, "point") avant de valider</b>
                             <button type="button" class="link" @onclick="() => _show = 1">Afficher seulement ces lignes</button>
                         </div>
                     }
@@ -446,7 +446,7 @@
                             <b>Valider le pointage ?</b> @s.Summary().
                             @if (uncovered.Count > 0)
                             {
-                                <span class="warn-t">@uncovered.Count poste(s) sans personne.</span>
+                                <span class="warn-t">@Plural.Of(uncovered.Count, "poste") sans personne.</span>
                             }
                         </div>
                         <button type="button" class="bar" @onclick="() => _confirm = false">Retour</button>

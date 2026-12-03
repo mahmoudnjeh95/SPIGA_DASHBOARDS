@@ -34,7 +34,7 @@
                 <label class="check"><input type="checkbox" @bind="_showInactive" /> les inactifs</label>
             </div>
             <span class="sp"></span>
-            <span class="n">Triez en cliquant un titre de colonne, filtrez avec les cases sous les titres.</span>
+            <span class="n">Triez en cliquant sur un titre de colonne, filtrez avec les cases sous les titres.</span>
         </div>
 
         @if (Staff.CanEdit(Actor))
@@ -187,7 +187,7 @@
                         <button type="button" class="bar" disabled="@string.IsNullOrWhiteSpace(_importText)" @onclick="PreviewImportAsync">Vérifier</button>
                         @if (_import != null && _import.Any(r => r.Ok))
                         {
-                            <button type="button" class="bar acc" @onclick="ImportAsync">Importer @_import.Count(r => r.Ok) employé(s)</button>
+                            <button type="button" class="bar acc" @onclick="ImportAsync">Importer @Plural.Of(_import.Count(r => r.Ok), "employé")</button>
                         }
                     </div>
                     @if (_import != null)
@@ -341,7 +341,7 @@
             _import = null;
             _importText = "";
             await LoadAsync();
-            Info = $"{added} employé(s) importé(s)." + (errors > 0 ? $" {errors} ligne(s) en erreur non importée(s)." : "");
+            Info = $"{Plural.Of(added, "employé importé", "employés importés")}." + (errors > 0 ? $" {Plural.Of(errors, "ligne en erreur non importée", "lignes en erreur non importées")}." : "");
         }
     }
 

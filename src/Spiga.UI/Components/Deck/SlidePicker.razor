@@ -21,7 +21,7 @@
             <button type="button" class="link" @onclick="() => _rows.ForEach(r => r.Enabled = true)">Toutes</button>
             <button type="button" class="link" @onclick="() => _rows.ForEach(r => r.Enabled = false)">Aucune</button>
             <button type="button" class="link" title="Ordre, diapositives et durées de Paramètres > Affichage" @onclick="Reset">Réglages par défaut</button>
-            <span>@Shown / @_rows.Count affichée(s)</span>
+            <span>@Shown / @_rows.Count @Plural.Word(Shown, "affichée")</span>
         </div>
         <div class="sp-pick-list">
             @for (var i = 0; i < _rows.Count; i++)

@@ -393,7 +393,7 @@ public sealed class AttendanceService(
                     if (l.IsActing)
                     {
                         if (l.ActingFrom is not { } from || !OnStep(from) || from < entry || from >= exit)
-                            list.Add((l.EmployeeId, $"{l.FullName} : le remplacement commence entre son entrée et sa sortie."));
+                            list.Add((l.EmployeeId, $"{l.FullName} : le remplacement doit commencer entre son entrée et sa sortie."));
                         var replaced = sheet.Lines.FirstOrDefault(x => x.EmployeeId == l.ReplacesEmployeeId);
                         if (replaced == null || replaced.EmployeeId == l.EmployeeId)
                             list.Add((l.EmployeeId, $"{l.FullName} : la personne remplacée n'est pas sur la feuille."));
@@ -1084,7 +1084,7 @@ public sealed class AttendanceService(
     {
         var problems = Problems(sheet, validating).Concat((await overtime.BookAsync(sheet.ProductionDate)).Problems(sheet)).ToList();
         if (problems.Count > 0)
-            throw new RuleViolationException(problems[0].Message + (problems.Count > 1 ? $" (et {problems.Count - 1} autre(s) point(s) à corriger)" : ""));
+            throw new RuleViolationException(problems[0].Message + (problems.Count > 1 ? $" (et {Plural.Of(problems.Count - 1, "autre point", "autres points")} à corriger)" : ""));
 
         if (validating)
         {

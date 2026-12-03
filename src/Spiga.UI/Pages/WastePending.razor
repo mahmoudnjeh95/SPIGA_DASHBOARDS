@@ -48,7 +48,7 @@
         var returned = shown.Where(e => e.Status == WasteStatus.Renvoyee).ToList();
 
         <section class="card">
-            <div class="card-head"><h2>À valider par vous <small>@mine.Count saisie(s), les plus anciennes d'abord</small></h2></div>
+            <div class="card-head"><h2>À valider par vous <small>@Plural.Of(mine.Count, "saisie"), les plus anciennes d'abord</small></h2></div>
             <WasteEntryTable Entries="mine" ShowPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Rien à valider : tout est à jour." />
         </section>
 
@@ -60,7 +60,7 @@
         </section>
 
         <section class="card">
-            <div class="card-head"><h2>Renvoyées, en attente de l'auteur <small>@returned.Count saisie(s)</small></h2></div>
+            <div class="card-head"><h2>Renvoyées, en attente de l'auteur <small>@Plural.Of(returned.Count, "saisie")</small></h2></div>
             <WasteEntryTable Entries="returned" ShowPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Aucune saisie renvoyée en attente." />
         </section>
     }

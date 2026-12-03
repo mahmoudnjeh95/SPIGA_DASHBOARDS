@@ -95,7 +95,7 @@ public sealed class EmployeeScore
                          + 10 * p.Skills.Count(s => StaffFunctions.Rank(s.Function) > StaffFunctions.Rank(p.Function)));
         var trained = p.Skills.Count(s => s.Level != SkillLevel.Occasionnel);
         if (p.Skills.Count >= 3)
-            strengths.Add($"Polyvalent : {p.Skills.Count} postes tenus, dont {trained} formé(s) ou autonome(s).");
+            strengths.Add($"Polyvalent : {Spiga.Core.Plural.Of(p.Skills.Count, "poste tenu", "postes tenus")}, dont {trained} {Spiga.Core.Plural.Word(trained, "formé ou autonome", "formés ou autonomes")}.");
         if (p.StepUps > 0)
             strengths.Add($"A tenu {p.StepUps} fois un poste supérieur ({p.StepUpHours:0.#} h).");
         else if (p.Skills.Count <= 1)
@@ -106,9 +106,9 @@ public sealed class EmployeeScore
         var gap = p.Own.Trs - p.Usual.Trs;
         double? perf = gap is { } g ? Clamp(80 + 4 * g) : null;
         if (gap is { } gp && gp >= 2)
-            strengths.Add($"TRS {gp:+0.#;-0.#} pts au-dessus de l'habituel des mêmes machines.");
+            strengths.Add($"TRS {gp:+0.#;-0.#} pts au-dessus de la moyenne habituelle des mêmes machines.");
         else if (gap is { } gm && gm <= -5)
-            watch.Add($"TRS {gm:+0.#;-0.#} pts sous l'habituel des mêmes machines.");
+            watch.Add($"TRS {gm:+0.#;-0.#} pts en dessous de la moyenne habituelle des mêmes machines.");
         if (p.TrsSpread is > 10)
             watch.Add($"Résultats irréguliers d'un poste à l'autre (± {p.TrsSpread:0.#} pts).");
 
@@ -150,18 +150,18 @@ public sealed class EmployeeScore
         if (a.Rate is >= 99 && a.Lates == 0 && a.Present >= 3)
             strengths.Add($"Assidu : présent à tous ses postes ({a.Present}), aucun retard.");
         if (a.A > 0)
-            watch.Add($"{a.A} absence(s) non justifiée(s) (A).");
+            watch.Add($"{Spiga.Core.Plural.Of(a.A, "absence non justifiée", "absences non justifiées")} (A).");
         if (a.Lates + a.Early >= 3)
-            watch.Add($"{a.Lates} retard(s) et {a.Early} départ(s) anticipé(s).");
+            watch.Add($"{Spiga.Core.Plural.Of(a.Lates, "retard")} et {Spiga.Core.Plural.Of(a.Early, "départ anticipé", "départs anticipés")}.");
         if (a.Bradford >= 50)
             watch.Add($"Facteur de Bradford {a.Bradford} : absences courtes et répétées.");
 
         var score = new EmployeeScore
         {
-            Polyvalence = new("Polyvalence", poly, $"{p.Skills.Count} poste(s) · {p.StepUps} supérieur(s)"),
-            Performance = new("Performance", perf, gap is { } gg ? $"TRS {gg:+0.#;-0.#;0} pts vs habituel" : "pas de machine tenue"),
-            StopsQuality = new("Arrêts et qualité", stops, stops == null ? "pas de machine tenue" : "arrêts, tolérance, déchets vs habituel"),
-            Presence = new("Présence", presence, a.Rate is { } r2 ? $"{r2:0.#} % présent · {a.Lates} retard(s)" : "aucun poste dû"),
+            Polyvalence = new("Polyvalence", poly, $"{Spiga.Core.Plural.Of(p.Skills.Count, "poste")} · {p.StepUps} {Spiga.Core.Plural.Word(p.StepUps, "supérieur")}"),
+            Performance = new("Performance", perf, gap is { } gg ? $"TRS {gg:+0.#;-0.#;0} pts par rapport à l'habitude" : "pas de machine tenue"),
+            StopsQuality = new("Arrêts et qualité", stops, stops == null ? "pas de machine tenue" : "arrêts, tolérance, déchets par rapport à l'habitude"),
+            Presence = new("Présence", presence, a.Rate is { } r2 ? $"{r2:0.#} % présent · {Spiga.Core.Plural.Of(a.Lates, "retard")}" : "aucun poste dû"),
             Strengths = strengths,
             Watch = watch,
         };
@@ -185,7 +185,7 @@ public sealed class EmployeeScore
         else
         {
             var held = new ReadinessCheck($"A tenu le poste {postes} fois (au moins {EmployeeProfiles.FormedPostes})", postes >= EmployeeProfiles.FormedPostes);
-            var level = new ReadinessCheck(targetGap is { } tg ? $"TRS sur ce poste {tg:+0.#;-0.#;0} pts vs habituel (au moins {ReadyGap:0})" : "TRS sur ce poste inconnu",
+            var level = new ReadinessCheck(targetGap is { } tg ? $"TRS sur ce poste {tg:+0.#;-0.#;0} pts par rapport à l'habitude (au moins {ReadyGap:0})" : "TRS sur ce poste inconnu",
                 targetGap is { } tg2 && tg2 >= ReadyGap || targetGap == null && target is StaffFunction.ChefLigne or StaffFunction.ChefConditionnement);
             var pres = new ReadinessCheck($"Présence {presence:0}/100 (au moins {ReadyPresence:0})", presence >= ReadyPresence);
             var all = new ReadinessCheck($"Note globale {overall:0}/100 (au moins {ReadyOverall:0})", overall >= ReadyOverall);

@@ -47,7 +47,7 @@ public sealed class SourceStatusService(PlantData plant, AppDb appDb, TimeProvid
             }
             var stale = last == null || clock.GetLocalNow().DateTime - last > TimeSpan.FromHours(2);
             return new SourceStatus(name, feeds, SourceState.Connected,
-                $"{machines.Count} machines, lecture seule{(stale ? " · aucune donnée récente" : "")}.", last);
+                $"{Spiga.Core.Plural.Of(machines.Count, "machine")}, lecture seule{(stale ? " · aucune donnée récente" : "")}.", last);
         }
         catch (Exception ex)
         {

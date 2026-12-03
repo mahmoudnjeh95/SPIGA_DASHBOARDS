@@ -38,6 +38,6 @@ public static class SlideText
         if (web)
             return string.Create(French, $"{state} : {production.TargetNetWeight:0} g  ·  {since}  ·  {quality} conformes{weight}").Replace(' ', ' ');
         return string.Create(French, $"{state} : {production.ProductName} {production.TargetNetWeight:0} g  ·  {since}  ·  ") +
-               string.Create(French, $"{production.TotalBags:N0} sacs  ·  {quality} conformes{weight}").Replace(' ', ' ');
+               string.Create(French, $"{production.TotalBags:N0} {(production.TotalBags > 1 ? "sacs" : "sac")}  ·  {quality} conformes{weight}").Replace(' ', ' ');
     }
 }

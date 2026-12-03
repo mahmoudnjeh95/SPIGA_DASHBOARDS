@@ -94,7 +94,7 @@ public sealed class LegacyDataImporter(IDbConnectionFactory live, IDbConnectionF
             await target.ExecuteAsync($"SET IDENTITY_INSERT dbo.{table.Name} OFF", transaction: transaction);
         await target.ExecuteAsync("INSERT INTO LegacyImports (Name, ImportedAt, CopiedRows) VALUES (@name, @now, @count)",
             new { name = table.Name, now = DateTime.Now, count = rows.Count }, transaction);
-        return $"{table.Name} : {rows.Count} ligne(s)";
+        return $"{table.Name} : {rows.Count} {(rows.Count > 1 ? "lignes" : "ligne")}";
     }
 
     // Order numbers are unique now: a number given twice before keeps its
@@ -131,7 +131,7 @@ public sealed class LegacyDataImporter(IDbConnectionFactory live, IDbConnectionF
                 new { content = n.Content, at = n.CreatedAt }, transaction);
         await target.ExecuteAsync("INSERT INTO LegacyImports (Name, ImportedAt, CopiedRows) VALUES (@name, @now, @count)",
             new { name = NotesImport, now = DateTime.Now, count = note == null ? 0 : 1 }, transaction);
-        return $"Notes : {(note == null ? 0 : 1)} ligne(s)";
+        return $"Notes : {(note == null ? 0 : 1)} ligne";
     }
 
     private static async Task<string> MarkAsync(IDbConnection target, IDbTransaction transaction, string name, int count, string why)

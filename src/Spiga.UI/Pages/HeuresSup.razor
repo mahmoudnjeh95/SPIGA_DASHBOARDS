@@ -21,7 +21,7 @@
             <div>
                 <span class="pre">Équipes</span><h1>Heures supplémentaires</h1>
                 <p>
-                    Calculées des feuilles de pointage : le temps avant ou après le poste, et un poste en plus le même jour
+                    Calculées à partir des feuilles de pointage : le temps avant ou après le poste, et un poste en plus le même jour
                     ou un jour de repos de l'équipe (renfort). Un changement de poste à la place du sien n'en est pas.
                     Une personne <b>interdite</b>, ou qui a atteint la <b>limite du mois</b>, ne peut être pointée qu'aux heures de son poste.
                 </p>
@@ -104,10 +104,10 @@
             }
 
             <section class="card">
-                <div class="card-head"><h2>Par personne <small>cliquez une ligne pour le détail, interdire ou autoriser</small></h2></div>
+                <div class="card-head"><h2>Par personne <small>cliquez sur une ligne pour voir le détail, interdire ou autoriser</small></h2></div>
                 <GridTable TItem="OvertimeRow" Items="rows" Columns="Columns" MaxHeight="@null"
                            RowClass="@(r => _open == r.Employee.Id ? "sel" : "")" OnRowClick="@(r => Toggle(r))"
-                           IsOpen="@(r => _open == r.Employee.Id)" Empty="Personne à afficher.">
+                           IsOpen="@(r => _open == r.Employee.Id)" Empty="Aucune personne à afficher.">
                     <Detail Context="r">
                         @RowDetail(r)
                     </Detail>

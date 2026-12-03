@@ -79,7 +79,7 @@
         {
             <section class="card" style="border-color:var(--bad)">
                 <div class="card-head">
-                    <h2>Renvoyées à corriger <small>@_returned.Count saisie(s) : un validateur vous demande une correction</small></h2>
+                    <h2>Renvoyées à corriger <small>@Plural.Of(_returned.Count, "saisie") : un validateur vous demande une correction</small></h2>
                 </div>
                 <WasteEntryTable Entries="_returned" ShowPoste="true" EditingId="_editing?.Id" OnEdit="Edit" OnChanged="LoadAsync" />
             </section>
@@ -211,11 +211,11 @@
                     <small>
                         @if (_entries.Count > 0)
                         {
-                            @($"{_entries.Count} saisie(s) · total {Fmt.Kg(_entries.Where(e => e.Counts).Sum(e => e.QuantityKg))}")
+                            @($"{Plural.Of(_entries.Count, "saisie")} · total {Fmt.Kg(_entries.Where(e => e.Counts).Sum(e => e.QuantityKg))}")
                         }
                         @if (_returned.Any(r => r.ProductionDate == _date && r.ShiftId == _shift))
                         {
-                            @($" · + {_returned.Count(r => r.ProductionDate == _date && r.ShiftId == _shift)} renvoyée(s) à corriger, ci-dessus")
+                            @($" · + {ReturnedHere} {Plural.Word(ReturnedHere, "renvoyée")} à corriger, ci-dessus")
                         }
                     </small>
                 </h2>
@@ -248,6 +248,8 @@
     private IReadOnlyList<WasteReason> _reasons = Array.Empty<WasteReason>();
     private IReadOnlyList<WasteEntry> _entries = Array.Empty<WasteEntry>();
     private IReadOnlyList<WasteEntry> _returned = Array.Empty<WasteEntry>();
+    // Returned entries of the poste shown.
+    private int ReturnedHere => _returned.Count(r => r.ProductionDate == _date && r.ShiftId == _shift);
     private WasteKind _loadedKind;
     private long? _openedEditId;
 

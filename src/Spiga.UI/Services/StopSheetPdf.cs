@@ -49,7 +49,7 @@ public static class StopSheetPdf
             var posteLine = $"Date : {poste.Key.ShiftDate.ToString("dddd dd/MM/yyyy", French)}     "
                             + $"Poste : {KpiCalculator.ShiftName(poste.Key.ShiftId)} ({KpiCalculator.ShiftTimeRange(poste.Key.ShiftId)})     "
                             + $"Équipe : {poste.Key.Team}";
-            var summary = $"{list.Count} arrêt(s), durée totale hors pauses : {ProductionStop.FormatDuration(list.Sum(s => s.NetMinutes))}";
+            var summary = $"{Spiga.Core.Plural.Of(list.Count, "arrêt")}, durée totale hors pauses : {ProductionStop.FormatDuration(list.Sum(s => s.NetMinutes))}";
 
             XGraphics? gfx = null;
             double y = 0;

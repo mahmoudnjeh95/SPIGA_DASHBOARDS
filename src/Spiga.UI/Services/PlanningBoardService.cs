@@ -141,7 +141,7 @@ public sealed class PlanningBoardService(
     public async Task MoveEventAsync(Actor actor, ChangeAuthor author, MaintenanceEvent e, DateTime start, DateTime end)
     {
         if (e.Status != PlanStatus.Planned)
-            throw new RuleViolationException("Seul un créneau encore planifié se déplace.");
+            throw new RuleViolationException("Seul un créneau encore planifié peut être déplacé.");
         if (end <= start)
             throw new RuleViolationException("La fin doit être après le début.");
         var (oldStart, oldMinutes) = (e.PlannedStart, e.DurationMinutes);
@@ -722,7 +722,7 @@ public static class PlanningBoard
         var used = bagsSince ?? 0;
         var remaining = p.IntervalBags - used;
         var r = p.IntervalBags > 0 ? used / p.IntervalBags : 1;
-        var label = remaining <= 0 ? $"Dépassée de {Bags(-remaining)} sacs" : $"Reste {Bags(remaining)} sacs";
+        var label = remaining <= 0 ? $"Dépassée de {Bags(-remaining)} {Spiga.Core.Plural.Word(-remaining, "sac")}" : $"{(remaining > 1 ? "Restent" : "Reste")} {Bags(remaining)} {Spiga.Core.Plural.Word(remaining, "sac")}";
         return new RuleState(remaining <= 0, r >= 0.85, r, label, $" · {Bags(used)} faits", now);
     }
 

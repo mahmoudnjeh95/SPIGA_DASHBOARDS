@@ -105,13 +105,13 @@
         {
         <div class="row">
             <KpiTile Label="Déchet emballage" Value="@(_r.PackagingEntries == 0 ? "—" : Fmt.Kg(t.PackagingKg))" Css="@(_r.PackagingEntries == 0 ? "nd" : "")"
-                     Sub="@(_r.PackagingEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.PackagingPercent)} · {_r.PackagingEntries} saisie(s)")" />
+                     Sub="@(_r.PackagingEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.PackagingPercent)} · {Plural.Of(_r.PackagingEntries, "saisie")}")" />
             <KpiTile Label="Déchet produit" Value="@(_r.ProductEntries == 0 ? "—" : Fmt.Kg(t.ProductKg))" Css="@(_r.ProductEntries == 0 ? "nd" : "")"
-                     Sub="@(_r.ProductEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.ProductPercent)} · {_r.ProductEntries} saisie(s)")" />
+                     Sub="@(_r.ProductEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.ProductPercent)} · {Plural.Of(_r.ProductEntries, "saisie")}")" />
             <KpiTile Label="Total déchets" Value="@(t.Entries == 0 ? "—" : Fmt.Mass(t.TotalKg))" Css="@(t.Entries == 0 ? "nd" : "")"
                      Sub="@($"production conditionnée {(t.ProductionKg > 0 ? Fmt.Mass(t.ProductionKg) : Fmt.Missing)}")" />
             <KpiTile Label="Saisies" Value="@t.Entries.ToString()" Css="@(t.Drafts > 0 ? "warn" : t.Entries == 0 ? "nd" : "ok")"
-                     Sub="@(t.Drafts == 0 ? (t.Entries == 0 ? "rien à valider" : "toutes validées") : $"{t.Drafts} non validée(s)")" />
+                     Sub="@(t.Drafts == 0 ? (t.Entries == 0 ? "rien à valider" : "toutes validées") : $"{t.Drafts} non {Plural.Word(t.Drafts, "validée")}")" />
             <KpiTile Label="Machine la plus touchée" Value="@(topMachine?.Label ?? "—")" Css="@(topMachine == null ? "nd" : "txt")"
                      Sub="@(topMachine == null ? "aucun déchet emballage" : $"{Fmt.Kg(topMachine.PackagingKg)} · {PctOfProduction(topMachine.PackagingPercent)}")" />
             <KpiTile Label="Motif principal" Value="@(topReason?.Label ?? "—")" Css="@(topReason == null ? "nd" : "txt")"
@@ -327,7 +327,7 @@
 
     private double? Share(double kg) => _r is { Total.TotalKg: > 0 } r ? kg / r.Total.TotalKg * 100 : null;
 
-    private static string Entries(WasteGroup g) => g.Entries == 0 ? "—" : g.Drafts == 0 ? g.Entries.ToString() : $"{g.Entries} ({g.Drafts} brouillon)";
+    private static string Entries(WasteGroup g) => g.Entries == 0 ? "—" : g.Drafts == 0 ? g.Entries.ToString() : $"{g.Entries} ({Plural.Of(g.Drafts, "brouillon")})";
 
     // Packaging and product waste side by side; with a machine chosen only
     // packaging counts (product waste is entered per sector).

@@ -133,8 +133,8 @@ public sealed class AttendanceSheet
         var absent = Lines.Count(l => l.Status == LineStatus.Absent);
         var renfort = Lines.Count(l => l.IsRenfort);
         var pending = Lines.Count(l => l.Status == LineStatus.AConfirmer);
-        return $"{present} présent(s), {absent} absent(s)"
-               + (renfort > 0 ? $", {renfort} renfort(s)" : "")
+        return $"{Plural.Of(present, "présent")}, {Plural.Of(absent, "absent")}"
+               + (renfort > 0 ? $", {Plural.Of(renfort, "renfort")}" : "")
                + (pending > 0 ? $", {pending} à confirmer" : "");
     }
 }
