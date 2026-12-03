@@ -6,8 +6,8 @@ namespace Spiga.UI.Services;
 
 // The document of the web dashboard and the Écran TV (consignes,
 // instructions, document qualité, an announcement): a PDF, an image or a
-// text file, imported from any PC by an account allowed to launch the
-// Écran TV (or Paramètres), kept in the application database (AppSettings,
+// text file, imported from any kiosk / TV PC or by an account allowed to
+// launch the Écran TV (or Paramètres), kept in the application database (AppSettings,
 // SettingKeys.ScreenDocument) so every screen shows it, browsers and TV
 // kiosks alike, with no file path to share between PCs. A PDF shows its
 // first page, as on the desktop kiosk (PdfSlideViewModel).
@@ -54,11 +54,14 @@ public sealed class ScreenDocumentService(ISettingsStore store, TimeProvider clo
 
     public static string Key => SettingKeys.ScreenDocument;
 
-    // Who may import or remove it: a signed-in account allowed to launch the
-    // Écran TV on the whole plant, or to change Paramètres. Not a hall
-    // screen without sign-in (ScreenAccount): it writes nothing.
+    // Who may import or remove it: an account allowed to launch the Écran
+    // TV on the whole plant, or to change Paramètres; and the kiosk and TV
+    // PCs of the installed application without sign-in (ScreenAccount has
+    // the Écran TV right): the document is the screens' own, imported from
+    // the kiosk it shows on. isScreen is kept for the callers: a hall
+    // screen exists only in the desktop application, never in a browser.
     public static bool CanEdit(Actor? actor, bool isScreen)
-        => actor != null && !isScreen && (actor.CanEverywhere(Perm.EcranTv) || NativePages.IsAllowed(actor, NativePage.Settings));
+        => actor != null && (actor.CanEverywhere(Perm.EcranTv) || NativePages.IsAllowed(actor, NativePage.Settings));
 
     // The document now, null when none was imported.
     public async Task<DocumentSlide?> CurrentAsync(CancellationToken cancel = default)

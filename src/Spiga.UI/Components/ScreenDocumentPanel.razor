@@ -1,7 +1,7 @@
 @* The document of the screens (ScreenDocumentService): import, replace,
    remove, and what it looks like. Paramètres > Affichage, and « Document »
-   of the dashboard and the Écran TV for the accounts allowed to launch the
-   Écran TV. Imported at once, on its own: every screen shows it within a
+   of the dashboard, the kiosk and the Écran TV for the kiosk / TV PCs and
+   the accounts allowed to launch the Écran TV. Imported at once, on its own: every screen shows it within a
    minute. Changed: the dashboard puts the slide in or takes it out. *@
 @inject ScreenDocumentService Documents
 @inject UserSession Session
@@ -40,7 +40,7 @@ else
     }
     else
     {
-        <p class="nd">Importer un document demande de se connecter avec un compte qui peut lancer l'écran TV.</p>
+        <p class="nd">Importer un document demande un compte qui peut lancer l'écran TV, ou le kiosque.</p>
     }
 
     @if (_document == null)
