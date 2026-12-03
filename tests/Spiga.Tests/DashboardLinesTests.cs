@@ -43,6 +43,17 @@ public class DashboardLinesTests
     }
 
     [Fact]
+    public void The_imported_document_comes_after_the_machines_and_only_when_there_is_one()
+    {
+        Assert.DoesNotContain(WebDeck.Default(Plant, Plant, Lines), s => s is DocumentSlideDescriptor);
+
+        var keys = WebDeck.Default(Plant, Plant, Lines, document: true).Select(s => s.Key).ToList();
+        Assert.Equal(keys.IndexOf("machine:PL01") + 1, keys.IndexOf(DocumentSlideDescriptor.SlideKey));
+        Assert.Equal(keys.IndexOf("synthese-ligne:CC1") - 1, keys.IndexOf(DocumentSlideDescriptor.SlideKey));
+        Assert.Equal("Document externe (PDF, image ou texte)", WebDeck.Label(new DocumentSlideDescriptor(), id => id, Lines));
+    }
+
+    [Fact]
     public void A_machine_not_connected_yet_shows_with_its_whole_line_only()
     {
         var deck = WebDeck.Default(Plant, Plant, Lines);

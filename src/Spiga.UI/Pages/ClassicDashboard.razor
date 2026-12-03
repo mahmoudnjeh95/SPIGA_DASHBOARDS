@@ -1,6 +1,7 @@
 @page "/production/tableau-de-bord"
 @inherits SpigaPage
 @inject DashboardDeckService Deck
+@inject ScreenDocumentService Documents
 @inject IDesktopBridge Desktop
 @inject ClientInfo Client
 @inject PlantData Plant
@@ -30,6 +31,10 @@ else
             <div class="head-tools">
                 <button type="button" class="bar" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
                 <a class="bar" href="@HistoryLink">@Icons.Svg("clock")Historique</a>
+                @if (CanEditDocument)
+                {
+                    <button type="button" class="bar" title="PDF, image ou texte affiché en diapositive sur tous les écrans" @onclick="() => _documentOpen = true">Document</button>
+                }
                 @if (!Desktop.IsAvailable && Actor.CanEverywhere(Perm.EcranTv))
                 {
                     <a class="bar acc" href="production/ecran-tv">@Icons.Svg("tv")Écran TV</a>
@@ -168,6 +173,10 @@ else
             }
             <span class="tv-clock">@Deck.Now.ToString("dd/MM/yyyy  HH:mm")</span>
             <button type="button" class="bar small" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
+            @if (CanEditDocument)
+            {
+                <button type="button" class="bar small" title="PDF, image ou texte affiché en diapositive sur tous les écrans" @onclick="() => _documentOpen = true">Document</button>
+            }
             <button type="button" class="bar small" onclick="spigaTv.fullscreen()">Plein écran</button>
             @if (InKiosk && OnLeave.HasDelegate)
             {
@@ -181,6 +190,22 @@ else
     }
 
     <Flash Error="@Error" Info="@Info" />
+
+    @if (_documentOpen)
+    {
+        <div class="emp-modal" @onclick="() => _documentOpen = false">
+            <div class="sp-pick doc-pick" @onclick:stopPropagation="true" role="dialog" aria-modal="true" aria-label="Document des écrans">
+                <div class="sp-pick-head">
+                    <div>
+                        <h2>Document des écrans</h2>
+                        <p>Pour tous les écrans : tableau de bord web et écran TV.</p>
+                    </div>
+                    <button type="button" class="bar small" @onclick="() => _documentOpen = false" aria-label="Fermer">✕</button>
+                </div>
+                <ScreenDocumentPanel OnChanged="DocumentChangedAsync" />
+            </div>
+        </div>
+    }
 
     @if (_picking)
     {
@@ -217,6 +242,9 @@ else
                     break;
                 case PlantSlide plant:
                     <PlantSlideView Slide="plant" />
+                    break;
+                case DocumentSlide document:
+                    <DocumentSlideView Slide="document" />
                     break;
             }
         </div>
@@ -421,6 +449,7 @@ else
         var today = Deck.Now.Date;
         (_from, _to) = (today.AddDays(-7), today);
         await Run(async () => _machines = await Deck.MachinesAsync(Actor));
+        await ReadDocumentAsync();
         await ReadChoiceAsync();
         Rebuild();
         _canEditNote = DashboardDeckService.CanEditNote(Actor);
@@ -494,11 +523,11 @@ else
     {
         var key = _slides.Count > _index ? _slides[_index].Key : null;
         // Every box unticked: nothing to show (no MachineIds would mean all).
-        _all = Deck.Deck(_machines, new DashboardFilter());
+        _all = Deck.Deck(_machines, new DashboardFilter(), _hasDocument);
         _chosen = _choice.Apply(_all, _all).Count;
         _chosenOut = _all.Count - _chosen;
         _slides = SectorMachines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>()
-            : _choice.Apply(Deck.Deck(_machines, Filter), _all);
+            : _choice.Apply(Deck.Deck(_machines, Filter, _hasDocument), _all);
         _index = Math.Max(0, _slides.FindIndex(s => s.Key == key));
     }
 
@@ -524,8 +553,11 @@ else
                     {
                         _sideTicks = 0;
                         await RefreshSideAsync();
-                        // Chosen again on another post of the account: followed here.
-                        if (await ReadChoiceAsync())
+                        // Chosen again on another post of the account, or a
+                        // document imported / removed in Paramètres: followed here.
+                        var hadDocument = _hasDocument;
+                        await ReadDocumentAsync();
+                        if (await ReadChoiceAsync() | hadDocument != _hasDocument)
                             await ApplyChoiceAsync();
                         // A wall screen nobody clicks: it stays signed in while shown.
                         if (Tv)
@@ -602,6 +634,7 @@ else
                     => await Deck.SynthesisAsync(actor, line, Of(sd.MachineIds), sd.Planned, synthesisPeriod, filter, cancel),
                 PlantSlideDescriptor pd => await Deck.PlantAsync(actor, PlantLines(pd.Lines), period, from, to, filter, cancel),
                 PlantMonthSlideDescriptor pm => await Deck.PlantAsync(actor, PlantLines(pm.Lines), period, from, to, filter, cancel, cumulative: true),
+                DocumentSlideDescriptor => await Documents.CurrentAsync(cancel),
                 _ => (object?)null,
             }, cancel));
             if (version != _version || !ok)
@@ -782,6 +815,33 @@ else
     }
 
     private void DismissAlert() => _alert = null;
+
+    // The document of the screens (PDF, image or text, ScreenDocumentService)
+    // adds the document slide to the deck. « Document »: imported from here
+    // by an account allowed to launch the Écran TV (or in Paramètres).
+    private bool _hasDocument;
+    private bool _documentOpen;
+
+    private bool CanEditDocument => ScreenDocumentService.CanEdit(Session.Actor, Session.IsScreen);
+
+    // Imported or removed here: the deck follows at once (other screens within a minute).
+    private async Task DocumentChangedAsync()
+    {
+        await ReadDocumentAsync();
+        await ApplyChoiceAsync();
+    }
+
+    private async Task ReadDocumentAsync()
+    {
+        try
+        {
+            _hasDocument = await Task.Run(() => Documents.HasDocumentAsync());
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), document des écrans : " + ex.Message);
+        }
+    }
 
     private void NoteTyped(ChangeEventArgs e)
     {

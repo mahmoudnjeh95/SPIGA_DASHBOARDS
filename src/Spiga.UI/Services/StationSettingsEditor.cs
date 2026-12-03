@@ -226,7 +226,8 @@ public sealed class StationSettingsEditor(
     {
         WebSlides.Clear();
         var names = _activeMachines.ToDictionary(m => m.MachineId, m => m.MachineName);
-        var catalog = WebDeck.Default(_activeMachines, _activeMachines, settings.DashboardLines);
+        // The document slide always listed: its place can be set before a PDF is imported.
+        var catalog = WebDeck.Default(_activeMachines, _activeMachines, settings.DashboardLines, document: true);
         foreach (var slide in WebDeck.Arrange(catalog, saved))
         {
             var setting = saved.FirstOrDefault(s => s.Key == slide.Key);

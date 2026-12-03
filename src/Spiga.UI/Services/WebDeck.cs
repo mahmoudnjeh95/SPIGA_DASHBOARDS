@@ -42,6 +42,14 @@ public sealed record PlantMonthSlideDescriptor(IReadOnlyList<string> Lines) : Sl
     public override string Key => "usine-mois";
 }
 
+// The document of the screens (consignes, instructions, document qualité):
+// a PDF (page 1), an image or a text, full screen (ScreenDocumentService).
+public sealed record DocumentSlideDescriptor : SlideDescriptor
+{
+    public const string SlideKey = "document";
+    public override string Key => SlideKey;
+}
+
 public static class WebDeck
 {
     // One colour per line, in line order: none of them green, orange or red,
@@ -67,7 +75,9 @@ public static class WebDeck
     // The default order. `all` = every machine the account sees, `shown` =
     // those the filters keep: a line's planned machines only come with the
     // whole line. Machines in no line come after the lines, by sector.
-    public static List<SlideDescriptor> Default(IReadOnlyList<Machine> all, IReadOnlyList<Machine> shown, IReadOnlyList<DashboardLine> lines)
+    // document: the imported document's slide, after the machines (as on the kiosk).
+    public static List<SlideDescriptor> Default(IReadOnlyList<Machine> all, IReadOnlyList<Machine> shown, IReadOnlyList<DashboardLine> lines,
+        bool document = false)
     {
         var shownIds = shown.Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var allIds = all.Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -95,6 +105,9 @@ public static class WebDeck
         foreach (var machine in shown.Where(m => !inLines.Contains(m.MachineId))
                      .OrderBy(m => Array.IndexOf(SlideDeck.SectorOrder, m.Sector) is var i && i < 0 ? int.MaxValue : i).ThenBy(m => m.MachineId))
             slides.Add(new MachineSlideDescriptor(machine.Sector, machine.MachineId));
+
+        if (document)
+            slides.Add(new DocumentSlideDescriptor());
 
         foreach (var (line, ids, planned) in parts.Where(p => p.Ids.Count > 0))
             slides.Add(new LineSynthesisSlideDescriptor(line.Name, ids, planned));
@@ -131,6 +144,7 @@ public static class WebDeck
         LineSynthesisSlideDescriptor s => $"Synthèse - {DashboardLine.LabelOf(s.Line)}",
         PlantSlideDescriptor => "Vue usine - toutes les lignes",
         PlantMonthSlideDescriptor => "Cumul usine - mois en cours",
+        DocumentSlideDescriptor => "Document externe (PDF, image ou texte)",
         MachineSlideDescriptor m when LineOf(lines, m.MachineId) is { } line => $"Machine - {machineName(m.MachineId)} ({line.Label})",
         MachineSlideDescriptor m => $"Machine - {machineName(m.MachineId)} ({Machine.SectorLabel(m.Sector)})",
         _ => slide.Key,

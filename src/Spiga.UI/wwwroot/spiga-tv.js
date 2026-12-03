@@ -239,6 +239,16 @@ window.spigaTvFit = (function () {
         if (slide !== shown) { shown = slide; step = 0; }
         busy = true;
         reset(slide);
+        // The document slide: its page fills the slide (spiga-tv.css), no steps.
+        if (Array.prototype.some.call(slide.children, function (e) { return e.classList.contains("dk-doc"); })) {
+            steps = [];
+            step = 0;
+            slide.setAttribute("data-tv-step", "");
+            var docTitle = v.querySelector(".tv-title");
+            if (docTitle) docTitle.removeAttribute("data-step");
+            busy = false;
+            return;
+        }
         settle(slide);
         glue(slide);
         var avail = slide.clientHeight;
