@@ -1,0 +1,54 @@
+namespace Spiga.Core.Security;
+
+// Persistence contracts, implemented by Spiga.Data.
+
+public interface IRoleStore
+{
+    // With permissions, assignable roles and holder counts.
+    Task<IReadOnlyList<Role>> ListAsync();
+    Task<Role?> GetAsync(int id);
+    Task<Role?> GetByCodeAsync(string code);
+    Task<int> InsertAsync(Role role);
+    Task UpdateAsync(Role role);
+    Task DeleteAsync(int id);
+}
+
+public interface IUserStore
+{
+    Task<int> CountAsync();
+
+    // With their role assignments.
+    Task<IReadOnlyList<AppUser>> ListAsync();
+    Task<AppUser?> GetAsync(int id);
+    Task<AppUser?> GetByLoginAsync(string login);
+    Task<int> InsertAsync(AppUser user);
+
+    // The account row only (sign-in counters, password, name, state).
+    Task UpdateAsync(AppUser user);
+
+    Task SetAssignmentsAsync(int userId, IReadOnlyList<RoleAssignment> assignments);
+}
+
+public interface ISettingsStore
+{
+    Task<T?> GetAsync<T>(string key) where T : class;
+    Task SetAsync<T>(string key, T value, string updatedBy) where T : class;
+}
+
+public static class SettingKeys
+{
+    public const string SecurityPolicy = "security.policy";
+    public const string OvertimeRule = "pointage.heures-sup";
+    public const string AttentionRules = "vue-ensemble.a-traiter";
+    public const string PermutationRule = "pointage.permutation";
+
+    // The PDF of the web dashboard and Écran TV document slide (base64 in the value).
+    public const string ScreenDocument = "tableau-de-bord.document";
+
+    // One account's own dashboard slides; those of a hall screen without
+    // account (PC name, "kiosk" or "tv"). AppSettings.Key holds 100 characters.
+    public static string UserSlides(int userId) => $"tableau-de-bord.diapositives.{userId}";
+
+    public static string ScreenSlides(string workstation, string screen)
+        => $"tableau-de-bord.diapositives.{screen}.{(workstation.Length > 50 ? workstation[..50] : workstation).ToUpperInvariant()}";
+}

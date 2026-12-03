@@ -1,0 +1,98 @@
+@inject AuthService Auth
+@inject UserSession Session
+@inject ClientInfo Client
+
+<div class="gate @(_greeting != null ? "gate-leave" : "")">
+    <form class="gate-card" @onsubmit="SubmitAsync">
+        <Brand />
+        @if (_greeting != null)
+        {
+            <h1 class="gate-hello">Bonjour, @_greeting</h1>
+        }
+        else
+        {
+            <h1>Connexion</h1>
+        }
+        @if (_error != null)
+        {
+            <div class="notice error" role="alert">@_error</div>
+        }
+        <div class="f">
+            <label for="login">Identifiant</label>
+            <input id="login" @ref="_loginInput" @bind="_login" @bind:event="oninput" autocomplete="username" autofocus />
+        </div>
+        <div class="f">
+            <label for="password">Mot de passe</label>
+            <input id="password" type="password" @bind="_password" @bind:event="oninput" autocomplete="current-password" />
+        </div>
+        @if (Session.CanRememberDevice)
+        {
+            <label class="check gate-remember" title="Pour un écran TV du hall : à la mise en marche, SPIGA TV s'ouvre directement sur cet appareil, sans mot de passe. « Se déconnecter » ou un changement du mot de passe du compte l'arrête.">
+                <input type="checkbox" @bind="_remember" />
+                <span>Écran TV : garder cet appareil connecté<small>ouvre directement SPIGA TV à chaque mise en marche</small></span>
+            </label>
+        }
+        <button class="bar acc @(_greeting != null ? "done" : "")" type="submit" disabled="@(_busy || _greeting != null)">
+            @if (_greeting != null)
+            {
+                <svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                <span>Connecté</span>
+            }
+            else
+            {
+                <span>Se connecter</span>
+            }
+        </button>
+        <p class="gate-foot">Poste @Client.Workstation · mot de passe oublié : un administrateur peut le réinitialiser.</p>
+    </form>
+</div>
+
+@code {
+    // After a good password: the button turns into a tick, the card greets
+    // the person and leaves, then the application comes up.
+    private static readonly TimeSpan SuccessTime = TimeSpan.FromMilliseconds(650);
+
+    private ElementReference _loginInput;
+    private string _login = "";
+    private string _password = "";
+    private string? _error;
+    private string? _greeting;
+    private bool _busy;
+    private bool _remember;
+
+    // autofocus only works on a page load; the form also comes up after the
+    // welcome screen.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _loginInput.FocusAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await Auth.LoginAsync(_login, _password);
+            _password = "";
+            if (result.Status == LoginStatus.Success && _remember && !OpenModes.For(result.Actor).Contains(SpigaMode.Tv))
+                _error = "Ce compte ne peut pas ouvrir SPIGA TV : décochez « Écran TV » ou utilisez le compte de l'écran.";
+            else if (result.Status == LoginStatus.Success)
+            {
+                _greeting = result.Actor!.DisplayName;
+                StateHasChanged();
+                await Task.Delay(SuccessTime);
+                await Session.SignInAsync(result.Actor!);
+                if (_remember)
+                    await Session.RememberDeviceAsync();
+            }
+            else
+                _error = result.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

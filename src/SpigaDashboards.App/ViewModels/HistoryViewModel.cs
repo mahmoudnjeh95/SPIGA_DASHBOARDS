@@ -30,6 +30,19 @@ public partial class HistoryViewModel : ObservableObject
     [ObservableProperty] private string selectedSector = AllOption;
     [ObservableProperty] private string selectedShift = AllOption;
     [ObservableProperty] private string selectedTeam = AllOption;
+
+    // Team-bound account: this team only, the filter fixed (see MainViewModel.LockTeam).
+    [ObservableProperty] private bool isTeamFree = true;
+
+    public void LockTeam(string? team)
+    {
+        if (team == null)
+            return;
+        TeamOptions.Clear();
+        TeamOptions.Add(team);
+        SelectedTeam = team;
+        IsTeamFree = false;
+    }
     [ObservableProperty] private MachinePick selectedMachine = AllMachines;
     [ObservableProperty] private string selectedWeight = AllOption;
     [ObservableProperty] private string statusMessage = "";
@@ -187,17 +200,36 @@ public partial class HistoryViewModel : ObservableObject
 
         _report = ProductionReport.Build(lots, machines, rowList, _teamSchedule, _settings, from, to, filter.Describe());
         Summary = _report.Summary;
-        StatusMessage = $"{rowList.Count} ligne(s) trouvée(s) (une par machine, heure et production).";
+        StatusMessage = $"{Spiga.Core.Plural.Of(rowList.Count, "ligne trouvée", "lignes trouvées")} (une par machine, heure et production).";
     }
 
-    [RelayCommand]
+    // « Exporter » (SPIGA Suivi Production): without it the export buttons
+    // are hidden and the commands refuse. Always true in kiosk mode.
+    private bool _canExport = true;
+
+    public bool CanExport
+    {
+        get => _canExport;
+        set
+        {
+            if (SetProperty(ref _canExport, value))
+            {
+                ExportExcelCommand.NotifyCanExecuteChanged();
+                ExportPdfCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
     private void ExportExcel() => Export("Classeur Excel (*.xlsx)|*.xlsx", "xlsx", ExportService.ExportToExcel);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExport))]
     private void ExportPdf() => Export("Document PDF (*.pdf)|*.pdf", "pdf", ExportService.ExportToPdf);
 
     private void Export(string dialogFilter, string extension, Action<ProductionReport, string> export)
     {
+        if (!CanExport)
+            return;
         if (_report == null || Results.Count == 0)
         {
             StatusMessage = "Aucun résultat à exporter : lancez d'abord une recherche.";

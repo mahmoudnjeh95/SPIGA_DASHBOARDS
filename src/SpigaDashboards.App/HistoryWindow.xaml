@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         mc:Ignorable="d"
-        Title="Historique" Icon="/Assets/spiga-logo.png" Height="800" Width="1450"
+        Title="Historique" Icon="/Assets/cds-icon.png" Height="800" Width="1450"
         WindowStartupLocation="CenterOwner"
         Language="fr-FR"
         Background="{DynamicResource WindowBackgroundBrush}">
@@ -98,7 +98,9 @@
             </StackPanel>
             <StackPanel Grid.Column="5" Margin="0,0,8,0">
                 <TextBlock Text="Équipe" Style="{StaticResource FieldLabel}"/>
-                <ComboBox Style="{StaticResource DarkComboBox}" ItemsSource="{Binding TeamOptions}" SelectedItem="{Binding SelectedTeam}"/>
+                <ComboBox Style="{StaticResource DarkComboBox}" ItemsSource="{Binding TeamOptions}" SelectedItem="{Binding SelectedTeam}"
+                          IsEnabled="{Binding IsTeamFree}" ToolTipService.ShowOnDisabled="True"
+                          ToolTip="Votre compte est rattaché à cette équipe : seuls ses postes vous concernent"/>
             </StackPanel>
             <StackPanel Grid.Column="6" Margin="0,0,8,0">
                 <TextBlock Text="Poids / produit" Style="{StaticResource FieldLabel}"/>
@@ -129,7 +131,7 @@
                 <TextBlock Text="{Binding Summary.WeightDeviationGrams, StringFormat={}{0:+0.0;-0.0;0.0} g, TargetNullValue=&#x2014;}" Style="{StaticResource SummaryValue}"/>
             </StackPanel>
             <StackPanel>
-                <TextBlock Text="Surpoids (kg)" Style="{StaticResource SummaryLabel}"/>
+                <TextBlock Text="Sur (+) / sous-poids (−) kg" Style="{StaticResource SummaryLabel}"/>
                 <TextBlock Text="{Binding Summary.GiveawayKg, StringFormat={}{0:+#,##0.0;-#,##0.0;0.0}, TargetNullValue=&#x2014;}" Style="{StaticResource SummaryValue}"/>
             </StackPanel>
             <StackPanel>
@@ -185,8 +187,10 @@
         <views:PastaLoader Grid.Row="3" IsActive="{Binding IsBusy}" Text="Recherche en cours…" Background="{DynamicResource LoadingVeilBrush}"/>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="Exporter le rapport Excel" Style="{StaticResource SecondaryButton}" Command="{Binding ExportExcelCommand}"/>
-            <Button Content="Exporter le rapport PDF" Style="{StaticResource SecondaryButton}" Command="{Binding ExportPdfCommand}"/>
+            <Button Content="Exporter le rapport Excel" Style="{StaticResource SecondaryButton}" Command="{Binding ExportExcelCommand}"
+                    Visibility="{Binding CanExport, Converter={StaticResource BoolToVisibility}}"/>
+            <Button Content="Exporter le rapport PDF" Style="{StaticResource SecondaryButton}" Command="{Binding ExportPdfCommand}"
+                    Visibility="{Binding CanExport, Converter={StaticResource BoolToVisibility}}"/>
             <Button Content="Fermer" Style="{StaticResource PrimaryButton}" Click="CloseButton_Click"/>
         </StackPanel>
     </Grid>

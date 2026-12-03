@@ -1,4 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<!-- Razor SDK: the window ShellWindow hosts the SPIGA Suivi Production
+     screens (Spiga.UI Razor components) in a BlazorWebView. -->
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -6,7 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>Assets\spiga.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\cds.ico</ApplicationIcon>
     <!-- Version (shown in "A propos"): Directory.Build.props at the repo root. -->
   </PropertyGroup>
 
@@ -15,6 +17,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Dapper" Version="2.1.79" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.0.5" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="8.0.100" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
     <PackageReference Include="PdfSharpCore" Version="1.3.67" />
@@ -23,7 +26,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\spiga-logo.png" />
+    <ProjectReference Include="..\SpigaDashboards.Production\SpigaDashboards.Production.csproj" />
+    <ProjectReference Include="..\Spiga.UI\Spiga.UI.csproj" />
+  </ItemGroup>
+
+  <!-- For IT, in the install folder: creates the application database of
+       SPIGA Suivi Production on the site's SQL Server (run once). -->
+  <ItemGroup>
+    <None Include="..\..\database\spiga_suivi.sql" Link="spiga_suivi.sql"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\cds-logo.png" />
+    <Resource Include="Assets\cds-icon.png" />
     <Resource Include="Assets\machine-running.png" />
     <Resource Include="Assets\machine-stopped.png" />
     <!-- Trend arrows (Flaticon: increase 4721635, decrease 6067145; attribution in À propos). -->

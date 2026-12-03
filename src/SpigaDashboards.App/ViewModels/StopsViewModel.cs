@@ -6,6 +6,7 @@ using Microsoft.Win32;
 using SpigaDashboards.App.Data;
 using SpigaDashboards.App.Models;
 using SpigaDashboards.App.Services;
+using Spiga.UI.Services;
 
 namespace SpigaDashboards.App.ViewModels;
 
@@ -28,6 +29,19 @@ public partial class StopsViewModel : ObservableObject
     [ObservableProperty] private MachinePick selectedMachine = AllMachines;
     [ObservableProperty] private string selectedShift = AllPostes;
     [ObservableProperty] private string selectedTeam = AllOption;
+
+    // Team-bound account: this team only, the filter fixed (see MainViewModel.LockTeam).
+    [ObservableProperty] private bool isTeamFree = true;
+
+    public void LockTeam(string? team)
+    {
+        if (team == null)
+            return;
+        TeamOptions.Clear();
+        TeamOptions.Add(team);
+        SelectedTeam = team;
+        IsTeamFree = false;
+    }
     [ObservableProperty] private string statusMessage = "";
     [ObservableProperty] private string summaryText = "";
     [ObservableProperty] private bool isBusy;
@@ -102,14 +116,9 @@ public partial class StopsViewModel : ObservableObject
 
     private async Task RunSearchAsync()
     {
-        var fromDay = (FromDate ?? DateTime.Now.Date).Date;
-        var toDay = (ToDate ?? DateTime.Now.Date).Date;
-        if (toDay < fromDay)
-            (fromDay, toDay) = (toDay, fromDay);
         // Postes of these days: Matin of the first day to Nuit of the last
         // (ending the next morning at 06h).
-        var from = fromDay.AddHours(6);
-        var to = toDay.AddDays(1).AddHours(6);
+        var (from, to) = StopMatching.PostesOf(FromDate ?? DateTime.Now.Date, ToDate ?? DateTime.Now.Date);
 
         if (_machines.Count == 0)
             _machines = await _repository.GetMachinesAsync();
@@ -122,7 +131,7 @@ public partial class StopsViewModel : ObservableObject
         var names = _machines.ToDictionary(m => m.MachineId, m => m.MachineName);
         var shiftId = ShiftOptions.IndexOf(SelectedShift); // 0 = Tous, 1 Matin, 2 Après-midi, 3 Nuit
         var detected = StopDetector.Detect(segments, from, to, _settings, _teamSchedule, names);
-        var stops = WithQualifications(detected, await LoadQualificationsAsync(machines, from, to), names, from, to)
+        var stops = StopMatching.WithQualifications(detected, await LoadQualificationsAsync(machines, from, to), names, from, to)
             .Where(s => shiftId <= 0 || s.ShiftId == shiftId)
             .Where(s => SelectedTeam == AllOption || s.Team == SelectedTeam)
             .ToList();
@@ -132,13 +141,12 @@ public partial class StopsViewModel : ObservableObject
             Results.Add(stop);
 
         TeamTotals.Clear();
-        foreach (var team in stops.GroupBy(s => s.Team).OrderBy(g => g.Key))
-            TeamTotals.Add(new TeamStopTotal(team.Key, team.Count(), team.Sum(s => s.NetMinutes),
-                team.Where(s => !s.IsMostlyNoData).Sum(s => s.NetMinutes)));
+        foreach (var total in TeamStopTotal.Of(stops))
+            TeamTotals.Add(total);
 
         SummaryText = stops.Count == 0
             ? ""
-            : $"{stops.Count} arrêt(s), durée totale hors pauses : {ProductionStop.FormatDuration(stops.Sum(s => s.NetMinutes))}";
+            : $"{Spiga.Core.Plural.Of(stops.Count, "arrêt")}, durée totale hors pauses : {ProductionStop.FormatDuration(stops.Sum(s => s.NetMinutes))}";
         StatusMessage = stops.Count == 0 ? "Aucun arrêt sur cette période." : "";
         OnPropertyChanged(nameof(SettingsText));
     }
@@ -161,47 +169,25 @@ public partial class StopsViewModel : ObservableObject
         }
     }
 
-    // Each detected stop gets its cause, matched as in the Pannes view (same
-    // machine, start within 3 min, each cause used once). Causes left over
-    // (pannes declared by hand) are listed as stops of their own when they
-    // start in [from, to) (the causes are read 1 h wider for the matching).
-    private static List<ProductionStop> WithQualifications(List<ProductionStop> stops, List<StopQualification> quals,
-        Dictionary<string, string> names, DateTime from, DateTime to)
-    {
-        var used = new HashSet<int>();
-        foreach (var stop in stops)
-        {
-            stop.Qualification = quals.FirstOrDefault(q => !used.Contains(q.Id) && q.MachineId == stop.MachineId
-                && Math.Abs((q.StopStart - stop.Start).TotalMinutes) <= 3);
-            if (stop.Qualification != null)
-                used.Add(stop.Qualification.Id);
-        }
-        // A long stop qualified on one of its postes: the others show the
-        // same cause (Pannes saves it for each of them when it next opens).
-        foreach (var stop in stops.Where(s => s.Qualification == null))
-            stop.Qualification = stops.FirstOrDefault(o => o.Qualification != null && o.MachineId == stop.MachineId
-                && o.RunStart == stop.RunStart)?.Qualification;
+    // « Exporter » (SPIGA Suivi Production): without it the stop sheet
+    // (a PDF file) is not offered. Always true in kiosk mode.
+    private bool _canExport = true;
 
-        var extra = quals.Where(q => !used.Contains(q.Id) && q.StopStart >= from && q.StopStart < to && q.StopEnd > q.StopStart)
-            .Select(q => new ProductionStop
-            {
-                MachineId = q.MachineId,
-                MachineName = names.GetValueOrDefault(q.MachineId, q.MachineId),
-                ShiftDate = q.ShiftDate,
-                ShiftId = q.ShiftId,
-                Team = q.Team,
-                Start = q.StopStart,
-                End = q.StopEnd,
-                Qualification = q,
-            });
-        return stops.Concat(extra)
-            .OrderBy(s => s.ShiftDate).ThenBy(s => s.ShiftId).ThenBy(s => s.MachineId).ThenBy(s => s.Start)
-            .ToList();
+    public bool CanExport
+    {
+        get => _canExport;
+        set
+        {
+            if (SetProperty(ref _canExport, value))
+                PrintCommand.NotifyCanExecuteChanged();
+        }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExport))]
     private void Print()
     {
+        if (!CanExport)
+            return;
         if (Results.Count == 0)
         {
             StatusMessage = "Aucun arrêt à imprimer : lancez d'abord une recherche.";
@@ -220,7 +206,7 @@ public partial class StopsViewModel : ObservableObject
 
         try
         {
-            StopSheetPdf.Export(Results.ToList(), _settings, dialog.FileName);
+            System.IO.File.WriteAllBytes(dialog.FileName, StopSheetPdf.Build(Results.ToList(), _settings, DateTime.Now));
             StatusMessage = $"Fiche enregistrée : {dialog.FileName}";
             // Opened in the PDF viewer, ready to print.
             Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
@@ -231,12 +217,4 @@ public partial class StopsViewModel : ObservableObject
             StatusMessage = $"Échec de l'impression : {ex.Message}";
         }
     }
-}
-
-// Stops of one team over the search: count, total time, and the part that
-// is real machine stops (not "Sans donnees").
-public sealed record TeamStopTotal(string Team, int Count, double TotalMinutes, double StopMinutes)
-{
-    public string TotalText => ProductionStop.FormatDuration(TotalMinutes);
-    public string StopText => ProductionStop.FormatDuration(StopMinutes);
 }

@@ -1,0 +1,10 @@
+@page "/saisie/dechets-produit"
+@page "/production/dechets/produit"
+
+<WasteEntryView Kind="WasteKind.Produit" Date="WasteQuery.Date(DateParam)" Shift="ShiftParam" EditId="EditParam" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "date")] public string? DateParam { get; set; }
+    [SupplyParameterFromQuery(Name = "poste")] public int? ShiftParam { get; set; }
+    [SupplyParameterFromQuery(Name = "saisie")] public long? EditParam { get; set; }
+}

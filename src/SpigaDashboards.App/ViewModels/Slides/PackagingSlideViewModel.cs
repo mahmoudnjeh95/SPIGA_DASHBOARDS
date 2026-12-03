@@ -138,7 +138,7 @@ public class PackagingSlideViewModel
             Title = title,
             IsTrs = trs,
             IsCumul = cumul,
-            MachinesLabel = cumul ? $" · {ids.Count} machines" : "",
+            MachinesLabel = cumul ? $" · {Spiga.Core.Plural.Of(ids.Count, "machine")}" : "",
             PeriodLabel = periodLabel,
             FilterLabel = filter.Describe(),
             TotalProductionText = KpiCalculator.FormatMass(total.ProductionKg),

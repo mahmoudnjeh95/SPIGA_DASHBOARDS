@@ -4,8 +4,12 @@
 
    Adds what the dashboard needs next to the real Stiavelli tables WITHOUT
    touching the Stiavelli data:
-     - Real, writable tables for what the app writes or the Stiavelli DB
-       doesn't store: Machines, Shifts, Employees, Products, Notes
+     - Reference tables the Stiavelli DB doesn't store, read by the
+       dashboard's queries: Machines, Shifts, Employees, Products
+       (+ Notes, used while PCs still run 2.0: once IT has moved the data
+       after the last PC was updated, the application writes nothing here --
+       note, machine names, planning and shared settings are then in the
+       application database, see spiga_suivi.sql and the README)
        (+ MachineStatusLog, kept for older installs / the optional collector)
      - An index on dbo.produzione for the dashboard's time-range reads
      - An index on dbo.lotto (if present) for the weight reads
@@ -151,7 +155,9 @@ CREATE TABLE dbo.MachineStatusLog (
 );
 GO
 
-/* ---------- Notes (real table; dashboard-only) --------------------------- */
+/* ---------- Notes (versions up to 2.0 only) -----------------------------
+   Used by every PC while some still run 2.0; copied to the application
+   database when IT moves the data there (README, PC-by-PC update). */
 IF OBJECT_ID('dbo.Notes','U') IS NULL
 CREATE TABLE dbo.Notes (
     NoteId              INT IDENTITY(1,1) PRIMARY KEY,
@@ -207,8 +213,11 @@ GO
 
 /* ---------- Optional: dedicated SQL login for the dashboard ----------------
    Uncomment and run once (as an admin) to create the login entered in
-   Parametres > Login SQL. Reads everything, writes only the Notes and
-   Machines tables (sticky note + machine display names).
+   Parametres > Login SQL. While PCs still run 2.0 it writes the note, the
+   machine names, the planning and the shared settings here. Once every PC
+   runs 2.1 and IT has moved those to the application database, it only
+   reads this database: the two GRANT lines can then be removed, and the old
+   Plan* / AppSharedSettings / Notes tables, copied to spiga_suivi, dropped.
 
 USE master;
 CREATE LOGIN spiga_dashboard WITH PASSWORD = 'ChangeMe!2026', CHECK_POLICY = OFF;

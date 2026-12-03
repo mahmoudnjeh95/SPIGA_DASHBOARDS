@@ -55,6 +55,7 @@ public partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     private bool isLoading;
     private int _loads;
+    private int _slideTicket;
     public bool ShowLoading => IsLoading && IsConnectionHealthy;
 
     private void StartLoad()
@@ -140,6 +141,77 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool isDatePickerOpen;
     [ObservableProperty] private string machineFilterLabel = "Toutes";
 
+    // Team-bound account (SPIGA Suivi Production): the figures count its
+    // team's postes only, the team filter is fixed and the postes worked by
+    // another team are greyed out. null = every team (kiosk, responsables).
+    private string? _lockedTeam;
+    [ObservableProperty] private bool isTeamFree = true;
+    [ObservableProperty] private bool matinOwn = true;
+    [ObservableProperty] private bool apresMidiOwn = true;
+    [ObservableProperty] private bool nuitOwn = true;
+
+    public string? LockedTeam => _lockedTeam;
+
+    public void LockTeam(string? team)
+    {
+        if (_lockedTeam == team)
+            return;
+        _lockedTeam = team;
+        IsTeamFree = team == null;
+        RefreshFilterOptions();
+        FilterTeam = team ?? AllOption;
+        RefreshOwnShifts();
+    }
+
+    public bool IsShiftOwn(int shiftId) => shiftId switch { 1 => MatinOwn, 2 => ApresMidiOwn, 3 => NuitOwn, _ => true };
+
+    // "Le poste Nuit (Equipe A) ne concerne pas votre équipe (Equipe B)."
+    public string ForeignShiftMessage(int shiftId)
+    {
+        var name = KpiCalculator.ShiftName(shiftId);
+        if (SelectedPeriod is DashboardPeriod.Day or DashboardPeriod.PreviousShift)
+        {
+            var now = DateTime.Now;
+            var date = TeamScheduleService.GetShiftDate(now, KpiCalculator.CurrentShiftId(now));
+            return $"Ce poste ne concerne pas votre équipe : le poste {name} du {date:dd/MM} est tenu par "
+                   + $"{_teamSchedule.GetTeamForShift(date, shiftId)}. Vous ne voyez que les postes de {_lockedTeam}.";
+        }
+        return $"Ce poste ne concerne pas votre équipe : {_lockedTeam} n'a pas tenu le poste {name} sur cette période.";
+    }
+
+    // Today (and the previous poste): the postes of the team today. Longer
+    // periods: the postes it worked on at least one day (the rotation).
+    private void RefreshOwnShifts()
+    {
+        bool Own(int shiftId)
+        {
+            if (_lockedTeam == null)
+                return true;
+            var now = DateTime.Now;
+            var (from, to) = SelectedPeriod is DashboardPeriod.Day or DashboardPeriod.PreviousShift
+                ? (TeamScheduleService.GetShiftDate(now, KpiCalculator.CurrentShiftId(now)), DateTime.MinValue)
+                : CurrentRange;
+            if (to == DateTime.MinValue)
+                to = from.AddDays(1);
+            // Production days: the range ends at 06:00 after its last day.
+            var last = PeriodRanges.ProductionDay(to.AddTicks(-1));
+            for (var d = from.Date; d <= last && d < from.Date.AddDays(28); d = d.AddDays(1))
+            {
+                var team = _teamSchedule.GetTeamForShift(d, shiftId);
+                if (string.IsNullOrEmpty(team) || string.Equals(team, _lockedTeam, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+        MatinOwn = Own(1);
+        ApresMidiOwn = Own(2);
+        NuitOwn = Own(3);
+        // A poste chosen before, now another team's: back to all (= its own).
+        var chosen = FilterShift switch { "Matin" => 1, "Après-midi" => 2, "Nuit" => 3, _ => 0 };
+        if (chosen != 0 && !IsShiftOwn(chosen))
+            FilterShift = AllOption;
+    }
+
     // "Dates..." button: shows the chosen range once that period is selected.
     public string CustomRangeLabel => SelectedPeriod == DashboardPeriod.Custom
         ? $"{CustomFrom:dd/MM} - {CustomTo:dd/MM}"
@@ -166,6 +238,7 @@ public partial class MainViewModel : ObservableObject
         _settings = settings;
         _teamSchedule = teamSchedule;
         _sharedSettings = sharedSettings;
+        _repository.Access.Changed += OnAccessChanged;
 
         _filterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _filterTimer.Tick += async (_, _) =>
@@ -178,7 +251,14 @@ public partial class MainViewModel : ObservableObject
         // Timer handlers are async void: RunGuardedAsync makes sure no
         // exception can escape them and crash the kiosk.
         _rotationTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_settings.SlideDurationSeconds) };
-        _rotationTimer.Tick += async (_, _) => await RunGuardedAsync(AdvanceAsync);
+        // A tick while a slide is still loading (slow base) is skipped: loads
+        // used to pile up behind each other and the screen fell behind.
+        _rotationTimer.Tick += async (_, _) =>
+        {
+            if (_loads > 0)
+                return;
+            await RunGuardedAsync(AdvanceAsync);
+        };
 
         // Also doubles as the "current team" refresh: cheap (no DB call) and a
         // 1-minute cadence is more than enough precision for a poste changeover.
@@ -194,7 +274,13 @@ public partial class MainViewModel : ObservableObject
         _stopAlertTimer.Tick += (_, _) => DismissStopAlert();
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(_settings.DataRefreshIntervalMinutes) };
-        _refreshTimer.Tick += async (_, _) => await RunGuardedAsync(RefreshAsync);
+        // Same: the next tick refreshes, rather than a second load in parallel.
+        _refreshTimer.Tick += async (_, _) =>
+        {
+            if (_loads > 0)
+                return;
+            await RunGuardedAsync(RefreshAsync);
+        };
 
         // Only runs while the DB is unreachable (see SetConnectionState).
         _reconnectTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(5, _settings.ReconnectIntervalSeconds)) };
@@ -293,8 +379,28 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    // Another account, or its team / platforms changed (SPIGA Suivi
+    // Production): the repository now serves other machines. What is on
+    // screen goes at once; the deck is rebuilt from what is allowed now.
+    private bool _started;
+
+    private void OnAccessChanged()
+    {
+        DismissStopAlert();
+        _alertedStops.Clear();
+        if (!_started)
+            return;
+        CurrentSlide = null;
+        _ = RunGuardedAsync(async () =>
+        {
+            await RebuildSlidesAsync();
+            await RefreshStopAlertsAsync();
+        });
+    }
+
     public async Task InitializeAsync()
     {
+        _started = true;
         _suspended = true;
         _rotationTimer.Stop();
         _noteTimer.Stop();
@@ -318,6 +424,7 @@ public partial class MainViewModel : ObservableObject
         SynthesisSlideViewModel.ClearCache();
         MachinePeriodSlideViewModel.ClearCache();
         PackagingSlideViewModel.ClearCache();
+        ProductionRepository.ClearDayCache();
         RefreshFilterOptions();
 
         StartLoad();
@@ -401,12 +508,44 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    // Who writes the note (DashboardView.Author).
+    public ChangeAuthor Author { get; set; } = ChangeAuthor.Kiosk;
+
+    // « Modifier la note de l'écran » over the whole plant (signed-in
+    // application). Kiosk: true, NoteGate asks for an account at save.
+    private bool _canEditNote = true;
+
+    public bool CanEditNote
+    {
+        get => _canEditNote;
+        set
+        {
+            if (SetProperty(ref _canEditNote, value))
+                SaveNoteCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    // Kiosk: the account that signs in to save the note, or null (refused).
+    public Func<Task<ChangeAuthor?>>? NoteGate { get; set; }
+
+    [RelayCommand(CanExecute = nameof(CanEditNote))]
     private async Task SaveNoteAsync()
     {
+        if (!CanEditNote)
+            return;
+        var author = Author;
+        if (NoteGate != null)
+        {
+            if (await NoteGate() is not { } signedIn)
+            {
+                NoteSaveStatus = "Non enregistré.";
+                return;
+            }
+            author = signedIn;
+        }
         try
         {
-            await _repository.SetActiveNoteAsync(NoteText);
+            await _repository.SetActiveNoteAsync(NoteText, author);
             NoteSaveStatus = "Enregistré.";
         }
         catch (Exception ex)
@@ -421,6 +560,7 @@ public partial class MainViewModel : ObservableObject
         // "Dates..." opens the date pickers right away.
         if (value == DashboardPeriod.Custom)
             IsDatePickerOpen = true;
+        RefreshOwnShifts();
         _ = ShowSlideAsync(_currentIndex);
     }
 
@@ -430,7 +570,10 @@ public partial class MainViewModel : ObservableObject
     private void OnCustomDatesChanged()
     {
         if (SelectedPeriod == DashboardPeriod.Custom)
+        {
+            RefreshOwnShifts();
             QueueFilterApply();
+        }
     }
 
     // A new sector lists its own machines, all selected.
@@ -498,7 +641,8 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ResetFilters()
     {
-        FilterShift = FilterTeam = FilterWeight = AllOption;
+        FilterShift = FilterWeight = AllOption;
+        FilterTeam = _lockedTeam ?? AllOption;
         if (FilterSector == AllOption)
             SelectAllMachines();
         FilterSector = AllOption;
@@ -561,11 +705,18 @@ public partial class MainViewModel : ObservableObject
     private void RefreshFilterOptions()
     {
         TeamOptions.Clear();
-        TeamOptions.Add(AllOption);
-        foreach (var team in _teamSchedule.TeamNames)
-            TeamOptions.Add(team);
+        if (_lockedTeam != null)
+        {
+            TeamOptions.Add(_lockedTeam);
+        }
+        else
+        {
+            TeamOptions.Add(AllOption);
+            foreach (var team in _teamSchedule.TeamNames)
+                TeamOptions.Add(team);
+        }
         if (!TeamOptions.Contains(FilterTeam))
-            FilterTeam = AllOption;
+            FilterTeam = _lockedTeam ?? AllOption;
 
         WeightOptions.Clear();
         WeightOptions.Add(AllOption);
@@ -748,6 +899,9 @@ public partial class MainViewModel : ObservableObject
         if (_slides.Count == 0)
             return true;
 
+        // Clicks (next, period, filters) can start a load while another one
+        // runs: only the latest one is shown, whichever finishes last.
+        var ticket = ++_slideTicket;
         StartLoad();
         try
         {
@@ -767,6 +921,8 @@ public partial class MainViewModel : ObservableObject
                     runState.MachineIds.Select(id => _machinesById[id]).ToList()),
                 _ => null,
             };
+            if (ticket != _slideTicket)
+                return true;
             // Before the slide: its figures read the scope they belong to.
             var now = DateTime.Now;
             var shiftId = KpiCalculator.CurrentShiftId(now);
@@ -866,6 +1022,7 @@ public partial class MainViewModel : ObservableObject
 
     private void RefreshCurrentTeam()
     {
+        RefreshOwnShifts();
         var now = DateTime.Now;
         var shiftId = KpiCalculator.CurrentShiftId(now);
         var team = _teamSchedule.GetCurrentTeam(now);
@@ -881,7 +1038,16 @@ public partial class MainViewModel : ObservableObject
         if (IsEditingNote)
             return;
 
-        var note = await _repository.GetActiveNoteAsync();
-        NoteText = note?.Content ?? "";
+        try
+        {
+            var note = await _repository.GetActiveNoteAsync();
+            NoteText = note?.Content ?? "";
+        }
+        catch (Exception ex)
+        {
+            // Application database unreachable: the note shown stays, the
+            // production keeps showing (it is in another database).
+            AppLogger.Log("Note du tableau de bord illisible (base applicative) : " + ex.Message);
+        }
     }
 }

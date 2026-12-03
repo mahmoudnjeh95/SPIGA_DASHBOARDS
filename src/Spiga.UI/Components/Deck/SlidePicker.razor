@@ -1,0 +1,164 @@
+@* « Mes diapositives »: the slides shown, their order and durations, for this
+   account (dashboard and Écran TV) or this hall screen; the plant's settings
+   (Paramètres > Affichage) do not change. Moved by drag and drop or the
+   arrows. Nothing changes until « Enregistrer ». Échap or a click outside
+   closes it. *@
+@using SpigaDashboards.App.ViewModels.Slides
+@using SpigaDashboards.App.Models
+
+<div class="emp-modal" @onclick="OnClose">
+    <div class="sp-pick" @onclick:stopPropagation="true" @onkeydown="Key" tabindex="-1" @ref="_box" role="dialog" aria-modal="true" aria-label="@Title">
+        <div class="sp-pick-head">
+            <div>
+                <h2>@Title</h2>
+                <p>@(Screen
+                    ? "Pour cet écran seulement. Les autres écrans et les comptes ne changent pas."
+                    : "Pour votre compte seulement (tableau de bord et écran TV). Les autres comptes et écrans ne changent pas.")</p>
+            </div>
+            <button type="button" class="bar small" @onclick="OnClose" aria-label="Fermer">✕</button>
+        </div>
+        <div class="sp-pick-tools">
+            <button type="button" class="link" @onclick="() => _rows.ForEach(r => r.Enabled = true)">Toutes</button>
+            <button type="button" class="link" @onclick="() => _rows.ForEach(r => r.Enabled = false)">Aucune</button>
+            <button type="button" class="link" title="Ordre, diapositives et durées de Paramètres > Affichage" @onclick="Reset">Réglages par défaut</button>
+            <span>@Shown / @_rows.Count @Plural.Word(Shown, "affichée")</span>
+        </div>
+        <div class="sp-pick-list">
+            @for (var i = 0; i < _rows.Count; i++)
+            {
+                var index = i;
+                var row = _rows[i];
+                <div @key="row.Key" class="sp-row @(row.Enabled ? "" : "is-off") @(_over == index && _dragged != null ? "over" : "")"
+                     draggable="@(Pinned(row) ? "false" : "true")"
+                     @ondragstart="() => _dragged = Pinned(row) ? null : row" @ondragend="EndDrag"
+                     @ondragenter="() => _over = index" @ondragover:preventDefault="true"
+                     @ondrop="() => Drop(index)" @ondrop:preventDefault="true">
+                    <span class="sp-grip" aria-hidden="true">@(Pinned(row) ? "" : "⠿")</span>
+                    <span class="sp-n n">@(index + 1)</span>
+                    <label class="check"><input type="checkbox" @bind="row.Enabled" /> @row.Label@(Pinned(row) ? " (toujours en premier)" : "")</label>
+                    <label class="sp-sec"><input class="input num-in" inputmode="numeric" placeholder="@row.DefaultSeconds" @bind="row.Duration" aria-label="Durée de @row.Label" /> s</label>
+                    <button type="button" class="link" title="Monter (passe plus tôt)" aria-label="Monter @row.Label" disabled="@(!CanMove(index, -1))" @onclick="() => Move(index, index - 1)">▲</button>
+                    <button type="button" class="link" title="Descendre (passe plus tard)" aria-label="Descendre @row.Label" disabled="@(!CanMove(index, 1))" @onclick="() => Move(index, index + 1)">▼</button>
+                </div>
+            }
+        </div>
+        @if (Shown == 0)
+        {
+            <p class="sp-pick-warn">Choisissez au moins une diapositive.</p>
+        }
+        @if ((_problem ?? Error) is { } problem)
+        {
+            <p class="sp-pick-warn">@problem</p>
+        }
+        <div class="q-actions">
+            <button type="button" class="bar acc" disabled="@(Shown == 0 || _saving)" @onclick="SaveAsync">Enregistrer</button>
+            <button type="button" class="bar" @onclick="OnClose">Annuler</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    // Every slide the account may see, without the page's filters, in the
+    // plant's order.
+    [Parameter, EditorRequired] public List<SlideDescriptor> Plant { get; set; } = new();
+    [Parameter, EditorRequired] public SlideChoice Choice { get; set; } = new();
+    [Parameter, EditorRequired] public Func<SlideDescriptor, string> LabelOf { get; set; } = s => s.Key;
+    [Parameter, EditorRequired] public Func<SlideDescriptor, double> PlantSeconds { get; set; } = _ => 0;
+
+    // A hall screen, not an account.
+    [Parameter] public bool Screen { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback<List<SlideSetting>> OnSave { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private sealed class Row
+    {
+        public required string Key { get; init; }
+        public required string Label { get; init; }
+        public required string DefaultSeconds { get; init; }
+        public bool Enabled { get; set; } = true;
+        public string Duration { get; set; } = "";
+    }
+
+    private List<Row> _rows = new();
+    private Row? _dragged;
+    private int _over = -1;
+    private ElementReference _box;
+    private bool _saving;
+    private string? _problem;
+
+    private string Title => Screen ? "Diapositives de cet écran" : "Mes diapositives";
+    private int Shown => _rows.Count(r => r.Enabled);
+
+    // État des machines stays the first slide (WebDeck.Arrange).
+    private static bool Pinned(Row row) => row.Key == StatusSlideDescriptor.SlideKey;
+
+    protected override void OnInitialized() => Load(Choice);
+
+    private void Load(SlideChoice choice) => _rows = choice.Arrange(Plant).Select(s => new Row
+    {
+        Key = s.Key,
+        Label = LabelOf(s),
+        DefaultSeconds = PlantSeconds(s).ToString("0", CultureInfo.InvariantCulture),
+        Enabled = !choice.IsHidden(s.Key),
+        Duration = choice.SecondsOf(s.Key)?.ToString(CultureInfo.InvariantCulture) ?? "",
+    }).ToList();
+
+    private void Reset()
+    {
+        _problem = null;
+        Load(new SlideChoice());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _box.FocusAsync();
+    }
+
+    private bool CanMove(int index, int offset)
+        => index + offset >= 0 && index + offset < _rows.Count && !Pinned(_rows[index]) && !Pinned(_rows[index + offset]);
+
+    private void Move(int from, int to)
+    {
+        var row = _rows[from];
+        if (Pinned(row) || Pinned(_rows[to]))
+            return;
+        _rows.RemoveAt(from);
+        _rows.Insert(to, row);
+    }
+
+    private void Drop(int index)
+    {
+        if (_dragged is { } row && _rows.IndexOf(row) is var from && from >= 0 && from != index)
+            Move(from, index);
+        EndDrag();
+    }
+
+    private void EndDrag() => (_dragged, _over) = (null, -1);
+
+    private async Task SaveAsync()
+    {
+        _problem = null;
+        var settings = new List<SlideSetting>();
+        foreach (var row in _rows)
+        {
+            int? seconds = null;
+            if (row.Duration.Trim() is { Length: > 0 } text)
+            {
+                if (!int.TryParse(text, out var s) || s is < SlideChoice.MinSeconds or > SlideChoice.MaxSeconds)
+                {
+                    _problem = $"{row.Label} : la durée va de {SlideChoice.MinSeconds} à {SlideChoice.MaxSeconds} secondes (vide = {row.DefaultSeconds} s).";
+                    return;
+                }
+                seconds = s;
+            }
+            settings.Add(new SlideSetting { Key = row.Key, Enabled = row.Enabled, DurationSeconds = seconds });
+        }
+        _saving = true;
+        await OnSave.InvokeAsync(settings);
+        _saving = false;
+    }
+
+    private Task Key(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}
