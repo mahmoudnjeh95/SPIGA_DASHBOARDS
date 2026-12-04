@@ -1,6 +1,6 @@
 <#
   ricciarelli_collector.ps1 -- read-only collector for Ricciarelli CPM checkweighers
-  (Ricciarelli 1 = 192.168.2.53, Ricciarelli 2 = 192.168.2.54).
+  (Ricciarelli 1 = 10.16.36.153, Ricciarelli 2 = 10.16.36.154).
 
   These panels run the Ricciarelli "HMI_Ricciarelli_CP" app (internal OPC_XML_DA_Demo).
   Each panel runs a TCP server on <porta_tcp> (default 4660) that, on ANY client request
@@ -63,7 +63,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Ip          = '192.168.2.53',
+  [string]$Ip          = '10.16.36.153',
   [int]   $Port        = 4660,
   [string]$Line        = 'RIC1',                 # dashboard numero_linea (char 4)
   [string]$Server      = '.\SQLEXPRESS',
