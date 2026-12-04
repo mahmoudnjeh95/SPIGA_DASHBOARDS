@@ -96,7 +96,7 @@ jobs:
     # merge should wait for approval.
     environment:
       name: production
-      url: http://192.168.2.251/
+      url: http://10.16.37.251/
     steps:
       # Only the deploy script; the build itself is the artifact from the job above.
       - uses: actions/checkout@v4
