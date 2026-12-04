@@ -16,9 +16,17 @@ public class TeamScheduleService
         _settings = settings;
     }
 
-    // Configured team names, in roster order (blank entries skipped).
+    // Configured team names in alphabetical order (Equipe A, B, C, D) so every
+    // table, chart and filter compares the teams side by side the same way,
+    // whatever order they were typed in the roster (blank entries skipped).
+    // Display order only: the rotation looks teams up by index in
+    // _settings.TeamRotation.TeamNames, never through this list.
     public IReadOnlyList<string> TeamNames
-        => _settings.TeamRotation.TeamNames.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+        => _settings.TeamRotation.TeamNames
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct()
+            .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
 
     // Nuit (22h-06h) spans midnight: a lot or "now" between 00:00 and 06:00
     // belongs to the Nuit poste that started the previous calendar day.
