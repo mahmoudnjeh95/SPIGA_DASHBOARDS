@@ -112,7 +112,7 @@ public static class ModuleCatalog
             Permission: Perm.HeuresSup),
         new NavItem("absences", "Absences et retards", "Équipes", Modules.Rh, "rh/absences", true),
         new NavItem("calendrier", "Calendrier des présences", "Équipes", Modules.RhNominatif, "rh/calendrier", true),
-        new NavItem("polyvalence", "Polyvalence", "Équipes", Modules.RhNominatif, "rh/polyvalence", true,
+        new NavItem("polyvalence", "Polyvalence et performance", "Équipes", Modules.RhNominatif, "rh/polyvalence", true,
             Permission: Perm.Polyvalence),
 
         new NavItem("humidite", "Humidité", "Qualité et énergie", Modules.Qualite, "module/humidite", false,

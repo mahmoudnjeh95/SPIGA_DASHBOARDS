@@ -1865,3 +1865,9 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .doc-preview { display: block; max-width: 320px; max-height: 240px; border: 1px solid var(--line); border-radius: 6px; background: #FFFFFF; }
 .doc-preview-text { max-width: 520px; overflow: auto; margin: 0; padding: 8px 10px; white-space: pre-wrap; font: inherit; font-size: 13px; background: var(--tile); }
 .sp-pick.doc-pick { max-width: 640px; overflow: auto; }
+
+/* DEMO-TEMP: demonstration data of Polyvalence et performance (remove after the presentation). */
+.demo-actions { display: flex; gap: 8px; align-items: center; }
+.demo-actions .poly-spin { width: 12px; height: 12px; display: inline-block; vertical-align: -1px; }
+.demo-banner { align-items: baseline; flex-wrap: wrap; }
+.demo-banner b { letter-spacing: .06em; }

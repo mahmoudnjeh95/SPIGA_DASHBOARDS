@@ -5,6 +5,9 @@
 @inject IWasteStore WasteStore
 @inject UiState Ui
 @inject PlantData Plant
+@* DEMO-TEMP: demonstration data, to remove after the presentation *@
+@inject PolyvalenceDemo Demo
+@inject ClientInfo Client
 
 @* The temporary assignments of the pointage sheets, by person: how often
    each one held a higher post (an emballage worker on a conducteur's
@@ -24,14 +27,48 @@
     {
         <div class="head">
             <div>
-                <span class="pre">Équipes</span><h1>Polyvalence</h1>
+                <span class="pre">Équipes</span><h1>Polyvalence et performance</h1>
                 <p>
                     Chaque fois qu'un chef de conditionnement affecte quelqu'un au poste d'un absent, c'est enregistré ici.
                     Le résultat de la machine (TRS, vitesse, arrêts, qualité) est comparé à son niveau <b>habituel</b> sur la même période,
                     pour comparer chaque personne à la même machine, pas à une autre. Cliquez sur une personne pour ouvrir sa fiche.
                 </p>
             </div>
+            @* DEMO-TEMP: demonstration data, only for the owners (helmi.b). *@
+            @if (PolyvalenceDemo.IsOwner(Session.Actor))
+            {
+                <div class="demo-actions">
+                    @if (Demo.IsBusy)
+                    {
+                        <button type="button" class="bar" disabled><span class="poly-spin" aria-hidden="true"></span> Importation…</button>
+                    }
+                    else if (Demo.IsLoaded)
+                    {
+                        <button type="button" class="bar" @onclick="RemoveDemoAsync">Supprimer les données de démo et revenir aux données réelles</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="bar acc" @onclick="ImportDemoAsync">Importer les données de démonstration</button>
+                    }
+                </div>
+            }
         </div>
+
+        @if (Demo.IsBusy && PolyvalenceDemo.IsOwner(Session.Actor))
+        {
+            <div class="notice poly-pending"><span class="poly-spin" aria-hidden="true"></span> Préparation des données de démonstration (@PolyvalenceDemo.Months mois) : @(Demo.Progress ?? "…") Les données réelles ne sont pas modifiées.</div>
+        }
+        else if (InDemo && _demoInfo is { } di)
+        {
+            <div class="notice warn demo-banner">
+                <b>MODE DÉMONSTRATION</b>
+                <span>
+                    Pointage fictif des employés réels du @di.FromDate.ToString("dd/MM/yyyy") au @di.ToDate.ToString("dd/MM/yyyy")
+                    (@di.Sheets feuilles, @di.Replacements remplacements, @di.Permutations permutations), généré le @di.GeneratedAt.ToString("dd/MM/yyyy à HH:mm").
+                    Machines : @di.MachineSource. Ces notes ne reflètent pas la réalité ; seul votre compte voit ces données.
+                </span>
+            </div>
+        }
 
         <div class="filters">
             <PeriodPicker Value="_period" ValueChanged="SetPeriodAsync" Kinds="Kinds" Id="poly-period" />
@@ -127,8 +164,64 @@
     private static string GapCss(double? d) => d is { } v ? v >= -2 ? "ok" : v >= -8 ? "warn" : "bad" : "";
     private static string RateCss(double? r) => r is { } v ? v >= 97 ? "ok" : v >= 90 ? "warn" : "bad" : "";
 
+    // ---------- DEMO-TEMP: demonstration data (PolyvalenceDemo) ----------
+
+    private DemoInfo? _demoInfo;
+
+    // The owner with the demonstration imported reads it; everyone else the real data.
+    private bool InDemo => PolyvalenceDemo.IsOwner(Session.Actor) && Demo.IsLoaded;
+
+    private async Task<PresenceReport.Result> ReadAsync(DateTime first, DateTime last, ProductionRead read, CancellationToken cancel)
+    {
+        if (!InDemo)
+            return await Report.LoadAsync(Actor, Perm.Polyvalence, first, last, read, cancel);
+        _demoInfo = await Demo.InfoAsync();
+        return await Report.LoadDemoAsync(Demo, Actor, Perm.Polyvalence, first, last, read, cancel);
+    }
+
+    private void OnDemoChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task ImportDemoAsync()
+    {
+        if (!await DemoActionAsync(() => Demo.ImportAsync(Actor, Client.Workstation)))
+            return;
+        // The six months shown at once.
+        var today = Shifts.ProductionDate(Now);
+        _period = new Period(PeriodKind.Custom, today.AddMonths(-PolyvalenceDemo.Months).AddDays(1), today);
+        await LoadAsync();
+        Info = "Données de démonstration importées : mode démonstration (6 mois). Les données réelles n'ont pas été modifiées.";
+    }
+
+    private async Task RemoveDemoAsync()
+    {
+        if (!await DemoActionAsync(() => Demo.RemoveAsync(Actor, Client.Workstation)))
+            return;
+        _demoInfo = null;
+        var today = Shifts.ProductionDate(Now);
+        _period = new Period(PeriodKind.Last7Days, today, today);
+        await LoadAsync();
+        Info = "Données de démonstration supprimées : retour aux données réelles.";
+    }
+
+    private async Task<bool> DemoActionAsync(Func<Task> action)
+    {
+        Error = Info = null;
+        try
+        {
+            await action();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Données de démonstration : " + ex);
+            Error = "Données de démonstration : " + ex.Message;
+            return false;
+        }
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        Demo.Changed += OnDemoChanged;
         var today = Shifts.ProductionDate(Now);
         _period = new Period(PeriodKind.Last7Days, today, today);
         // Show the page and its loader first: the machine history takes seconds.
@@ -160,7 +253,7 @@
         var ok = await Run(async () =>
         {
             await Plant.LoadNamesAsync();
-            var r = await Report.LoadAsync(Actor, Perm.Polyvalence, first, last, ProductionRead.None, cancel.Token);
+            var r = await ReadAsync(first, last, ProductionRead.None, cancel.Token);
             await ShowAsync(r, Array.Empty<WasteEntry>(), cancel.Token);
         });
         if (!ok || cancel.IsCancellationRequested)
@@ -169,8 +262,8 @@
         StateHasChanged();
         try
         {
-            var r = await Report.LoadAsync(Actor, Perm.Polyvalence, first, last, ProductionRead.Lots, cancel.Token);
-            var waste = await WasteStore.ListAsync(WasteKind.Emballage, r.FromDate, r.ToDate);
+            var r = await ReadAsync(first, last, ProductionRead.Lots, cancel.Token);
+            var waste = await (InDemo ? Demo.Waste : WasteStore).ListAsync(WasteKind.Emballage, r.FromDate, r.ToDate);
             await ShowAsync(r, waste, cancel.Token);
         }
         catch (OperationCanceledException)
@@ -206,7 +299,11 @@
             _open = profiles.FirstOrDefault(p => p.EmployeeId == _open.EmployeeId);
     }
 
-    public void Dispose() => _cancel?.Cancel();
+    public void Dispose()
+    {
+        _cancel?.Cancel();
+        Demo.Changed -= OnDemoChanged; // DEMO-TEMP
+    }
 
     private string PeriodText => _r == null ? "" : _r.FromDate == _r.ToDate ? $"le {_r.FromDate:dd/MM/yyyy}" : _r.FromDate.Year == _r.ToDate.Year ? $"du {_r.FromDate:dd/MM} au {_r.ToDate:dd/MM/yyyy}" : $"du {_r.FromDate:dd/MM/yyyy} au {_r.ToDate:dd/MM/yyyy}";
 }
