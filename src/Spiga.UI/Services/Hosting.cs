@@ -272,6 +272,10 @@ public static class SpigaServices
         services.AddScoped<OvertimeService>();
         services.AddScoped<AttendanceService>();
         services.AddScoped<PresenceReport>();
+        // DEMO-TEMP (remove after the presentation): demonstration data of Polyvalence et performance: a file of its own,
+        // one for the host (an import goes on when the window is closed).
+        services.AddSingleton(sp => new PolyvalenceDemo(sp.GetRequiredService<IStaffStore>(), sp.GetRequiredService<ProductionRepository>(),
+            sp.GetRequiredService<PlantData>(), productionSettings, sp.GetRequiredService<IAuditLog>(), sp.GetRequiredService<TimeProvider>()));
         services.AddScoped<UserSession>();
         services.AddScoped<DashboardQueries>();
         services.AddScoped<WasteDashboard>();

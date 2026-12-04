@@ -63,6 +63,36 @@ public sealed class PresenceReport(
         var readFrom = new[] { fromDate, toDate.AddDays(-PresenceAnalysis.RepeatDays + 1) }.Min();
         var all = await attendance.ValidatedAsync(actor, permission, readFrom, toDate);
         var lines = (await staff.ListLinesAsync()).ToDictionary(l => l.Id);
+        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync);
+    }
+
+    // DEMO-TEMP (remove after the presentation): the same report from the demonstration data (Polyvalence et
+    // performance, PolyvalenceDemo): its sheets, its lignes and its copy of
+    // the machines' hour buckets and stop causes. Nothing is read from the
+    // real databases but the list of machines.
+    public async Task<Result> LoadDemoAsync(PolyvalenceDemo demo, Actor actor, string permission, DateTime fromDate, DateTime toDate,
+        ProductionRead read = ProductionRead.Full, CancellationToken cancel = default)
+    {
+        actor.Demand(permission);
+        fromDate = fromDate.Date;
+        toDate = toDate.Date > Today ? Today : toDate.Date;
+        var readFrom = new[] { fromDate, toDate.AddDays(-PresenceAnalysis.RepeatDays + 1) }.Min();
+        var all = (await demo.Attendance.ListAsync(readFrom, toDate))
+            .Where(s => s.Status == SheetStatus.Validee && actor.AllowsTeam(permission, s.Team))
+            .OrderBy(s => s.ProductionDate).ThenBy(s => s.ShiftId)
+            .ToList();
+        var lines = (await demo.Staff.ListLinesAsync()).ToDictionary(l => l.Id);
+        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, async (_, from, to) =>
+        {
+            var (lots, qualifications) = await demo.MachinesAsync(from, to);
+            return new History(new(), new(), qualifications, new(), lots, BreakSchedule.DayWindows(settings.PlannedBreaks), settings);
+        });
+    }
+
+    private async Task<Result> BuildAsync(
+        IReadOnlyList<AttendanceSheet> all, Dictionary<int, ProductionLine> lines, DateTime fromDate, DateTime toDate, ProductionRead read,
+        CancellationToken cancel, Func<IReadOnlyCollection<string>, DateTime, DateTime, Task<History>> historyAsync)
+    {
         var inPeriod = all.Where(s => s.ProductionDate >= fromDate).ToList();
 
         History history;
@@ -75,7 +105,7 @@ public sealed class PresenceReport(
             // Machine history for the period shown only: the days before it
             // only count lateness (repeats), not its impact.
             cancel.ThrowIfCancellationRequested();
-            history = await HistoryAsync(read == ProductionRead.Full ? PresenceAnalysis.MachinesConcerned(inPeriod, lines) : Array.Empty<string>(),
+            history = await historyAsync(read == ProductionRead.Full ? PresenceAnalysis.MachinesConcerned(inPeriod, lines) : Array.Empty<string>(),
                 Shifts.Start(fromDate, 1).AddHours(-AttendanceService.EarlyHours),
                 Shifts.Start(toDate, 3).AddHours(8 + AttendanceService.OvertimeHours));
         }
