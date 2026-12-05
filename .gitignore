@@ -40,3 +40,8 @@ __pycache__/
 *.pem
 spiga.lic
 dongles.csv
+
+# Browser end-to-end tests (tests/e2e)
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
