@@ -18,6 +18,15 @@
         </div>
     </div>
     <Routes @rendermode="Interactive" Workstation="@HttpContext?.Connection.RemoteIpAddress?.ToString()" Screen="@DevScreen" />
+    @* Present in the page, so Blazor marks the connection state on it with the
+       classes components-reconnect-show / -failed / -rejected (its built-in box
+       sets none): spiga.js reloads the page on them after a deployment. Hidden
+       on the kiosk and TV screens, a small banner elsewhere. *@
+    <div id="components-reconnect-modal" class="reconnect-bar" role="status" aria-live="polite">
+        <span class="rc-show">Connexion au serveur perdue — reconnexion en cours…</span>
+        <span class="rc-failed">Le serveur ne répond pas — nouvelle tentative automatique…</span>
+        <span class="rc-rejected">Mise à jour du site — rechargement de la page…</span>
+    </div>
     <script src="_content/Spiga.UI/lib/echarts/echarts.min.js?v=@V"></script>
     <script src="_content/Spiga.UI/spiga.js?v=@V"></script>
     <script src="_content/Spiga.UI/spiga-tv.js?v=@V"></script>

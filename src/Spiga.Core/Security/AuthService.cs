@@ -63,7 +63,10 @@ public sealed class AuthService(
             LastLoginAt = Now,
             Assignments = { new RoleAssignment { RoleId = adminRole.Id, RoleName = adminRole.Name, Scope = DataScope.Everything } },
         };
-        user.Id = await users.InsertAsync(user);
+        // The check above gives the message early; this one is the guard: the
+        // insert happens only while no account exists, in one step.
+        user.Id = await users.InsertFirstAsync(user)
+            ?? throw new RuleViolationException("L'application est déjà installée : connectez-vous avec un compte existant.");
         var templates = installTemplates ? await AccessAdminService.InstallTemplatesAsync(roles) : 0;
         await Write(login, AuditActions.SetupDone, login,
             $"Compte {login} créé avec le rôle Administrateur{(templates > 0 ? $" ; {Plural.Of(templates, "rôle type créé", "rôles types créés")}" : "")}.");
@@ -82,6 +85,12 @@ public sealed class AuthService(
             .Select(g => new Actor.Grant(g.Role!, g.Assignment))
             .ToList();
         return grants.Count == 0 ? null : new Actor(user, grants);
+    }
+
+    private async Task<bool> IsAdministratorAsync(AppUser user)
+    {
+        var allRoles = (await roles.ListAsync()).ToDictionary(r => r.Id);
+        return user.Assignments.Any(a => a.IsCurrent(Now) && allRoles.TryGetValue(a.RoleId, out var r) && AccessAdminService.Administers(r));
     }
 
     public async Task<LoginResult> LoginAsync(string login, string password)
@@ -108,7 +117,9 @@ public sealed class AuthService(
             var locked = user.FailedAttempts >= policy.MaxFailedAttempts;
             if (locked)
             {
-                user.LockedUntil = policy.LockoutMinutes == 0 ? DataScope.Forever : Now.AddMinutes(policy.LockoutMinutes);
+                user.LockedUntil = policy.LockoutMinutes > 0 ? Now.AddMinutes(policy.LockoutMinutes)
+                    : await IsAdministratorAsync(user) ? Now.AddMinutes(SecurityPolicy.AdminLockoutMinutes)
+                    : DataScope.Forever;
                 user.FailedAttempts = 0;
             }
             await users.UpdateAsync(user);

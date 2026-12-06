@@ -1689,6 +1689,20 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .tv-bar .dk-timer { flex: 1 1 200px; }
 .tv-title { font-weight: 700; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
 .spiga-tv #components-reconnect-modal { display: none !important; }
+/* Connection to the server lost (App.razor, spiga.js): outside .spiga-root,
+   so plain colours that read on both themes. */
+#components-reconnect-modal { display: none; }
+#components-reconnect-modal.components-reconnect-show,
+#components-reconnect-modal.components-reconnect-failed,
+#components-reconnect-modal.components-reconnect-rejected {
+    display: block; position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3000;
+    max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 999px; background: #1F2937; color: #FFFFFF;
+    font: 600 13px/1.4 "Segoe UI", system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+}
+#components-reconnect-modal span { display: none; }
+#components-reconnect-modal.components-reconnect-show .rc-show,
+#components-reconnect-modal.components-reconnect-failed .rc-failed,
+#components-reconnect-modal.components-reconnect-rejected .rc-rejected { display: inline; }
 /* A slide replaced by a longer one must not drag the page down to keep
    the note bar in place (scroll anchoring): the slides start at the top. */
 .dk-slide, .dk-note { overflow-anchor: none; }

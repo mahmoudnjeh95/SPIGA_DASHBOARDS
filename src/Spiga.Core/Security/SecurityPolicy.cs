@@ -7,8 +7,14 @@ public sealed class SecurityPolicy
     public bool RequireLetterAndDigit { get; set; } = true;
     public int MaxFailedAttempts { get; set; } = 5;
 
-    // 0 = the account stays locked until an administrator unlocks it.
+    // 0 = the account stays locked until an administrator unlocks it. An
+    // administrator's own account is never locked that way (AdminLockoutMinutes).
     public int LockoutMinutes { get; set; }
+
+    // Lock of an administrator when LockoutMinutes is 0: always timed, so that
+    // wrong passwords typed by anybody cannot lock the site's administration
+    // for good (there may be nobody left to unlock it).
+    public const int AdminLockoutMinutes = 15;
 
     // The screen locks after this much inactivity; 0 = never.
     public int SessionTimeoutMinutes { get; set; } = 15;

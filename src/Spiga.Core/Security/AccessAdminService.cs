@@ -415,15 +415,23 @@ public sealed partial class AccessAdminService(
 
     // At least one active account keeps, today, an active role that can
     // manage both roles and accounts.
+    // A role that can administer the accounts: the system role, or one with
+    // both the roles and the accounts rights.
+    internal static bool Administers(Role r)
+        => r.IsActive && (r.IsSystem || (r.Permissions.Has(Perm.RolesGerer) && r.Permissions.Has(Perm.ComptesGerer)));
+
     private async Task EnsureAnAdministratorRemains(Func<AppUser, AppUser>? usersOverride = null, Func<Role, Role>? rolesOverride = null)
     {
         var allRoles = (await roles.ListAsync()).Select(r => rolesOverride?.Invoke(r) ?? r).ToDictionary(r => r.Id);
-        bool Administers(Role r) => r.IsActive && (r.IsSystem || (r.Permissions.Has(Perm.RolesGerer) && r.Permissions.Has(Perm.ComptesGerer)));
+        // A permanent administrator: an administering role held from today on
+        // with no end date. One given for a limited time does not count, or the
+        // site would be left with nobody able to administer it once the dates end.
         var admins = (await users.ListAsync())
             .Select(u => usersOverride?.Invoke(u) ?? u)
-            .Count(u => u.IsActive && u.Assignments.Any(a => a.IsCurrent(Now) && allRoles.TryGetValue(a.RoleId, out var r) && Administers(r)));
+            .Count(u => u.IsActive && u.Assignments.Any(a => a.IsCurrent(Now) && a.ValidTo == null
+                && allRoles.TryGetValue(a.RoleId, out var r) && Administers(r)));
         if (admins == 0)
-            throw new RuleViolationException("Cette modification laisserait l'application sans aucun administrateur actif.");
+            throw new RuleViolationException("Cette modification laisserait l'application sans administrateur permanent actif (un rôle d'administration sans date de fin).");
     }
 
     private static bool SameAssignments(IReadOnlyList<RoleAssignment> a, IReadOnlyList<RoleAssignment> b)

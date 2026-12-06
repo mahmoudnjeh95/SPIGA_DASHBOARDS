@@ -23,6 +23,11 @@ public interface IUserStore
     Task<AppUser?> GetByLoginAsync(string login);
     Task<int> InsertAsync(AppUser user);
 
+    // First run: inserts the account only while there is no account at all,
+    // as one atomic step (two setup pages submitted together cannot both
+    // create an administrator). Null when an account already exists.
+    Task<int?> InsertFirstAsync(AppUser user);
+
     // The account row only (sign-in counters, password, name, state).
     Task UpdateAsync(AppUser user);
 

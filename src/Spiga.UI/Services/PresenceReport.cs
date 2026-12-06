@@ -161,7 +161,7 @@ public sealed class PresenceReport(
                 events.Count(e => e.EmployeeId == g.Key && e.Kind == PresenceEventKind.DepartAnticipe).ToString(fr),
                 present.Count(x => x.l.IsRenfort).ToString(fr), present.Count(x => x.l.IsActing).ToString(fr),
             };
-            sb.AppendLine(string.Join(";", cells.Select(Csv)));
+            sb.AppendLine(CsvCell.Row(cells));
         }
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }
@@ -172,18 +172,15 @@ public sealed class PresenceReport(
         var sb = new StringBuilder();
         sb.AppendLine("Date;Poste;Équipe;Employé;Fonction;Type;Code;De;À;Minutes;Machines;Minutes d'arrêt;Paquets perdus (est.);Tonnage perdu (kg, est.);Impact;Remplacé par");
         foreach (var e in events)
-            sb.AppendLine(string.Join(";", new[]
+            sb.AppendLine(CsvCell.Row(new[]
             {
                 e.Date.ToString("dd/MM/yyyy", fr), Shifts.Label(e.ShiftId), e.Team, names ? e.FullName : "—", StaffFunctions.Label(e.Function),
                 PresenceLabels.Kind(e.Kind), e.Absence?.ToString() ?? "", e.From.ToString("HH:mm", fr), e.To.ToString("HH:mm", fr),
                 e.Minutes.ToString("0", fr), string.Join(" ", e.Machines.Select(m => machineName?.Invoke(m) ?? m)), e.StoppedMinutes.ToString("0", fr),
                 e.PacksLost?.ToString("0", fr) ?? "", e.KgLost?.ToString("0.#", fr) ?? "", PresenceLabels.Impact(e.Impact), names ? e.CoveredBy ?? "" : "",
-            }.Select(Csv)));
+            }));
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }
-
-    private static string Csv(string value)
-        => value.IndexOfAny(new[] { ';', '"', '\n' }) >= 0 ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
 
     // ---------- machine history ----------
 

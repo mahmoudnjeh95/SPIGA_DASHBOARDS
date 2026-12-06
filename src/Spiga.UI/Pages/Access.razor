@@ -523,7 +523,7 @@
                 <div class="form">
                     <div class="f"><label for="p-len">Longueur minimale du mot de passe</label><input id="p-len" type="number" min="8" max="64" @bind="_policy.MinPasswordLength" disabled="@(!canEdit)" /></div>
                     <div class="f"><label for="p-fail">Échecs avant blocage</label><input id="p-fail" type="number" min="3" max="20" @bind="_policy.MaxFailedAttempts" disabled="@(!canEdit)" /></div>
-                    <div class="f"><label for="p-lock">Durée du blocage (min, 0 = déblocage par un administrateur)</label><input id="p-lock" type="number" min="0" max="1440" @bind="_policy.LockoutMinutes" disabled="@(!canEdit)" /></div>
+                    <div class="f"><label for="p-lock">Durée du blocage (min, 0 = déblocage par un administrateur ; un administrateur est toujours débloqué après 15 min)</label><input id="p-lock" type="number" min="0" max="1440" @bind="_policy.LockoutMinutes" disabled="@(!canEdit)" /></div>
                     <div class="f"><label for="p-idle">Verrouillage après inactivité (min, 0 = jamais)</label><input id="p-idle" type="number" min="0" max="480" @bind="_policy.SessionTimeoutMinutes" disabled="@(!canEdit)" /></div>
                 </div>
                 <label class="check"><input type="checkbox" @bind="_policy.RequireLetterAndDigit" disabled="@(!canEdit)" />Le mot de passe contient au moins une lettre et un chiffre</label>
