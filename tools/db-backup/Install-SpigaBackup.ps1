@@ -28,6 +28,9 @@
   .\Install-SpigaBackup.ps1
 .EXAMPLE
   .\Install-SpigaBackup.ps1 -CopyTo \\NAS\spiga-backups -RunAs .\spigabackup -RunNow
+.EXAMPLE
+  # On the web server: spiga_suivi, plus a copy of stats from the Stiavelli PC
+  .\Install-SpigaBackup.ps1 -Databases spiga_suivi -CopyStats -RunNow
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding()]
@@ -43,6 +46,11 @@ param(
     [string]$StartAt = '00:00',
     [string]$RunAs = 'NT AUTHORITY\SYSTEM',
     [string]$InstallFolder = (Join-Path $env:ProgramData 'SpigaBackup'),
+    # Also copy the Stiavelli database (stats, on another PC where the SPIGA
+    # login can only read) into a local database and back up that copy.
+    # See Copy-StatsDatabase.ps1.
+    [switch]$CopyStats,
+    [string]$StatsCopyDatabase = 'stats_copy',
     [switch]$RunNow
 )
 
@@ -81,6 +89,8 @@ New-Item -ItemType Directory -Force -Path $InstallFolder | Out-Null
 $script = Join-Path $InstallFolder 'Backup-SpigaDatabases.ps1'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Backup-SpigaDatabases.ps1') -Destination $script -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Restore-SpigaDatabase.ps1') -Destination $InstallFolder -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Copy-StatsDatabase.ps1') -Destination $InstallFolder -Force
+if ($CopyStats -and $StatsCopyDatabase -notin $Databases) { $Databases += $StatsCopyDatabase }
 
 # 2. Backup folder, private
 Write-Step "Backup folder $BackupFolder (service $sqlService)"
@@ -103,9 +113,12 @@ BEGIN
     CREATE LOGIN $(Quote-Name $sqlLogin) FROM WINDOWS;
     SET @name = $login;
 END
-EXEC (N'GRANT CREATE ANY DATABASE TO ' + QUOTENAME(@name));
+DECLARE @grant nvarchar(max) = N'GRANT CREATE ANY DATABASE TO ' + QUOTENAME(@name);
+EXEC (@grant);
 "@ | Out-Null
 foreach ($db in $Databases) {
+    # The copy of stats is created, and so owned, by the task account itself.
+    if ($CopyStats -and $db -eq $StatsCopyDatabase) { continue }
     if ((Invoke-Sql -Scalar "SELECT DB_ID($(Quote-String $db))") -is [DBNull]) { throw "Database $db does not exist on $SqlInstance" }
     # The login may already be mapped to a user of another name in this database.
     Invoke-Sql @"
@@ -114,11 +127,13 @@ DECLARE @user sysname = (SELECT dp.name FROM sys.database_principals dp WHERE dp
 IF @user IS NULL
 BEGIN
     DECLARE @name sysname = (SELECT name FROM sys.server_principals WHERE sid = SUSER_SID($login));
-    EXEC (N'CREATE USER ' + QUOTENAME(@name) + N' FOR LOGIN ' + QUOTENAME(@name));
+    DECLARE @create nvarchar(max) = N'CREATE USER ' + QUOTENAME(@name) + N' FOR LOGIN ' + QUOTENAME(@name);
+    EXEC (@create);
     SET @user = @name;
 END
+DECLARE @addRole nvarchar(max) = N'ALTER ROLE db_backupoperator ADD MEMBER ' + QUOTENAME(@user);
 IF @user <> N'dbo' AND IS_ROLEMEMBER(N'db_backupoperator', @user) = 0
-    EXEC (N'ALTER ROLE db_backupoperator ADD MEMBER ' + QUOTENAME(@user));
+    EXEC (@addRole);
 "@ | Out-Null
     Write-Host "    $db : db_backupoperator"
 }
@@ -139,6 +154,7 @@ $arguments = @(
     '-Keep', $Keep, '-KeepDaily', $KeepDaily
 )
 if ($CopyTo) { $arguments += @('-CopyTo', "`"$CopyTo`"") }
+if ($CopyStats) { $arguments += @('-CopyStats', '-StatsCopyDatabase', "`"$StatsCopyDatabase`"") }
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ($arguments -join ' ') -WorkingDirectory $InstallFolder
 $trigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Today.Add([timespan]::Parse($StartAt))) -RepetitionInterval (New-TimeSpan -Hours $EveryHours)
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable `
