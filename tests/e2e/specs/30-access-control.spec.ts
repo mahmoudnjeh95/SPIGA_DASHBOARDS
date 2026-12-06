@@ -77,7 +77,10 @@ test.describe('access control', () => {
     await page.fill('#pwd-new', temporary);
     await page.fill('#pwd-confirm', temporary);
     await page.click('button:has-text("Enregistrer le mot de passe")');
-    await expect(alert).toContainText('différent');
+    // Refused: as "not different", or first by the letter-and-digit rule when
+    // the random temporary password happens to hold no digit.
+    await expect(alert).toContainText(/différent|lettre et un chiffre/);
+    await expect(page.getByRole('heading', { name: 'Nouveau mot de passe' })).toBeVisible();
 
     await page.fill('#pwd-current', temporary);
     await page.fill('#pwd-new', OPERATOR.password);

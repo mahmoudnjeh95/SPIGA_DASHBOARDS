@@ -16,9 +16,17 @@ import * as fs from 'fs';
 const port = Number(process.env.SPIGA_E2E_PORT ?? 5199);
 const external = process.env.SPIGA_E2E_BASE_URL;
 const baseURL = external ?? `http://127.0.0.1:${port}`;
-const appDb = path.join(os.tmpdir(), `spiga-e2e-${process.pid}.db`);
-for (const suffix of ['', '-wal', '-shm'])
-  fs.rmSync(appDb + suffix, { force: true });
+// Set once in the main process; the workers inherit them (70-redeploy
+// starts a second host on the same database and keys).
+if (!process.env.SPIGA_E2E_APPDB) {
+  process.env.SPIGA_E2E_APPDB = path.join(os.tmpdir(), `spiga-e2e-${process.pid}.db`);
+  process.env.SPIGA_E2E_KEYS = path.join(os.tmpdir(), `spiga-e2e-${process.pid}-keys`);
+  for (const suffix of ['', '-wal', '-shm'])
+    fs.rmSync(process.env.SPIGA_E2E_APPDB + suffix, { force: true });
+  fs.rmSync(process.env.SPIGA_E2E_KEYS, { recursive: true, force: true });
+}
+const appDb = process.env.SPIGA_E2E_APPDB;
+const keys = process.env.SPIGA_E2E_KEYS!;
 
 export default defineConfig({
   testDir: './specs',
@@ -50,6 +58,7 @@ export default defineConfig({
       ASPNETCORE_ENVIRONMENT: 'Development',
       ASPNETCORE_URLS: baseURL,
       Spiga__AppDatabase__SqliteFile: appDb,
+      Spiga__DataProtection__KeysFolder: keys,
     },
   },
 });

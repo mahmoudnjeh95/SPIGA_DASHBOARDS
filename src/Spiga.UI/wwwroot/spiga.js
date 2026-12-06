@@ -277,31 +277,69 @@ window.spigaBoard = {
     }
 };
 
+// ---------- Back after a server restart (deployment, app pool recycle) ----------
+// A Blazor Server page lives in a connection the new version of the site
+// cannot take over. Every page (kiosk, TV, office PC) watches the state
+// Blazor marks on #components-reconnect-modal (App.razor) and:
+//  - "show": Blazor retries by itself (a network blip comes back as it was);
+//  - "rejected": the server is a new one: reload once /health answers 200;
+//  - "failed": Blazor gave up: once /health answers 200, resume if the
+//    server still knows the page, else reload.
+// /health answers 200 only when the site runs: while it is offline IIS
+// answers 503 (app_offline.htm), a page reloaded then would stay stuck on
+// that answer. The tab's sign-in comes back with the reload.
+window.spigaReconnect = (function () {
+    var retryMs = 5000, reloading = false, waiting = false;
+    function state() {
+        var m = document.getElementById("components-reconnect-modal");
+        var c = (m && m.className) || "";
+        if (c.indexOf("components-reconnect-rejected") >= 0) return "rejected";
+        if (c.indexOf("components-reconnect-failed") >= 0) return "failed";
+        if (c.indexOf("components-reconnect-show") >= 0) return "show";
+        return "";
+    }
+    function serverUp() {
+        return fetch("health", { cache: "no-store" })
+            .then(function (r) { return r.ok; }, function () { return false; });
+    }
+    function reload() {
+        if (reloading) return;
+        reloading = true;
+        location.reload();
+    }
+    function tick() {
+        var s = state();
+        if (s !== "rejected" && s !== "failed") { waiting = false; return; }
+        serverUp().then(function (up) {
+            if (!up) { setTimeout(tick, retryMs); return; }
+            if (state() === "rejected" || !window.Blazor || !window.Blazor.reconnect) { reload(); return; }
+            Promise.resolve(window.Blazor.reconnect()).then(
+                function (resumed) { if (resumed) waiting = false; else reload(); },
+                reload);
+        });
+    }
+    function check() {
+        if (waiting || reloading) return;
+        var s = state();
+        if (s === "rejected" || s === "failed") { waiting = true; tick(); }
+    }
+    function start() {
+        new MutationObserver(check).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+        check();
+    }
+    if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+    return { state: state };
+})();
+
 // ---------- Écran TV (TvLayout) ----------
 // A wall screen: it keeps showing its last slide while the connection to
-// the server is down, without the reconnection banner, and reloads the page
-// once Blazor gives up (the tab's session comes back with the reload).
+// the server is down, without the reconnection banner. The page comes back
+// by itself after a deployment (spigaReconnect below).
 window.spigaTv = {
     enable: function () {
         if (window.__spTv) return;
         window.__spTv = true;
         document.documentElement.classList.add("spiga-tv");
-        var reloading = false;
-        function check() {
-            var modal = document.getElementById("components-reconnect-modal");
-            if (!modal || reloading) return;
-            var c = modal.className || "";
-            if (c.indexOf("components-reconnect-failed") >= 0 || c.indexOf("components-reconnect-rejected") >= 0) {
-                reloading = true;
-                setTimeout(function tryReload() {
-                    // The server back? Reload; else try again a bit later.
-                    fetch(location.href, { method: "HEAD", cache: "no-store" })
-                        .then(function () { location.reload(); })
-                        .catch(function () { setTimeout(tryReload, 10000); });
-                }, 3000);
-            }
-        }
-        new MutationObserver(check).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
         // The slide fills the screen (spiga-tv.js).
         if (window.spigaTvFit) window.spigaTvFit.start();
         // F11: full screen (in the desktop TV window too, where the keys go to the page).

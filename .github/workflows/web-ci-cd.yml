@@ -122,4 +122,4 @@ jobs:
           -PackagePath "${{ runner.temp }}\spiga-web"
           -SitePath "${{ vars.SPIGA_SITE_PATH || 'C:\inetpub\SpigaWeb' }}"
           -AppPool "${{ vars.SPIGA_APP_POOL || 'SpigaWeb' }}"
-          -HealthUrl "${{ vars.SPIGA_HEALTH_URL || 'http://localhost/' }}"
+          -HealthUrl "${{ vars.SPIGA_HEALTH_URL || 'http://localhost/health' }}"

@@ -7,7 +7,7 @@ Date: 2026-12-05 · Branch: `claude/eloquent-dirac-r7zsm7`
 | Suite | Before | After |
 |---|---|---|
 | .NET (xUnit) — services, security, database, calculations, exports | 208 tests | **506 tests**: 496 pass, 10 skipped (each skipped test reproduces one open defect) |
-| End to end (Playwright, Chromium, real Blazor server) | none | **80 tests**, all pass (2 of them are `test.fail()` markers for known hardening gaps) |
+| End to end (Playwright, Chromium, real Blazor server) | none | **83 tests**, all pass (2 of them are `test.fail()` markers for known hardening gaps) |
 
 No production code was changed. Each defect found is pinned by a test marked
 `Skip = "DEFECT-xx: …"`. Each of these tests was run without its Skip first and
@@ -63,6 +63,7 @@ tests run on Linux build agents.
 | `40-http` | `lang`, no-store, X-Frame-Options; HttpOnly and SameSite=Strict antiforgery cookie; no data before sign-in; server files are not served; a POST without a token is refused; security headers (WEB-01, WEB-02) |
 | `50-accessibility` | Every field has a label; sign-in works from the keyboard; `role=alert`; image alt text; landmarks; 375 px mobile width; 200 % zoom |
 | `60-frontend-js` | JS entry points; chart tooltips are not open to XSS; redraw and theme; a null element is ignored; file download |
+| `70-redeploy` | `/health`; a page waits while the site answers 503 (`app_offline.htm`) and reloads once it answers 200; a real server restart under a signed-in page and a kiosk: both come back by themselves, still signed in (starts its own second host on port 5197) |
 
 ## 4. Defects
 
@@ -88,7 +89,7 @@ Severity: **Critical** = exploitable or loses control of the site; **High** = se
 1. **H-1 Transport:** no `UseHsts()` or `UseHttpsRedirection()`, and `AllowedHosts` is `*`. Terminate TLS, enable HSTS and restrict the allowed hosts in production.
 2. **H-2 Error page:** `UseExceptionHandler("/Error")` points to a page that does not exist. The catch-all "Page introuvable" page answers instead. Add a real error page that does not leak details.
 3. **H-3 Static assets:** outside Development, static assets return 404 unless the site is published. Document that deployment must use `dotnet publish`.
-4. **H-4 Data Protection keys** are stored unencrypted at rest; the log warns about it. Protect them with a certificate or DPAPI and persist them outside the web root. They protect the session storage.
+4. **H-4 Data Protection keys — fixed (2026-12-06).** They are now kept in `Spiga:DataProtection:KeysFolder` (default `%ProgramData%\SPIGA\keys`), protected with machine DPAPI on Windows. `Deploy-SpigaWeb.ps1` creates the folder and restricts it to the app pool, SYSTEM and Administrators.
 5. **H-5 Linux portability:** the Excel and PDF exports need the SkiaSharp and HarfBuzz native libraries. Spiga.Web ships only the Windows and macOS ones, so exports would fail if the site were hosted on Linux.
 6. **H-6 Browser storage:** E2E tests confirm that no password and no plain UserId is kept in storage. Keep it that way: all session state goes through `ProtectedSessionStorage`.
 
@@ -105,3 +106,19 @@ Severity: **Critical** = exploitable or loses control of the site; **High** = se
 - The Excel export writes no formulas from user text.
 - Disabling an account or removing a right takes effect on live sessions.
 - The antiforgery cookie is HttpOnly and SameSite=Strict, and a POST without a token is refused.
+
+## 7. Fixed after the review
+
+**KIOSK-01 — kiosks and TVs froze after each deployment (fixed 2026-12-06).** When the site restarted, the
+auto-reload in `spiga.js` waited for CSS classes that the .NET 8 built-in reconnect box never sets. The kiosk
+CSS also hid that box, so screens stayed on the data from the moment of deployment. The health check would
+also have reloaded onto IIS's 503 offline page, and the encryption keys for sign-ins were not kept across restarts.
+
+Fix:
+- `App.razor` provides `#components-reconnect-modal`, so Blazor marks the connection state on it.
+- `spigaReconnect` in `spiga.js`, on every screen, reloads once `/health` answers 200. It first tries to resume
+  the connection when Blazor gave up after a network failure. Kiosk and TV screens keep their last view with no banner.
+- `/health` was added; the deployment workflow now checks it.
+- The Data Protection keys are persisted (H-4), so a page comes back signed in.
+
+`70-redeploy` covers the fix. Against the old code its restart test times out: the page never comes back.

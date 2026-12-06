@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Spiga.Data;
 using Spiga.UI;
 using Spiga.UI.Services;
@@ -8,6 +9,22 @@ using SpigaDashboards.App.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+
+// The sign-in kept in each browser tab (and a remembered TV) is encrypted
+// with ASP.NET Data Protection keys. They are kept in a fixed folder outside
+// the site, so a deployment or an app pool recycle does not make every open
+// kiosk, TV and user session unreadable (back to the sign-in screen).
+// Never inside the site folder: the deployment mirrors that folder.
+var keysFolder = builder.Configuration["Spiga:DataProtection:KeysFolder"];
+if (string.IsNullOrWhiteSpace(keysFolder))
+    keysFolder = OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SPIGA", "keys")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SPIGA", "keys");
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("SPIGA Suivi Production")
+    .PersistKeysToFileSystem(Directory.CreateDirectory(keysFolder));
+if (OperatingSystem.IsWindows())
+    dataProtection.ProtectKeysWithDpapi(protectToLocalMachine: true);
 
 // Production database (Stiavelli "stats", read only). Development: the
 // SQLite copy in database\spiga_dashboards.db. Production: section
@@ -77,6 +94,15 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 app.UseStaticFiles();
 app.UseAntiforgery();
+// For the open pages after a deployment (spiga.js) and the deployment
+// script: answers 200 only once this version is running. While the site is
+// offline (app_offline.htm) IIS answers 503 instead. Says nothing else.
+app.MapGet("/health", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Text("ok");
+});
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
