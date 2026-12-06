@@ -103,22 +103,29 @@ BEGIN
     CREATE LOGIN $(Quote-Name $sqlLogin) FROM WINDOWS;
     SET @name = $login;
 END
-EXEC (N'GRANT CREATE ANY DATABASE TO ' + QUOTENAME(@name));
+-- EXEC () takes only variables and literals, no function calls: build the text first.
+DECLARE @sql nvarchar(max) = N'GRANT CREATE ANY DATABASE TO ' + QUOTENAME(@name);
+EXEC (@sql);
 "@ | Out-Null
 foreach ($db in $Databases) {
     if ((Invoke-Sql -Scalar "SELECT DB_ID($(Quote-String $db))") -is [DBNull]) { throw "Database $db does not exist on $SqlInstance" }
     # The login may already be mapped to a user of another name in this database.
     Invoke-Sql @"
 USE $(Quote-Name $db);
+DECLARE @sql nvarchar(max);
 DECLARE @user sysname = (SELECT dp.name FROM sys.database_principals dp WHERE dp.sid = SUSER_SID($login));
 IF @user IS NULL
 BEGIN
     DECLARE @name sysname = (SELECT name FROM sys.server_principals WHERE sid = SUSER_SID($login));
-    EXEC (N'CREATE USER ' + QUOTENAME(@name) + N' FOR LOGIN ' + QUOTENAME(@name));
+    SET @sql = N'CREATE USER ' + QUOTENAME(@name) + N' FOR LOGIN ' + QUOTENAME(@name);
+    EXEC (@sql);
     SET @user = @name;
 END
 IF @user <> N'dbo' AND IS_ROLEMEMBER(N'db_backupoperator', @user) = 0
-    EXEC (N'ALTER ROLE db_backupoperator ADD MEMBER ' + QUOTENAME(@user));
+BEGIN
+    SET @sql = N'ALTER ROLE db_backupoperator ADD MEMBER ' + QUOTENAME(@user);
+    EXEC (@sql);
+END
 "@ | Out-Null
     Write-Host "    $db : db_backupoperator"
 }
