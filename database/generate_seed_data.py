@@ -1,7 +1,8 @@
 """
 Builds the SQLite dev database (spiga_dashboards.db) from a real export of
 the Stiavelli `stats.dbo.produzione` table (mahmoud_db.csv at the repo root,
-';'-separated, as exported from SSMS).
+';'-separated, as exported from SSMS). The export is real plant data and is
+kept out of git: put it there locally, or pass --csv.
 
 The dev DB mirrors what database/stiavelli_compat.sql builds on SQL Server:
   - produzione : the raw Stiavelli snapshot rows (cumulative counters)

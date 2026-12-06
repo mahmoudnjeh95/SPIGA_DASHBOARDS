@@ -45,3 +45,9 @@ dongles.csv
 tests/e2e/node_modules/
 tests/e2e/test-results/
 tests/e2e/playwright-report/
+
+# Real production exports (seed input for database/generate_seed_data.py): never in git
+mahmoud_db.csv
+
+# Collector / script logs
+tools/*.log
