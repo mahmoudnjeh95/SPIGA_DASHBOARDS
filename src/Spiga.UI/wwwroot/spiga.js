@@ -277,6 +277,25 @@ window.spigaBoard = {
     }
 };
 
+// ---------- Page behaviours without inline handlers ----------
+// The Content-Security-Policy of the site refuses inline scripts, onclick=
+// and onerror= attributes included. The markup marks the elements instead:
+//  - data-sp-fullscreen: a button that toggles full screen (must run in the
+//    click itself, the browser refuses it after a server round trip);
+//  - data-sp-fallback: a picture that removes itself when its file is
+//    missing, so the drawing under it comes back (error does not bubble:
+//    caught on the way down).
+document.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest && e.target.closest("[data-sp-fullscreen]");
+    if (t && window.spigaTv) window.spigaTv.fullscreen();
+});
+document.addEventListener("error", function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== "IMG" || !img.hasAttribute("data-sp-fallback")) return;
+    if (img.parentNode) img.parentNode.classList.remove("has-file");
+    img.remove();
+}, true);
+
 // ---------- Back after a server restart (deployment, app pool recycle) ----------
 // A Blazor Server page lives in a connection the new version of the site
 // cannot take over. Every page (kiosk, TV, office PC) watches the state

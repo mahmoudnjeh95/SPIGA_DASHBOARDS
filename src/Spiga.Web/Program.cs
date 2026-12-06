@@ -10,6 +10,9 @@ using SpigaDashboards.App.Services;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
+// No "Server: Kestrel" banner (under IIS, see deploy/web.config for IIS's own).
+builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
+
 // The sign-in kept in each browser tab (and a remembered TV) is encrypted
 // with ASP.NET Data Protection keys. They are kept in a fixed folder outside
 // the site, so a deployment or an app pool recycle does not make every open
@@ -89,6 +92,28 @@ await AppData.ImportLegacyAsync(production, appDb);
 // The site's shared settings (nominal rates, TRS targets, teams), as the
 // desktop dashboard pulls them (application database).
 await new SharedSettingsSync(new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, new SettingsService()).PullAsync();
+
+// Browser security headers on every answer (pages, scripts, files):
+//  - the Content-Security-Policy lets the page run only the site's own
+//    scripts (no inline script, no onclick= attribute: spiga.js handles
+//    those) and talk only to its own server (the Blazor websocket included).
+//    Inline styles stay allowed: Blazor and the charts set style attributes.
+//    Pictures may be data: (document slides) or blob: (downloads).
+//  - no MIME sniffing, no address sent to other sites, no camera, microphone
+//    or location.
+app.Use(async (context, next) =>
+{
+    var host = context.Request.Host.Value;
+    var headers = context.Response.Headers;
+    headers["Content-Security-Policy"] =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+        $"font-src 'self' data:; connect-src 'self' ws://{host} wss://{host}; object-src 'none'; base-uri 'self'; " +
+        "form-action 'self'; frame-ancestors 'self'";
+    headers.XContentTypeOptions = "nosniff";
+    headers["Referrer-Policy"] = "same-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+    await next();
+});
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

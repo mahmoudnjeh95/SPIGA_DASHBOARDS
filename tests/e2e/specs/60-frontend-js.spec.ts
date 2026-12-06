@@ -100,4 +100,28 @@ test.describe('front-end scripts', () => {
     await page.waitForTimeout(1200);
     expect(await page.locator('a[download]').count()).toBe(0);
   });
+
+  // Formerly onerror= / onclick= attributes, refused by the content security
+  // policy: spiga.js now handles the marked elements.
+  test('a missing picture gives way to its drawing, and the full-screen button still works', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      const span = document.createElement('span');
+      span.className = 'motif-art has-file';
+      span.id = 'art-test';
+      span.innerHTML = '<img data-sp-fallback src="/_content/Spiga.UI/img/does-not-exist.png" alt="" /><svg></svg>';
+      document.body.appendChild(span);
+      (window as any).__fs = 0;
+      (window as any).spigaTv.fullscreen = () => { (window as any).__fs++; };
+      const b = document.createElement('button');
+      b.setAttribute('data-sp-fullscreen', '');
+      b.id = 'fs-test';
+      b.innerHTML = '<span>Plein écran</span>';
+      document.body.appendChild(b);
+    });
+    await expect(page.locator('#art-test img')).toHaveCount(0);
+    await expect(page.locator('#art-test')).not.toHaveClass(/has-file/);
+    await page.locator('#fs-test span').click();
+    expect(await page.evaluate(() => (window as any).__fs)).toBe(1);
+  });
 });

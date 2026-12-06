@@ -177,7 +177,7 @@ else
             {
                 <button type="button" class="bar small" title="PDF, image ou texte affiché en diapositive sur tous les écrans" @onclick="() => _documentOpen = true">Document</button>
             }
-            <button type="button" class="bar small" onclick="spigaTv.fullscreen()">Plein écran</button>
+            <button type="button" class="bar small" data-sp-fullscreen>Plein écran</button>
             @if (InKiosk && OnLeave.HasDelegate)
             {
                 <button type="button" class="bar small" @onclick="OnLeave">@LeaveLabel</button>

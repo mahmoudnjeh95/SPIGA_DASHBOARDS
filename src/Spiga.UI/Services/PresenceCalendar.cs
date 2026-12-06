@@ -157,7 +157,7 @@ public static class PresenceCalendar
     {
         var fr = CultureInfo.GetCultureInfo("fr-FR");
         var sb = new StringBuilder();
-        sb.AppendLine(title);
+        sb.AppendLine(CsvCell.Escape(title));
         sb.AppendLine("Date;Poste;Équipe;Employé;Fonction;Équipe de rattachement;Statut;Code;Entrée;Sortie;Heures travaillées;Retard (min);Départ anticipé (min);Heures sup. (min);Renfort;Remplacement;Feuille");
         foreach (var e in entries.OrderBy(e => e.Date).ThenBy(e => e.Sheet.ShiftId).ThenBy(e => e.Line.FullName))
         {
@@ -171,7 +171,7 @@ public static class PresenceCalendar
                 l.IsRenfort ? "oui" : "", l.IsActing ? $"{nameOf(l.ReplacesEmployeeId)} sur {(l.ActingMachineId is { } m ? machineName?.Invoke(m) ?? m : "ligne")}" : "",
                 e.Sheet.Status == SheetStatus.Validee ? "validée" : "brouillon",
             };
-            sb.AppendLine(string.Join(";", cells.Select(c => c.IndexOfAny(new[] { ';', '"' }) >= 0 ? "\"" + c.Replace("\"", "\"\"") + "\"" : c)));
+            sb.AppendLine(CsvCell.Row(cells));
         }
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }

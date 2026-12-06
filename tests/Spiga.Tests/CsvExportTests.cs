@@ -93,7 +93,7 @@ public class CsvExportTests
         new object[] { "\t=1+1" },
     };
 
-    [Theory(Skip = "DEFECT-EXP-02: presence CSV exports (EventsCsv, PayrollCsv, PresenceCalendar.Csv) do not neutralise cells starting with = + - @ or tab: formula injection when opened in Excel")]
+    [Theory]
     [MemberData(nameof(Formulas))]
     public void Events_csv_neutralises_formula_cells(string hostile)
     {
@@ -101,4 +101,23 @@ public class CsvExportTests
         foreach (var cell in rows.Skip(1).SelectMany(r => r))
             Assert.False(cell.TrimStart().Length > 0 && "=+-@".Contains(cell.TrimStart()[0]), $"Cell would be run as a formula: {cell}");
     }
+
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("@SUM(A1)", "'@SUM(A1)")]
+    [InlineData("+33 6 00", "'+33 6 00")]
+    [InlineData("-cmd", "'-cmd")]
+    [InlineData("\t=1", "'\t=1")]
+    [InlineData("-2", "-2")]
+    [InlineData("-1,5", "-1,5")]
+    [InlineData("Ali", "Ali")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    [InlineData("a;b", "\"a;b\"")]
+    [InlineData("say \"hi\"", "\"say \"\"hi\"\"\"")]
+    [InlineData("l1\nl2", "\"l1\nl2\"")]
+    [InlineData("l1\rl2", "\"l1\rl2\"")]
+    [InlineData("=A1;B1", "\"'=A1;B1\"")]
+    public void A_cell_is_neutralised_and_quoted_as_needed(string? value, string expected)
+        => Assert.Equal(expected, CsvCell.Escape(value));
 }

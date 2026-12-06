@@ -193,6 +193,30 @@ public sealed class UserStore(AppDb db) : IUserStore
         return id;
     }
 
+    public async Task<int?> InsertFirstAsync(AppUser user)
+    {
+        await OffUiThread.Switch();
+        using var c = await db.OpenAsync();
+        // SQLite: BeginTransaction is BEGIN IMMEDIATE, the write lock is taken
+        // before the count, so a second setup waits and then sees the account.
+        // SQL Server: UPDLOCK + HOLDLOCK keep the (empty) table range locked
+        // until the commit, for the same effect.
+        using var t = c.BeginTransaction();
+        var count = await c.ExecuteScalarAsync<long>(
+            db.Provider == AppDbProvider.SqlServer ? "SELECT COUNT(*) FROM Users WITH (UPDLOCK, HOLDLOCK)" : "SELECT COUNT(*) FROM Users", transaction: t);
+        if (count > 0)
+            return null;
+        var id = (int)await c.ExecuteScalarAsync<long>(
+            @"INSERT INTO Users (Login, DisplayName, PasswordHash, MustChangePassword, IsActive, FailedAttempts, LockedUntil,
+                                 Theme, LastLoginAt, PasswordChangedAt, CreatedAt, UpdatedAt)
+              VALUES (@Login, @DisplayName, @PasswordHash, @MustChangePassword, @IsActive, @FailedAttempts, @LockedUntil,
+                      @Theme, @LastLoginAt, @PasswordChangedAt, @CreatedAt, @UpdatedAt)" + db.ReturnId,
+            Params(user), t);
+        await WriteAssignments(c, t, id, user.Assignments);
+        t.Commit();
+        return id;
+    }
+
     public async Task UpdateAsync(AppUser user)
     {
         await OffUiThread.Switch();

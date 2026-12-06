@@ -58,7 +58,7 @@ public class SecurityPrimitivesTests
     // written by hand in the database) must refuse every password. Pbkdf2
     // with an output length of 0 gives an empty array, and FixedTimeEquals of
     // two empty arrays is true: the sign-in then accepts ANY password.
-    [Theory(Skip = "DEFECT-SEC-02: PasswordHasher.Verify returns true for every password when the stored hash part is empty (fail-open)")]
+    [Theory]
     [InlineData("pbkdf2-sha256$210000$$")]
     [InlineData("pbkdf2-sha256$210000$AAAAAAAAAAAAAAAAAAAAAA==$")]
     public void A_stored_hash_with_an_empty_hash_part_never_verifies(string stored)
@@ -69,7 +69,7 @@ public class SecurityPrimitivesTests
 
     // A corrupted row (iterations 0 or negative) must refuse the sign-in,
     // not throw out of Verify (ArgumentOutOfRangeException from Pbkdf2).
-    [Theory(Skip = "DEFECT-SEC-01: PasswordHasher.Verify catches only FormatException; a stored cost of 0 or below throws ArgumentOutOfRangeException out of the sign-in")]
+    [Theory]
     [InlineData("pbkdf2-sha256$0$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
     [InlineData("pbkdf2-sha256$-5$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
     public void A_stored_hash_with_an_impossible_cost_never_verifies(string stored)

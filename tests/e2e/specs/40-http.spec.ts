@@ -58,18 +58,45 @@ test.describe('HTTP', () => {
     expect(r.status()).toBeGreaterThanOrEqual(400);
   });
 
-  // Hardening expected for a deployment at a tier-1 customer; the host does
-  // not send these headers yet (see TEST_REPORT.md, finding WEB-01).
-  test('security headers: nosniff, referrer policy and content security policy', async ({ request }) => {
-    test.fail(true, 'WEB-01: Spiga.Web sends no X-Content-Type-Options, Referrer-Policy or Content-Security-Policy');
-    const h = (await request.get('/')).headers();
-    expect(h['x-content-type-options']).toBe('nosniff');
-    expect(h['referrer-policy']).toBeTruthy();
-    expect(h['content-security-policy']).toBeTruthy();
+  // WEB-01 (fixed): hardening expected for a deployment at a tier-1 customer.
+  for (const url of ['/', '/_content/Spiga.UI/spiga.js', '/health']) {
+    test(`security headers on ${url}: nosniff, referrer policy, permissions and content security policy`, async ({ request }) => {
+      const h = (await request.get(url)).headers();
+      expect(h['x-content-type-options']).toBe('nosniff');
+      expect(h['referrer-policy']).toBe('same-origin');
+      expect(h['permissions-policy']).toContain('camera=()');
+      const csp = h['content-security-policy'];
+      expect(csp).toContain("script-src 'self';");
+      expect(csp).not.toMatch(/script-src[^;]*unsafe-(inline|eval)/);
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain('frame-ancestors');
+    });
+  }
+
+  // The policy is not only sent: the whole application works under it.
+  test('no page breaks the content security policy', async ({ page }) => {
+    const violations: string[] = [];
+    page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) violations.push(m.text()); });
+    await page.goto('/');
+    await expect(page.locator('.welcome, .gate-card, .shell').first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForFunction(() => (window as any).Blazor !== undefined);
+    expect(violations).toEqual([]);
+    // An injected inline script and an onclick= attribute do not run.
+    await page.evaluate(() => {
+      const s = document.createElement('script');
+      s.textContent = 'window.__inline = 1';
+      document.head.appendChild(s);
+      const b = document.createElement('button');
+      b.setAttribute('onclick', 'window.__onclick = 1');
+      document.body.appendChild(b);
+      b.click();
+    });
+    expect(await page.evaluate(() => [(window as any).__inline, (window as any).__onclick])).toEqual([undefined, undefined]);
+    expect(violations.length).toBeGreaterThan(0);
   });
 
+  // WEB-02 (fixed).
   test('the server banner does not name the web server', async ({ request }) => {
-    test.fail(true, 'WEB-02: Kestrel sends "Server: Kestrel" (AddServerHeader is not turned off)');
     const h = (await request.get('/')).headers();
     expect(h['server']).toBeUndefined();
   });

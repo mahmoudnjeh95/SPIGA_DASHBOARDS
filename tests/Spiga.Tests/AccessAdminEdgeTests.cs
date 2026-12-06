@@ -337,7 +337,7 @@ public class AccessAdminEdgeTests
     // site must still have someone able to administer it. The check only
     // looks at today, so the permanent administrator can be disabled by a
     // temporary one, and the application is locked out the day after.
-    [Fact(Skip = "DEFECT-ADM-01: EnsureAnAdministratorRemains counts administrators current today only; a temporary admin can disable the permanent one and the site has no administrator once the dates end")]
+    [Fact]
     public async Task The_last_permanent_administrator_cannot_be_removed_by_a_temporary_one()
     {
         using var app = new TestApp();
@@ -351,7 +351,7 @@ public class AccessAdminEdgeTests
     // Default policy: 0 = locked until an administrator unlocks. Five wrong
     // passwords typed by anyone at the sign-in of the only administrator
     // lock the site's administration for good (no other account can unlock).
-    [Fact(Skip = "DEFECT-ADM-02 (risk): with the default LockoutMinutes = 0, anybody can lock the only administrator permanently with five wrong passwords; there is no in-application recovery")]
+    [Fact]
     public async Task Wrong_passwords_do_not_lock_the_last_administrator_for_good()
     {
         using var app = new TestApp();
@@ -360,6 +360,39 @@ public class AccessAdminEdgeTests
             await app.Auth.LoginAsync("admin", "Wrong2026password");
         app.Clock.Now = app.Clock.Now.AddHours(24);
         Assert.Equal(LoginStatus.Success, (await app.Auth.LoginAsync("admin", TestApp.AdminPassword)).Status);
+    }
+
+    // A site that chose "locked until an administrator unlocks" (0) keeps that
+    // rule for everybody else; an administrator's own lock is always timed.
+    [Fact]
+    public async Task With_unlock_by_an_administrator_the_administrators_own_lock_is_timed_and_others_stay_locked()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        await app.Admin.SavePolicyAsync(admin, new SecurityPolicy { LockoutMinutes = 0 });
+        await app.UserAsync(admin, "chef.b", "chef-equipe");
+        for (var i = 0; i < 5; i++)
+        {
+            await app.Auth.LoginAsync("admin", "Wrong2026password");
+            await app.Auth.LoginAsync("chef.b", "Wrong2026password");
+        }
+        Assert.Equal(LoginStatus.Locked, (await app.Auth.LoginAsync("admin", TestApp.AdminPassword)).Status);
+        app.Clock.Now = app.Clock.Now.AddMinutes(SecurityPolicy.AdminLockoutMinutes);
+        Assert.Equal(LoginStatus.Success, (await app.Auth.LoginAsync("admin", TestApp.AdminPassword)).Status);
+        app.Clock.Now = app.Clock.Now.AddDays(30);
+        Assert.Equal(LoginStatus.Locked, (await app.Auth.LoginAsync("chef.b", "Password2026x")).Status);
+    }
+
+    // A second permanent administrator: the first one can then be disabled.
+    [Fact]
+    public async Task A_permanent_administrator_can_be_disabled_while_another_permanent_one_remains()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        var system = admin.Grants[0].Role;
+        var second = await app.UserAsync(admin, "admin.deux", TestApp.As(system));
+        await app.Admin.UpdateUserAsync(second, admin.User.Id, new UserDraft("admin", "Admin", admin.User.Assignments, IsActive: false));
+        Assert.False((await app.Users.GetAsync(admin.User.Id))!.IsActive);
     }
 
     // ---------- platforms ----------

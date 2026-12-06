@@ -6,14 +6,14 @@ Date: 2026-12-05 · Branch: `claude/eloquent-dirac-r7zsm7`
 
 | Suite | Before | After |
 |---|---|---|
-| .NET (xUnit) — services, security, database, calculations, exports | 208 tests | **506 tests**: 496 pass, 10 skipped (each skipped test reproduces one open defect) |
-| End to end (Playwright, Chromium, real Blazor server) | none | **83 tests**, all pass (2 of them are `test.fail()` markers for known hardening gaps) |
+| .NET (xUnit) — services, security, database, calculations, exports | 208 tests | **529 tests**: 525 pass, 4 skipped (each skipped test reproduces one open, low or medium defect) |
+| End to end (Playwright, Chromium, real Blazor server) | none | **87 tests**, all pass |
 
 No production code was changed. Each defect found is pinned by a test marked
 `Skip = "DEFECT-xx: …"`. Each of these tests was run without its Skip first and
 failed. To check a fix, remove the `Skip` and the test must pass.
 
-**Release blockers (fix before delivery):** DEFECT-SEC-02, DEFECT-AUTH-02, DEFECT-ADM-01, DEFECT-ADM-02, DEFECT-EXP-02 and WEB-01.
+**Release blockers:** DEFECT-SEC-02, DEFECT-AUTH-02, DEFECT-ADM-01, DEFECT-ADM-02, DEFECT-EXP-02 and WEB-01. **All six are fixed**, along with DEFECT-SEC-01 and WEB-02 (see section 7). Their tests are switched back on and pass.
 
 ## 2. How to run
 
@@ -71,18 +71,18 @@ Severity: **Critical** = exploitable or loses control of the site; **High** = se
 
 | ID | Severity | Where | Finding | Suggested fix |
 |---|---|---|---|---|
-| **DEFECT-SEC-02** | **Critical** | `PasswordHasher.Verify` | A stored hash with an empty hash part (`pbkdf2-sha256$210000$$`) accepts **any password**. The check fails open: a corrupted or hand-edited row is a back door. | Reject a hash whose salt or hash is empty, or whose decoded length is not the expected length. Return `false`. |
-| **DEFECT-AUTH-02** | **High** | `CreateFirstAdminAsync` | Concurrent first-run requests each create an administrator: in testing, 8 parallel calls created 5 admins. The check for existing users and the insert are separate steps with no transaction (TOCTOU). Anyone who reaches a fresh install at the same moment can get an admin account. | Run the check and the insert in one serializable transaction, or keep a unique "setup done" row and insert it conditionally. |
-| **DEFECT-ADM-01** | **High** | `EnsureAnAdministratorRemains` | The rule counts only administrators whose assignment is valid today. An admin with a time-limited assignment can disable the permanent admin. When those dates end, the site has no administrator. | Require at least one administrator with no end date (or one whose end date is beyond the change). |
-| **DEFECT-ADM-02** | **High** | Lockout policy (default `LockoutMinutes = 0`) | Five wrong passwords lock the account until someone unlocks it. Anyone can do this to the only administrator, and there is no in-app recovery: a denial of service. | Default to a timed lockout (for example 15 min), exempt the last active admin from permanent lockout, and document a recovery procedure through the CLI or database. |
-| **DEFECT-EXP-02** | **High** | `PresenceReport.EventsCsv`, `PayrollCsv`, `PresenceCalendar.Csv` | Cells beginning with `=`, `+`, `-`, `@` or a tab are written as they are. An employee name such as `=HYPERLINK(…)` runs as a formula when payroll opens the file in Excel (CSV/formula injection). `PresenceCalendar.Csv` also does not quote newlines, so a newline in a name breaks the rows. | Use one shared CSV helper: prefix such cells with `'` and quote cells that contain `;`, `"`, `\r` or `\n`. |
+| **DEFECT-SEC-02** ✅ fixed | **Critical** | `PasswordHasher.Verify` | A stored hash with an empty hash part (`pbkdf2-sha256$210000$$`) accepts **any password**. The check fails open: a corrupted or hand-edited row is a back door. | Reject a hash whose salt or hash is empty, or whose decoded length is not the expected length. Return `false`. |
+| **DEFECT-AUTH-02** ✅ fixed | **High** | `CreateFirstAdminAsync` | Concurrent first-run requests each create an administrator: in testing, 8 parallel calls created 5 admins. The check for existing users and the insert are separate steps with no transaction (TOCTOU). Anyone who reaches a fresh install at the same moment can get an admin account. | Run the check and the insert in one serializable transaction, or keep a unique "setup done" row and insert it conditionally. |
+| **DEFECT-ADM-01** ✅ fixed | **High** | `EnsureAnAdministratorRemains` | The rule counts only administrators whose assignment is valid today. An admin with a time-limited assignment can disable the permanent admin. When those dates end, the site has no administrator. | Require at least one administrator with no end date (or one whose end date is beyond the change). |
+| **DEFECT-ADM-02** ✅ fixed | **High** | Lockout policy (default `LockoutMinutes = 0`) | Five wrong passwords lock the account until someone unlocks it. Anyone can do this to the only administrator, and there is no in-app recovery: a denial of service. | Default to a timed lockout (for example 15 min), exempt the last active admin from permanent lockout, and document a recovery procedure through the CLI or database. |
+| **DEFECT-EXP-02** ✅ fixed | **High** | `PresenceReport.EventsCsv`, `PayrollCsv`, `PresenceCalendar.Csv` | Cells beginning with `=`, `+`, `-`, `@` or a tab are written as they are. An employee name such as `=HYPERLINK(…)` runs as a formula when payroll opens the file in Excel (CSV/formula injection). `PresenceCalendar.Csv` also does not quote newlines, so a newline in a name breaks the rows. | Use one shared CSV helper: prefix such cells with `'` and quote cells that contain `;`, `"`, `\r` or `\n`. |
 | **DEFECT-AUTH-01** | Medium | `ResumeAsync` | A stored `lastActivity` set in the future is accepted, so that session never times out. The value comes from protected storage, so exploiting it requires the Data Protection keys (see H-4). | Reject a timestamp later than now plus a small clock skew. |
-| **DEFECT-SEC-01** | Medium | `PasswordHasher.Verify` | A stored iteration count of 0 or below throws `ArgumentOutOfRangeException` during sign-in instead of returning `false`. | Validate the parsed iteration count (minimum 1, ideally ≥ policy) and return `false`. |
+| **DEFECT-SEC-01** ✅ fixed | Medium | `PasswordHasher.Verify` | A stored iteration count of 0 or below throws `ArgumentOutOfRangeException` during sign-in instead of returning `false`. | Validate the parsed iteration count (minimum 1, ideally ≥ policy) and return `false`. |
 | **DEFECT-DB-01** | Low | `Migrator` | An older build runs silently against a newer schema version. | Refuse to start (or warn loudly) when the database version is above `Migrator.CurrentVersion`. |
 | **DEFECT-CALC-01** | Low | `BreakSchedule` | A break that crosses midnight and overlaps an early-morning break is counted twice (40 minutes instead of 30). This distorts availability for the night shift. | Normalise breaks onto the shift's timeline and merge the intervals before summing. |
 | **DEFECT-EXP-01** | Low | `ExportService` | The export throws "Sequence contains no elements" when the chart has no data points (an empty period). | Guard `Min()` and `Max()` calls; export an empty chart or leave it out. |
-| **WEB-01** | High | `Spiga.Web/Program.cs` | No `X-Content-Type-Options: nosniff`, `Referrer-Policy` or `Content-Security-Policy` header. | Add these headers in middleware. Use a CSP that allows `'self'`, the Blazor websocket and the inline styles the app needs. |
-| **WEB-02** | Low | Kestrel | The `Server: Kestrel` header reveals the web server. | `builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false)`. |
+| **WEB-01** ✅ fixed | High | `Spiga.Web/Program.cs` | No `X-Content-Type-Options: nosniff`, `Referrer-Policy` or `Content-Security-Policy` header. | Add these headers in middleware. Use a CSP that allows `'self'`, the Blazor websocket and the inline styles the app needs. |
+| **WEB-02** ✅ fixed | Low | Kestrel | The `Server: Kestrel` header reveals the web server. | `builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false)`. |
 
 ## 5. Hardening recommendations (not covered by a failing test)
 
@@ -122,3 +122,18 @@ Fix:
 - The Data Protection keys are persisted (H-4), so a page comes back signed in.
 
 `70-redeploy` covers the fix. Against the old code its restart test times out: the page never comes back.
+
+**The six release blockers (fixed 2026-12-06):**
+
+| ID | Fix |
+|---|---|
+| DEFECT-SEC-02 / SEC-01 | `PasswordHasher.Verify` refuses a stored value that `Hash` could not have produced: a cost below 1 000, a salt under 8 bytes or a hash under 16 bytes. Any parsing or crypto error now returns `false` instead of throwing. |
+| DEFECT-AUTH-02 | New `IUserStore.InsertFirstAsync` inserts the first account only while no account exists, in one transaction: `BEGIN IMMEDIATE` on SQLite, `UPDLOCK, HOLDLOCK` on SQL Server. A parallel setup request gets the "already installed" message. |
+| DEFECT-ADM-01 | A change must leave at least one active **permanent** administrator: an administering role current today with no end date. |
+| DEFECT-ADM-02 | An administrator's own account is never locked "until unlocked": its lock always lasts `SecurityPolicy.AdminLockoutMinutes` (15 min), even when the policy says 0. Other accounts keep the site's rule; the default is still 0. |
+| DEFECT-EXP-02 | New shared `CsvCell` helper, used by all three exports and the calendar title line. It adds `'` before a text starting with `=`, `+`, `-`, `@`, a tab or a carriage return (plain numbers are left as they are). It quotes cells containing `;`, `"`, `\r` or `\n`. |
+| WEB-01 / WEB-02 | Every response carries `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Permissions-Policy`. Kestrel no longer sends `Server`. |
+
+The policy is `script-src 'self'`, with no inline scripts. The three inline `onclick` / `onerror` attributes became `data-sp-fullscreen` / `data-sp-fallback`, handled in `spiga.js`.
+
+Still to do on the server: IIS adds its own `Server: Microsoft-IIS/10.0` header. Remove it with `<requestFiltering removeServerHeader="true" />` in IIS. This needs IIS 10 or later, which is why it is not shipped in the package.

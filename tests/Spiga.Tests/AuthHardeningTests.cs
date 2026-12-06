@@ -388,7 +388,7 @@ public class AuthHardeningTests
 
     // Two browsers on the setup page of a new site, submitted together: one
     // administrator only. The check and the insert are separate statements.
-    [Fact(Skip = "DEFECT-AUTH-02: CreateFirstAdminAsync checks NeedsSetupAsync then inserts, without a transaction or unique guard: 8 concurrent setups created 5 administrators")]
+    [Fact]
     public async Task Concurrent_first_setups_create_a_single_administrator()
     {
         using var app = new TestApp();
