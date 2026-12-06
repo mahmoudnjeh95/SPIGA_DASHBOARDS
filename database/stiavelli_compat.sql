@@ -143,7 +143,7 @@ GO
 /* ---------- MachineStatusLog (legacy) -------------------------------------
    No longer read by the app: connected / belt-running / availability are now
    derived from produzione snapshots (see ProductionRepository). Kept so older
-   installs and tools/status_collector.ps1 don't break. */
+   installs that still run the old status collector don't break. */
 IF OBJECT_ID('dbo.MachineStatusLog','U') IS NULL
 CREATE TABLE dbo.MachineStatusLog (
     LogId       BIGINT IDENTITY(1,1) PRIMARY KEY,
