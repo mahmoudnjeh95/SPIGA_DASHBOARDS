@@ -302,11 +302,12 @@ public class SessionAndExportTests
 
     // A report with no time step (no production at all in the range): the
     // export should give an empty workbook, not fail.
-    [Fact(Skip = "DEFECT-EXP-01 (low): DashboardCharts.Trs calls Max() on an empty sequence; ExportService.ExcelBytes / PdfBytes throw InvalidOperationException when the report has no chart step")]
+    [Fact]
     public void An_empty_period_still_exports()
     {
         var empty = new ProductionReport { From = new DateTime(2026, 11, 1), To = new DateTime(2026, 11, 2) };
         Assert.NotEmpty(ExportService.ExcelBytes(empty));
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(ExportService.PdfBytes(empty), 0, 4));
         Assert.Equal("du 01/11/2026 au 01/11/2026", empty.PeriodText);
     }
 }

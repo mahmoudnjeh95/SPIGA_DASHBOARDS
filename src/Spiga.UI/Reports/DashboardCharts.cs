@@ -129,6 +129,9 @@ public static class DashboardCharts
     // point, so they never overlap.
     public static ChartParts Speed(IReadOnlyList<Step> steps)
     {
+        // No time step (no production in the period): nothing to draw.
+        if (steps.Count == 0)
+            return ChartParts.Empty();
         var avg = steps.Select(s => KpiCalculator.AverageSpeed(s.Lots) is { } v ? (double?)Math.Round(v, 1) : null).ToArray();
         var max = steps.Select(s =>
         {
@@ -426,6 +429,9 @@ public static class DashboardCharts
     // TRS per step as columns, with the machine's target as a line.
     public static ChartParts Trs(IReadOnlyList<Step> steps, double target)
     {
+        // No time step (no production in the period): nothing to draw.
+        if (steps.Count == 0)
+            return ChartParts.Empty();
         var trs = steps.Select(s => KpiCalculator.Summarize(s.Lots, KpiCalculator.AvailabilityPercent(s.Lots)).TrsPercent).ToArray();
         // Room above 100 % for the values of the tallest bars (they were cut
         // off in the short tiles); the axis itself stops at 100 %.
@@ -511,6 +517,9 @@ public static class DashboardCharts
     // Weight deviation (% of the target) per step, 0 % reference line.
     public static ChartParts Deviation(IReadOnlyList<Step> steps)
     {
+        // No time step (no production in the period): nothing to draw.
+        if (steps.Count == 0)
+            return ChartParts.Empty();
         var values = steps.Select(s => KpiCalculator.Summarize(s.Lots, 0).WeightDeviationPercent).ToArray();
         if (values.All(v => v == null))
             return ChartParts.Empty();

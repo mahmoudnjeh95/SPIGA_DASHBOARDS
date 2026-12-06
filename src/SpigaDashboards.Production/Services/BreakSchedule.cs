@@ -21,6 +21,15 @@ public static class BreakSchedule
             else
                 merged.Add((start, end));
         }
+        // The last break may run past midnight (End beyond 24:00): its part
+        // after midnight must absorb the early-morning breaks it reaches, or
+        // their common minutes would count twice (23:50 + 30 min and 00:10
+        // + 10 min overlap from 00:10 to 00:20).
+        while (merged.Count > 1 && merged[0].Start <= merged[^1].End - SecondsPerDay)
+        {
+            merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, merged[0].End + SecondsPerDay));
+            merged.RemoveAt(0);
+        }
         return merged;
     }
 

@@ -23,6 +23,13 @@ public sealed partial class Migrator(AppDb db)
 {
     public const int CurrentVersion = 12;
 
+    // Set by MigrateAsync when the database was upgraded by a newer version
+    // of the application than this one (a rollback after a deployment, or a
+    // PC not updated yet). This version then starts anyway, without changing
+    // any table: refusing would turn a rollback, or a PC behind by one
+    // version, into an outage. The host logs it so IT sees it.
+    public string? Warning { get; private set; }
+
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex GoSeparator();
 
@@ -42,6 +49,16 @@ public sealed partial class Migrator(AppDb db)
             .Select(n => (Name: n, Version: VersionOf(n)))
             .OrderBy(s => s.Version)
             .ToList();
+
+        Warning = null;
+        var databaseVersion = applied.Count == 0 ? 0 : applied.Max();
+        if (databaseVersion > CurrentVersion)
+        {
+            Warning = $"La base {db.DatabaseName} est en version {databaseVersion}, plus récente que cette version de l'application " +
+                      $"(version {CurrentVersion}). Aucune table n'a été modifiée. Mettez l'application à jour : " +
+                      "certaines données récentes peuvent ne pas être prises en compte.";
+            return 0;
+        }
 
         var pending = scripts.Where(s => !applied.Contains(s.Version)).ToList();
         if (pending.Count > 0 && !await CanChangeTablesAsync(connection))
