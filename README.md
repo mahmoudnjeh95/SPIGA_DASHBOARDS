@@ -101,6 +101,14 @@ Production order numbers (`OF-yyyy-nnnn`) are unique in the database: a
 number taken meanwhile by another PC is replaced by the next free one, a
 number typed by hand that is already used is refused.
 
+### Backups
+
+`tools/db-backup`: a scheduled task on the SQL Server backs up `spiga_suivi`
+and `stats` every 6 hours, verifies each backup (CHECKSUM, SHA-256), and only
+then deletes the older ones. Install once with `Install-SpigaBackup.ps1`;
+restore and restore-test with `Restore-SpigaDatabase.ps1`. See
+`tools/db-backup/README.md`.
+
 ## Access control
 
 Roles are data, not code: administrators create as many as they need in
