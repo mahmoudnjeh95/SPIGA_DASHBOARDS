@@ -102,14 +102,34 @@ public class DatabaseTests
     }
 
     // An older application started on a database already upgraded by a newer
-    // version should stop rather than write with a wrong idea of the tables.
-    [Fact(Skip = "DEFECT-DB-01 (low): Migrator ignores versions above CurrentVersion; an older application runs on a newer database without warning")]
-    public async Task An_older_application_refuses_a_newer_database()
+    // version (a rollback after a deployment, a PC not updated yet) must not
+    // run silently: it changes no table and says so. It still starts: a
+    // refusal would turn the deployment rollback into an outage.
+    [Fact]
+    public async Task An_older_application_on_a_newer_database_changes_nothing_and_warns()
     {
         using var app = new TestApp();
+        var newer = Migrator.CurrentVersion + 1;
         using (var c = await OpenAsync(app))
-            await c.ExecuteAsync("INSERT INTO SchemaVersion (Version, AppliedAt) VALUES (@v, @at)", new { v = Migrator.CurrentVersion + 1, at = DateTime.Now });
-        await Assert.ThrowsAnyAsync<Exception>(() => new Migrator(app.Db).MigrateAsync());
+            await c.ExecuteAsync("INSERT INTO SchemaVersion (Version, AppliedAt) VALUES (@v, @at)", new { v = newer, at = DateTime.Now });
+
+        var migrator = new Migrator(app.Db);
+        Assert.Equal(0, await migrator.MigrateAsync());
+        Assert.NotNull(migrator.Warning);
+        Assert.Contains($"version {newer}", migrator.Warning);
+        Assert.Contains($"version {Migrator.CurrentVersion}", migrator.Warning);
+
+        using (var c = await OpenAsync(app))
+            Assert.Equal(newer, await c.ExecuteScalarAsync<int>("SELECT MAX(Version) FROM SchemaVersion"));
+    }
+
+    [Fact]
+    public async Task A_database_at_the_current_version_gives_no_warning()
+    {
+        using var app = new TestApp();
+        var migrator = new Migrator(app.Db);
+        await migrator.MigrateAsync();
+        Assert.Null(migrator.Warning);
     }
 
     [Fact]

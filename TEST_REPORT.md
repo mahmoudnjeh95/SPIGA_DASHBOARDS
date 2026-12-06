@@ -6,7 +6,7 @@ Date: 2026-12-05 · Branch: `claude/eloquent-dirac-r7zsm7`
 
 | Suite | Before | After |
 |---|---|---|
-| .NET (xUnit) — services, security, database, calculations, exports | 208 tests | **529 tests**: 525 pass, 4 skipped (each skipped test reproduces one open, low or medium defect) |
+| .NET (xUnit) — services, security, database, calculations, exports | 208 tests | **533 tests**, all pass. None skipped: every defect found is fixed |
 | End to end (Playwright, Chromium, real Blazor server) | none | **87 tests**, all pass |
 
 No production code was changed. Each defect found is pinned by a test marked
@@ -76,11 +76,11 @@ Severity: **Critical** = exploitable or loses control of the site; **High** = se
 | **DEFECT-ADM-01** ✅ fixed | **High** | `EnsureAnAdministratorRemains` | The rule counts only administrators whose assignment is valid today. An admin with a time-limited assignment can disable the permanent admin. When those dates end, the site has no administrator. | Require at least one administrator with no end date (or one whose end date is beyond the change). |
 | **DEFECT-ADM-02** ✅ fixed | **High** | Lockout policy (default `LockoutMinutes = 0`) | Five wrong passwords lock the account until someone unlocks it. Anyone can do this to the only administrator, and there is no in-app recovery: a denial of service. | Default to a timed lockout (for example 15 min), exempt the last active admin from permanent lockout, and document a recovery procedure through the CLI or database. |
 | **DEFECT-EXP-02** ✅ fixed | **High** | `PresenceReport.EventsCsv`, `PayrollCsv`, `PresenceCalendar.Csv` | Cells beginning with `=`, `+`, `-`, `@` or a tab are written as they are. An employee name such as `=HYPERLINK(…)` runs as a formula when payroll opens the file in Excel (CSV/formula injection). `PresenceCalendar.Csv` also does not quote newlines, so a newline in a name breaks the rows. | Use one shared CSV helper: prefix such cells with `'` and quote cells that contain `;`, `"`, `\r` or `\n`. |
-| **DEFECT-AUTH-01** | Medium | `ResumeAsync` | A stored `lastActivity` set in the future is accepted, so that session never times out. The value comes from protected storage, so exploiting it requires the Data Protection keys (see H-4). | Reject a timestamp later than now plus a small clock skew. |
+| **DEFECT-AUTH-01** ✅ fixed | Medium | `ResumeAsync` | A stored `lastActivity` set in the future is accepted, so that session never times out. The value comes from protected storage, so exploiting it requires the Data Protection keys (see H-4). | Reject a timestamp later than now plus a small clock skew. |
 | **DEFECT-SEC-01** ✅ fixed | Medium | `PasswordHasher.Verify` | A stored iteration count of 0 or below throws `ArgumentOutOfRangeException` during sign-in instead of returning `false`. | Validate the parsed iteration count (minimum 1, ideally ≥ policy) and return `false`. |
-| **DEFECT-DB-01** | Low | `Migrator` | An older build runs silently against a newer schema version. | Refuse to start (or warn loudly) when the database version is above `Migrator.CurrentVersion`. |
-| **DEFECT-CALC-01** | Low | `BreakSchedule` | A break that crosses midnight and overlaps an early-morning break is counted twice (40 minutes instead of 30). This distorts availability for the night shift. | Normalise breaks onto the shift's timeline and merge the intervals before summing. |
-| **DEFECT-EXP-01** | Low | `ExportService` | The export throws "Sequence contains no elements" when the chart has no data points (an empty period). | Guard `Min()` and `Max()` calls; export an empty chart or leave it out. |
+| **DEFECT-DB-01** ✅ fixed | Low | `Migrator` | An older build runs silently against a newer schema version. | Refuse to start (or warn loudly) when the database version is above `Migrator.CurrentVersion`. |
+| **DEFECT-CALC-01** ✅ fixed | Low | `BreakSchedule` | A break that crosses midnight and overlaps an early-morning break is counted twice (40 minutes instead of 30). This distorts availability for the night shift. | Normalise breaks onto the shift's timeline and merge the intervals before summing. |
+| **DEFECT-EXP-01** ✅ fixed | Low | `ExportService` | The export throws "Sequence contains no elements" when the chart has no data points (an empty period). | Guard `Min()` and `Max()` calls; export an empty chart or leave it out. |
 | **WEB-01** ✅ fixed | High | `Spiga.Web/Program.cs` | No `X-Content-Type-Options: nosniff`, `Referrer-Policy` or `Content-Security-Policy` header. | Add these headers in middleware. Use a CSP that allows `'self'`, the Blazor websocket and the inline styles the app needs. |
 | **WEB-02** ✅ fixed | Low | Kestrel | The `Server: Kestrel` header reveals the web server. | `builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false)`. |
 
@@ -137,3 +137,14 @@ Fix:
 The policy is `script-src 'self'`, with no inline scripts. The three inline `onclick` / `onerror` attributes became `data-sp-fullscreen` / `data-sp-fallback`, handled in `spiga.js`.
 
 Still to do on the server: IIS adds its own `Server: Microsoft-IIS/10.0` header. Remove it with `<requestFiltering removeServerHeader="true" />` in IIS. This needs IIS 10 or later, which is why it is not shipped in the package.
+
+**The four remaining defects (fixed 2026-12-06).** No defect from the review is open now.
+
+| ID | Fix |
+|---|---|
+| DEFECT-AUTH-01 | `ResumeAsync` ends a session whose stored last activity is more than 2 minutes in the future: a forged value, or the server clock set back. A small clock adjustment still resumes. |
+| DEFECT-DB-01 | **Different from the fix first suggested.** An older application on a newer database does not refuse to start. Refusing would turn the deployment rollback, which puts the previous release back on the already-updated database, into an outage. It would also stop desktop PCs not yet updated. Instead `Migrator` changes no table, skips seeding, and sets `Warning`. The web host logs it, `--update-database` prints it and the desktop app writes it to its log. |
+| DEFECT-CALC-01 | `BreakSchedule.DayWindows` merges the part of a break past midnight with the early-morning breaks it reaches, so their common minutes count once. |
+| DEFECT-EXP-01 | The TRS, speed and deviation charts return "no data" for an empty period. The Excel and PDF exports then leave that picture out instead of failing. |
+
+Note: the desktop application (`SpigaDashboards.App`, WPF) builds only on Windows and is not built by CI. Its change is 3 lines that log the `Warning`.

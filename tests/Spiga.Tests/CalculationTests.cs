@@ -239,12 +239,33 @@ public class CalculationTests
 
     // A break across midnight (23:50 + 30 min) and one just after it (00:10
     // + 10 min) overlap from 00:10 to 00:20; that time must count once.
-    [Fact(Skip = "DEFECT-CALC-01 (low): BreakSchedule.DayWindows does not merge a break across midnight with an early-morning break it overlaps; OverlapMinutes counts 40 min instead of 30")]
+    [Fact]
     public void A_break_across_midnight_and_an_early_break_are_not_counted_twice()
     {
         var windows = BreakSchedule.DayWindows(new[] { Break(23, 50, 30), Break(0, 10, 10) });
         var day = new DateTime(2026, 11, 17);
         Assert.Equal(30, BreakSchedule.OverlapMinutes(windows, day.AddHours(23), day.AddDays(1).AddHours(1)), 6);
+        Assert.Single(windows);
+    }
+
+    [Fact]
+    public void A_break_across_midnight_keeps_the_early_breaks_it_does_not_reach()
+    {
+        // 23:50 + 20 min ends at 00:10; the 00:30 break stays its own.
+        var windows = BreakSchedule.DayWindows(new[] { Break(23, 50, 20), Break(0, 30, 10) });
+        Assert.Equal(2, windows.Count);
+        var day = new DateTime(2026, 11, 17);
+        Assert.Equal(30, BreakSchedule.OverlapMinutes(windows, day.AddHours(23), day.AddDays(1).AddHours(1)), 6);
+    }
+
+    [Fact]
+    public void A_break_across_midnight_absorbs_every_early_break_it_covers()
+    {
+        // 23:00 + 120 min covers 00:10-00:20 and 00:40-01:10 (which ends after it).
+        var windows = BreakSchedule.DayWindows(new[] { Break(23, 0, 120), Break(0, 10, 10), Break(0, 40, 30) });
+        Assert.Single(windows);
+        var day = new DateTime(2026, 11, 17);
+        Assert.Equal(130, BreakSchedule.OverlapMinutes(windows, day.AddHours(22), day.AddDays(1).AddHours(2)), 6);
     }
 
     // ---------- periods ----------

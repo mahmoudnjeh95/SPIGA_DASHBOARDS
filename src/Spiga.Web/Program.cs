@@ -70,7 +70,10 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
 {
     var admin = builder.Configuration["Spiga:AppDatabase:AdminSqlServer"];
     var updateOptions = string.IsNullOrWhiteSpace(admin) ? appDb : new AppDbOptions { Provider = AppDbProvider.SqlServer, ConnectionString = admin };
-    var ran = await new Migrator(new AppDb(updateOptions)).MigrateAsync();
+    var updater = new Migrator(new AppDb(updateOptions));
+    var ran = await updater.MigrateAsync();
+    if (updater.Warning != null)
+        Console.WriteLine("ATTENTION : " + updater.Warning);
     await AppData.ImportLegacyAsync(production, updateOptions);
     Console.WriteLine($"{Spiga.Core.Plural.Of(ran, "mise à jour appliquée", "mises à jour appliquées")} ; base en version {Migrator.CurrentVersion}.");
     // Once every PC runs 2.1 (see DatabaseUpdateTool): planning, note and
@@ -84,7 +87,10 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
-await app.Services.GetRequiredService<Migrator>().MigrateAsync();
+var migrator = app.Services.GetRequiredService<Migrator>();
+await migrator.MigrateAsync();
+if (migrator.Warning != null)
+    app.Logger.LogWarning("{Warning}", migrator.Warning);
 // What versions up to 2.0 wrote in stats (planning, shared settings, note):
 // copied once into the application database, stats being only read now.
 await AppData.ImportLegacyAsync(production, appDb);

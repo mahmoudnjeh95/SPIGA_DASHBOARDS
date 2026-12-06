@@ -307,12 +307,22 @@ public class AuthHardeningTests
     // A tab's stored LastActivity is encrypted by ASP.NET Data Protection, but
     // a value in the future (clock moved back on the server, or a forged
     // value) must not keep a session open for ever.
-    [Fact(Skip = "DEFECT-AUTH-01: AuthService.ResumeAsync accepts a lastActivity in the future (Now - lastActivity < 0 < limit), so the session never expires")]
+    [Fact]
     public async Task A_last_activity_in_the_future_does_not_resume_the_session()
     {
         using var app = new TestApp();
         var admin = await app.SetupAdminAsync();
         Assert.Null(await app.Auth.ResumeAsync(admin.User.Id, app.Clock.Now.AddYears(5)));
+        Assert.Null(await app.Auth.ResumeAsync(admin.User.Id, app.Clock.Now.AddMinutes(3)));
+    }
+
+    // A server clock adjusted by a few seconds must not sign everybody out.
+    [Fact]
+    public async Task A_last_activity_a_moment_ahead_of_the_clock_still_resumes()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        Assert.NotNull(await app.Auth.ResumeAsync(admin.User.Id, app.Clock.Now.AddMinutes(1)));
     }
 
     // ---------- remembered TV ----------

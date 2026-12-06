@@ -27,6 +27,7 @@ public sealed class AuthService(
     IUserStore users, IRoleStore roles, ISettingsStore settings, IAuditLog audit, TimeProvider clock, ClientInfo client)
 {
     private const string InvalidMessage = "Identifiant ou mot de passe incorrect.";
+    private static readonly TimeSpan MaxClockSkew = TimeSpan.FromMinutes(2);
 
     private DateTime Now => clock.GetLocalNow().DateTime;
 
@@ -187,7 +188,11 @@ public sealed class AuthService(
     {
         var policy = await GetPolicyAsync();
         var limit = policy.SessionTimeoutMinutes > 0 ? TimeSpan.FromMinutes(policy.SessionTimeoutMinutes) : TimeSpan.FromHours(12);
-        if (Now - lastActivity >= limit)
+        // The stored time was written by this server: one in the future (a
+        // forged value, or the server's clock set back) would never expire, so
+        // it ends the session too. A small margin covers clock adjustments.
+        var age = Now - lastActivity;
+        if (age >= limit || age < -MaxClockSkew)
             return null;
         var user = await users.GetAsync(userId);
         if (user == null || !user.IsActive || user.IsLocked(Now) || user.MustChangePassword)
