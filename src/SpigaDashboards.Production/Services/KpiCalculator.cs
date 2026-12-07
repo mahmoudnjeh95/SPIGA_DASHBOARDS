@@ -41,7 +41,9 @@ public static class KpiCalculator
     // buckets (see ProductionBucket):
     //  - temps requis: observed time minus the planned stops the line was
     //    stopped in (daily breaks, Planification maintenance slots and
-    //    "Planifié" stops; see ProductionRepository.QueryBucketsAsync);
+    //    "Planifié" stops; see ProductionRepository.QueryBucketsAsync). Time
+    //    without any snapshot of the line counts as stopped too, until it is
+    //    qualified "Planifié" (see ProductionSilence);
     //  - temps utile: bags in tolerance / the production's nominal rate.
     //    Both are summed over every bucket before dividing, so a cumul of
     //    several lines, teams or days is never an average of their TRS.
