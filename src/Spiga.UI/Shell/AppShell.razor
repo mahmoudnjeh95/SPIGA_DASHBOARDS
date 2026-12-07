@@ -7,6 +7,7 @@
 @inject PlantData Plant
 @inject IDesktopBridge Desktop
 @inject UiState Ui
+@inject BackupMonitor Backups
 
 <ActivityZone Class="@(RailOnly ? "app rail-only" : Ui.RailMini ? "app rail-mini" : "app")">
     <aside class="rail">
@@ -66,6 +67,27 @@
             <span class="crumb">@((MarkupString)Crumb())</span>
             <span class="pill @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges" title="Équipe en poste selon le roulement"><span class="dot"></span>@_shift</span>
             <span class="sp"></span>
+            @if (Session.Actor?.IsAdministrator == true && _backupAlerts.Count > 0)
+            {
+                @* Administrators only: a late or missing database backup. *@
+                <span class="notif">
+                    <button type="button" class="bar warn" @onclick="() => _backupOpen = !_backupOpen" aria-expanded="@(_backupOpen ? "true" : "false")"
+                            title="Une sauvegarde de base de données est en retard ou introuvable">
+                        @Icons.Svg("backup")Sauvegardes (@_backupAlerts.Count)
+                    </button>
+                    @if (_backupOpen)
+                    {
+                        <span class="notif-panel" role="status">
+                            <b>Sauvegardes à vérifier</b>
+                            @foreach (var alert in _backupAlerts)
+                            {
+                                <span class="notif-item"><b>@alert.Label</b> : @alert.Message</span>
+                            }
+                            <small>Une sauvegarde est attendue toutes les 6 h. Détails sur chaque PC : C:\SpigaBackups\logs et last_status.json.</small>
+                        </span>
+                    }
+                </span>
+            }
             @if (Desktop.IsAvailable && Session.Actor?.CanEverywhere(Perm.EcranTv) == true)
             {
                 <button type="button" class="bar acc" @onclick="() => Desktop.OpenTvScreen()">@Icons.Svg("tv")Écran TV</button>
@@ -96,6 +118,34 @@
     private Timer? _rightsTimer;
     private bool _recheckingRights;
 
+    // Administrators' backup alert (BackupMonitor reads it at most every 5 min).
+    private IReadOnlyList<BackupAlert> _backupAlerts = [];
+    private bool _backupOpen;
+
+    private async Task RefreshBackupAlertsAsync()
+    {
+        if (Session.Actor?.IsAdministrator != true || !Backups.IsActive)
+        {
+            _backupAlerts = [];
+            return;
+        }
+        try
+        {
+            var alerts = await Backups.GetAlertsAsync();
+            if (alerts.Count == 0)
+                _backupOpen = false;
+            if (!alerts.SequenceEqual(_backupAlerts))
+            {
+                _backupAlerts = alerts;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Alerte sauvegardes indisponible : " + ex.Message);
+        }
+    }
+
     protected override void OnInitialized()
     {
         _rightsTimer = new Timer(_ => _ = InvokeAsync(RecheckRightsAsync), null, RightsRecheck, RightsRecheck);
@@ -106,6 +156,7 @@
         if (CurrentNative == null)
             _lastWebRoute = CurrentPath;
         UpdateShift();
+        _ = InvokeAsync(RefreshBackupAlertsAsync);
     }
 
     private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
@@ -197,7 +248,11 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        await RefreshBackupAlertsAsync();
+    });
 
     private async Task RecheckRightsAsync()
     {
@@ -209,6 +264,7 @@
             // Changed rights re-render the shell, which hands them to the
             // Windows pages (ShowNative); a disabled account is signed out.
             await Session.RefreshAsync();
+            await RefreshBackupAlertsAsync();
         }
         catch (Exception ex)
         {

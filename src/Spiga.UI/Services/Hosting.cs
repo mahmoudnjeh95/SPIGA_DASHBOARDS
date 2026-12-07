@@ -260,6 +260,10 @@ public static class SpigaServices
             new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, sp.GetRequiredService<SettingsService>()));
         services.AddSingleton<PlantData>();
         services.AddSingleton<IPlantReferential>(sp => sp.GetRequiredService<PlantData>());
+        // Administrators' backup alert: the web site gives what to check
+        // (Spiga:BackupMonitor); elsewhere nothing is checked.
+        services.TryAddSingleton(new BackupMonitorOptions());
+        services.AddSingleton(sp => new BackupMonitor(sp.GetRequiredService<BackupMonitorOptions>(), appDb, production, sp.GetRequiredService<TimeProvider>()));
 
         services.AddScoped<ClientInfo>();
         services.AddScoped<AuthService>();

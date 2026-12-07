@@ -127,3 +127,22 @@ The PCs' logins keep working after a restore on the same server.
   it, for example to a disk failure, theft or ransomware. Set `-CopyTo` to
   a NAS or share, and keep an offline copy now and then (for example a USB
   drive once a week).
+
+## Alert on the web dashboard
+
+Signed-in **administrators** see a « Sauvegardes (n) » button in the top bar
+of the web dashboard when a backup is late (older than 7 h) or missing:
+
+- `spiga_suivi` and `stats_copy`: last full backup in the web server's SQL
+  Server history (`msdb`);
+- `stats`: last full backup in the Stiavelli PC's history, read through the
+  site's `spiga_dash` login;
+- the copies of `stats` received in `C:\SpigaStatsBackups\stats`.
+
+Settings: `Spiga:BackupMonitor` in `src/Spiga.Web/appsettings.json`. It is
+read at most every 5 minutes. The site's account must be able to list the
+copies folder (names and dates only, not the files' contents):
+
+```powershell
+icacls C:\SpigaStatsBackups\stats /grant "IIS APPPOOL\SpigaWeb:(RD)"
+```
