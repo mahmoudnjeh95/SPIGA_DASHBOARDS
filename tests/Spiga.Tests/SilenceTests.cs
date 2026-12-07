@@ -89,6 +89,32 @@ public class SilenceTests
         Assert.InRange(Trs(planned)!.Value, 81, 85);
     }
 
+    // "Pas de production prévue" set from the day before to next week: the
+    // line coming back to work inside it counts (run time, bags, TRS), its
+    // stops in it stay out of the TRS.
+    [Fact]
+    public async Task Production_inside_a_long_no_production_window_counts_and_its_stops_do_not()
+    {
+        using var live = Plant();
+        using var app = new TestApp();
+        var unplanned = await DayAsync(live, app);
+
+        await new PlanningRepository(app.AppData, live.Factory).SaveQualificationAsync(new StopQualification
+        {
+            MachineId = "RIC1", StopStart = Day.AddDays(-1), StopEnd = Day.AddHours(8), ExpectedEnd = Day.AddDays(7),
+            ShiftDate = Day.AddDays(-1), ShiftId = 1, Team = "Equipe A", CauseCode = "NOPLAN",
+        });
+        var day = await DayAsync(live, app);
+
+        // Same production, same run time: nothing of it is planned.
+        Assert.Equal(unplanned.Sum(b => b.TotalBags), day.Sum(b => b.TotalBags));
+        Assert.Equal(unplanned.Sum(b => b.RunMinutes), day.Sum(b => b.RunMinutes), 3);
+        Assert.All(day.Where(b => b.RunMinutes >= 59), b => Assert.Equal(0, b.PlannedStopMinutes));
+        // Only the stopped 08:00 -> 20:02 is planned: TRS on the hours it was required to run.
+        Assert.Equal(day.Sum(b => b.ObservedMinutes - b.RunMinutes), day.Sum(b => b.PlannedStopMinutes), 3);
+        Assert.InRange(Trs(day)!.Value, 81, 85);
+    }
+
     [Fact]
     public async Task A_line_still_silent_is_stopped_up_to_now()
     {
