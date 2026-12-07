@@ -56,6 +56,13 @@ var appDb = !string.IsNullOrWhiteSpace(appConnection)
     : AppDbOptions.ForSqliteFile(builder.Configuration["Spiga:AppDatabase:SqliteFile"]
         ?? Path.Combine(Path.GetDirectoryName(DatabasePathResolver.ResolveSqlitePath())!, "spiga_suivi.db"));
 
+// Administrators' backup alert: what tools\db-backup backs up on this server
+// and on the Stiavelli PC. Checked only against SQL Server (on site).
+var backupMonitor = builder.Configuration.GetSection("Spiga:BackupMonitor").Get<BackupMonitorOptions>() ?? new BackupMonitorOptions();
+if (appDb.Provider != AppDbProvider.SqlServer)
+    backupMonitor = new BackupMonitorOptions();
+builder.Services.AddSingleton(backupMonitor);
+
 builder.Services.AddScoped<ISessionStore, Spiga.Web.BrowserSessionStore>();
 builder.Services.AddSpigaSuivi(appDb, production, productionSettings);
 builder.Services.AddSingleton<IDesktopBridge, NoDesktop>();

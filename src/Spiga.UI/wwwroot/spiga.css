@@ -190,6 +190,18 @@ body { font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; }
     border-radius: 999px; padding: 4px 13px; font-size: 14px; font-weight: 600; color: var(--fg2);
 }
 .sp { flex: 1; }
+/* Administrators' backup alert in the top bar, its list under it. */
+.notif { position: relative; display: inline-flex; }
+.bar.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.bar.warn:hover:not(:disabled) { background: var(--warn-soft); border-color: var(--warn); }
+.notif-panel {
+    position: absolute; top: calc(100% + 8px); right: 0; z-index: 10; width: min(420px, 90vw);
+    display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+    background: var(--tile); color: var(--fg); border: 1px solid var(--soft); border-left: 4px solid var(--warn);
+    border-radius: 12px; box-shadow: var(--shadow-lg); font-size: 14px; white-space: normal;
+}
+.notif-item b { color: var(--warn); }
+.notif-panel small { color: var(--fg3); }
 .view { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 22px; }
 /* Page transition: each block of a screen rises in, one after the other. */
 .view > * { animation: sp-rise .6s var(--ease) backwards; } /* backwards: no stacking context left once done (the chart modal) */
