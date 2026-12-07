@@ -201,7 +201,9 @@ foreach ($db in $Databases) {
         $result.copied = $false
         $target = $null
         try {
-            New-Item -ItemType Directory -Force -Path $CopyTo | Out-Null
+            # New-Item -Force fails on a share root (\\server\share) in
+            # Windows PowerShell 5.1, even when the share is there.
+            if (-not (Test-Path -LiteralPath $CopyTo)) { New-Item -ItemType Directory -Path $CopyTo | Out-Null }
             $target = Join-Path $CopyTo (Split-Path $file -Leaf)
             Copy-Item -LiteralPath $file -Destination $target -Force
             Copy-Item -LiteralPath "$file.sha256" -Destination "$target.sha256" -Force
