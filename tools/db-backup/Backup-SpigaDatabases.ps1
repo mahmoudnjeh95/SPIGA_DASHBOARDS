@@ -43,6 +43,11 @@ param(
     [ValidateRange(0, 3650)][int]$KeepDaily = 7,
     # Optional second copy off the server: \\server\share\folder.
     [string]$CopyTo = '',
+    # First refresh the local copy of the Stiavelli database (stats, on another
+    # PC where the SPIGA login can only read) with Copy-StatsDatabase.ps1, then
+    # back up that copy like the others. Add its name to -Databases.
+    [switch]$CopyStats,
+    [string]$StatsCopyDatabase = 'stats_copy',
     [int]$TimeoutSeconds = 3600
 )
 
@@ -138,7 +143,26 @@ try {
 $compression = if ($edition -match 'Enterprise|Standard|Developer') { ', COMPRESSION' } else { '' }
 if ($edition) { Write-Log "Edition: $edition$(if ($compression) { ' (compressed backups)' } else { ' (no backup compression)' })" }
 
+# Refresh the copy of stats. If it fails, the previous copy is kept but not
+# backed up again: the older backups of it stay, and the run is reported failed.
+$copyError = $null
+if ($CopyStats -and $edition) {
+    try {
+        & (Join-Path $PSScriptRoot 'Copy-StatsDatabase.ps1') -SqlInstance $SqlInstance -TargetDatabase $StatsCopyDatabase -LogFile $logFile
+        if ($LASTEXITCODE -ne 0) { $copyError = 'copy of stats failed (see the log)' }
+    } catch {
+        $copyError = "copy of stats failed: $($_.Exception.Message)"
+        Write-Log "[copy] FAILED: $($_.Exception.Message)" 'ERROR'
+    }
+}
+
 foreach ($db in $Databases) {
+    if ($copyError -and $db -eq $StatsCopyDatabase) {
+        $results += [ordered]@{ database = $db; ok = $false; file = $null; sizeMB = $null; sha256 = $null; copied = $null; error = $copyError }
+        $failed++
+        Write-Log "[$db] not backed up: $copyError ; older backups kept" 'ERROR'
+        continue
+    }
     $result = [ordered]@{ database = $db; ok = $false; file = $null; sizeMB = $null; sha256 = $null; copied = $null; error = $null }
     $results += $result
     if (-not $edition) { $result.error = 'no connection'; $failed++; continue }
@@ -177,7 +201,9 @@ foreach ($db in $Databases) {
         $result.copied = $false
         $target = $null
         try {
-            New-Item -ItemType Directory -Force -Path $CopyTo | Out-Null
+            # New-Item -Force fails on a share root (\\server\share) in
+            # Windows PowerShell 5.1, even when the share is there.
+            if (-not (Test-Path -LiteralPath $CopyTo)) { New-Item -ItemType Directory -Path $CopyTo | Out-Null }
             $target = Join-Path $CopyTo (Split-Path $file -Leaf)
             Copy-Item -LiteralPath $file -Destination $target -Force
             Copy-Item -LiteralPath "$file.sha256" -Destination "$target.sha256" -Force

@@ -52,6 +52,33 @@ SQL Server service, because a backup contains the application's accounts.
 
 Run the install again to change a setting.
 
+### The Stiavelli database (`stats`)
+
+`stats` is not on the web server: it is on the Stiavelli PC
+(`10.16.37.250\SQLEXPRESS`), where the SPIGA login (`spiga_dash`) can only
+read. It cannot run `BACKUP DATABASE` there, and that PC accepts neither file
+sharing nor remote PowerShell from the web server. So on the web server:
+
+```powershell
+.\Install-SpigaBackup.ps1 -Databases spiga_suivi -CopyStats -RunNow
+```
+
+Before each backup, `Copy-StatsDatabase.ps1` copies every table of `stats`
+(same columns, identity values and primary keys) into a local database
+**`stats_copy`**, using the connection string of
+`C:\inetpub\SpigaWeb\appsettings.Production.json`. Each table's row count is
+checked against the source. Only when every table succeeded is the previous
+`stats_copy` replaced. `stats_copy` is then backed up, verified and kept like
+the other databases. If the copy fails, the older backups of `stats_copy`
+stay and the run is reported as failed. The full copy takes about 20 s.
+
+This protects the **data**. It is not an image of the Stiavelli database:
+views, procedures, secondary indexes, defaults and users are not copied (the
+read-only login cannot read the view `ProductionLots`). To bring data back,
+restore a `stats_copy_*.bak` under another name and copy the rows needed into
+`stats`, with an account that can write there. A real backup of `stats` needs
+this tool installed on the Stiavelli PC itself, by its administrator.
+
 **Network share in a workgroup (no domain):** SYSTEM cannot log on to the
 share. Create a local account with the same name and password on the server
 and on the NAS, then pass it with `-RunAs .\spigabackup`. The installer asks
