@@ -32,8 +32,9 @@ public class ProductionBucket
     public long BagsIndeterminate { get; set; }
     public long MetalRejects { get; set; }
 
-    // Minutes covered by snapshot intervals in this bucket, and the part of
-    // them in which the line produced bags (Disponibilite / Performance inputs).
+    // Minutes covered by snapshot intervals in this bucket (and by silences
+    // without any snapshot, as stopped time), and the part of them in which
+    // the line produced bags (Disponibilite / Performance inputs).
     public double ObservedMinutes { get; set; }
     public double RunMinutes { get; set; }
 

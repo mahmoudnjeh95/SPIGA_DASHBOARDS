@@ -651,6 +651,22 @@ HAVING MAX(isl.t1) > @from AND MIN(isl.t0) < @to";
         // so the stop shows while it lasts, not only once the line is back.
         // A line that never wrote a snapshot since DataStartDate gets nothing.
         var until = to < DateTime.Now ? to : DateTime.Now;
+
+        // A silence that started before the snapshots read (more than
+        // SnapshotMargin before from) and ended inside the range: the query
+        // has no interval for it (RIC1 silent from 04/12 17:53 to 07/12 11:09,
+        // read for 07/12 only). Ending at or after until, the "no data until
+        // now" below covers it.
+        var readFrom = from - SnapshotMargin < _settings.DataStartDate ? _settings.DataStartDate : from - SnapshotMargin;
+        foreach (var edge in (await EdgesAsync(connection, machineIds, readFrom, readFrom)).Values)
+        {
+            if (edge.Prev is not { } before || edge.Next is not { } back || back.Time >= until || back.Time <= from
+                || (back.Time - before.Time).TotalSeconds <= NoDataSeconds)
+                continue;
+            var state = MovedAcross(before, back) ? LineState.Unplaced : LineState.NoData;
+            segments.Add(new LineSegment { MachineId = edge.MachineId, State = state, StartTime = before.Time, EndTime = back.Time });
+        }
+
         var lastSnapshots = (await connection.QueryAsync<(string MachineId, DateTime? Last)>(new CommandDefinition($@"
 SELECT m.MachineId,
        (SELECT MAX(p.tempo_fine) FROM produzione p
@@ -810,7 +826,8 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
 
         var readFrom = from - SnapshotMargin < dataStart ? dataStart : from - SnapshotMargin;
         var readTo = to + SnapshotMargin;
-        var planned = PlannedOverlapSql(await LoadPlannedStopsAsync(readFrom, readTo), readFrom, readTo,
+        var plannedWindows = await LoadPlannedStopsAsync(readFrom, readTo);
+        var planned = PlannedOverlapSql(plannedWindows, readFrom, readTo,
             "sc.numero_linea", "sc.e_rel", "sc.dur");
 
         var sql = $@"
@@ -850,7 +867,9 @@ dl AS (
     SELECT g.numero_linea, g.ID_produzione, g.progressivo, g.codice_articolo, g.target, g.media, g.tempo_fine, g.gap,
            {d.SecondOfDay("g.tempo_fine")} AS e_sec,
            {(planned == "0" ? "0" : d.Seconds("@readFrom", "g.tempo_fine"))} AS e_rel,
-           -- Observed time: 0 without a known baseline or past MaxIntervalSeconds.
+           -- Observed time: 0 without a known baseline or past MaxIntervalSeconds
+           -- (a frozen counter across such a silence is added as stopped time
+           -- after this query, see ProductionSilence).
            g.known * CASE WHEN g.gap > {MaxIntervalSeconds} THEN 0 ELSE g.gap END AS dur,
 {deltas}
     FROM g
@@ -948,6 +967,8 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
         foreach (var p in raw.Parts)
             // CHAR(4) numero_linea comes back padded if a code is ever shorter.
             p.MachineId = p.MachineId.TrimEnd();
+        // Time without any snapshot: stopped, unless planned (ProductionSilence).
+        await AddSilenceAsync(connection, raw, machines, size, from, to, plannedWindows);
         if (includeWeights)
         {
             raw.Lots = await LoadLotsAsync(connection, d, lineFilter, size, parameters, raw.Parts);

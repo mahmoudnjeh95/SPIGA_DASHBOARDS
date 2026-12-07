@@ -19,7 +19,8 @@ namespace SpigaDashboards.App.Data;
 // used while its fingerprint still matches, checked with two light queries
 // on the day: its snapshots (count, last row, total bags; StatsViewer
 // catching up late changes them), its lots (uploaded late), the planned
-// stops of Planification, the planned breaks and the product table. Any
+// stops of Planification, the line's silences (ProductionSilence), the
+// planned breaks and the product table. Any
 // trouble (table missing, no rights, server down): the day is read from the
 // production database as before.
 public partial class ProductionRepository
@@ -27,7 +28,8 @@ public partial class ProductionRepository
     // Bump when the bucket query or its constants change: every stored day
     // is then read again once.
     // 2: no media_totale after a target change (DropMixedRunAveragesAsync).
-    private const int StoredDayVersion = 2;
+    // 3: time without any snapshot counted as stopped (ProductionSilence).
+    private const int StoredDayVersion = 3;
 
     // The application database has no ProductionDayCache (older version) or
     // refused it: not tried again until ResetConnections.
@@ -209,6 +211,7 @@ GROUP BY SUBSTRING(l.ID_produzione, 1, 4)", parameters))
 
         var products = await ProductsHashAsync(connection, d);
         var planned = await LoadPlannedStopsAsync(readFrom, readTo);
+        var silences = await SilenceMarksAsync(ids, from, to);
         var breaks = string.Join(",", BreakSchedule.DayWindows(_settings.PlannedBreaks).Select(w => $"{w.Start}-{w.End}"));
         var common = string.Join("|", StoredDayVersion, size, includeWeights, _settings.DataStartDate.ToString("O", CultureInfo.InvariantCulture),
             breaks, products);
@@ -222,7 +225,8 @@ GROUP BY SUBSTRING(l.ID_produzione, 1, 4)", parameters))
                 .Where(w => string.Equals(w.MachineId.Trim(), id, StringComparison.OrdinalIgnoreCase))
                 .Select(w => $"{w.Start:yyyyMMddHHmmss}-{w.End:yyyyMMddHHmmss}")
                 .Order(StringComparer.Ordinal));
-            var text = string.Join("|", common, id.ToUpperInvariant(), s?.N ?? 0, s?.Last ?? 0, s?.Total ?? 0, l?.N ?? 0, l?.Total ?? 0, windows);
+            var text = string.Join("|", common, id.ToUpperInvariant(), s?.N ?? 0, s?.Last ?? 0, s?.Total ?? 0, l?.N ?? 0, l?.Total ?? 0, windows,
+                silences.GetValueOrDefault(id, ""));
             result[id] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
         }
         return result;
