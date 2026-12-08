@@ -7,8 +7,8 @@
 
 <section class="card dk-head plain">
     <div class="dk-title">
-        <span class="pre">@(Slide.Cumulative ? "Cumul usine · mois en cours" : "Vue usine")</span>
-        <h2>Toutes les lignes</h2>
+        <span class="pre">@(Slide.Cumulative ? $"Cumul {Slide.Scope} · mois en cours" : $"Vue {Slide.Scope}")</span>
+        <h2>@(Slide.Selection ? "Machines choisies" : "Toutes les lignes")</h2>
         <p class="dk-sub">
             <b>@Slide.PeriodLabel</b>
             @if (Slide.FilterLabel.Length > 0)
@@ -27,7 +27,7 @@
 </section>
 
 <div class="row dk-kpis">
-    <KpiTile Label="@(Slide.Cumulative ? "TRS usine du mois" : "TRS usine")" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
+    <KpiTile Label="@(Slide.Cumulative ? $"TRS {Slide.Scope} du mois" : $"TRS {Slide.Scope}")" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
     <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Machines en marche" Value="@($"{Slide.Running} / {Slide.Lines.Sum(l => l.Machines.Count)}")" />
@@ -63,7 +63,7 @@
 @if (Slide.Postes.Count > 0)
 {
     <section class="card tv-break">
-        <h2>TRS usine par poste et par équipe@(Slide.Cumulative ? " · cumul du mois" : "")</h2>
+        <h2>TRS @Slide.Scope par poste et par équipe@(Slide.Cumulative ? " · cumul du mois" : "")</h2>
         <div class="tbl-wrap">
             <table class="t dk-pack">
                 <thead>
@@ -94,8 +94,8 @@
     </section>
 
     <div class="dk-charts">
-        <section class="card">@DeckChartView.Render("TRS usine par équipe", "plant-trs-team", Slide.TeamChart)</section>
-        <section class="card">@DeckChartView.Render("TRS usine par poste", "plant-trs-poste", Slide.PosteChart)</section>
+        <section class="card">@DeckChartView.Render($"TRS {Slide.Scope} par équipe", "plant-trs-team", Slide.TeamChart)</section>
+        <section class="card">@DeckChartView.Render($"TRS {Slide.Scope} par poste", "plant-trs-poste", Slide.PosteChart)</section>
     </div>
 }
 

@@ -1,8 +1,10 @@
-@* « Mes diapositives »: the slides shown, their order and durations, for this
-   account (dashboard and Écran TV) or this hall screen; the plant's settings
-   (Paramètres > Affichage) do not change. Moved by drag and drop or the
-   arrows. Nothing changes until « Enregistrer ». Échap or a click outside
-   closes it. *@
+@* « Mes diapositives »: the machines shown (« Mes machines »: the slides,
+   lines and plant figures follow them), the stop ticker, and the slides
+   shown, their order and durations, for this account (dashboard and Écran
+   TV) or this hall screen; the plant's settings (Paramètres > Affichage) do
+   not change. Moved by drag and drop or the arrows. Nothing changes until
+   « Enregistrer ». Échap or a click outside closes it. Owner: set by an
+   administrator for another account (Accès). *@
 @using SpigaDashboards.App.ViewModels.Slides
 @using SpigaDashboards.App.Models
 
@@ -11,12 +13,42 @@
         <div class="sp-pick-head">
             <div>
                 <h2>@Title</h2>
-                <p>@(Screen
+                <p>@(Owner != null
+                    ? $"Pour le compte {Owner} seulement (tableau de bord et écran TV). Les autres comptes et écrans ne changent pas."
+                    : Screen
                     ? "Pour cet écran seulement. Les autres écrans et les comptes ne changent pas."
                     : "Pour votre compte seulement (tableau de bord et écran TV). Les autres comptes et écrans ne changent pas.")</p>
             </div>
             <button type="button" class="bar small" @onclick="OnClose" aria-label="Fermer">✕</button>
         </div>
+        <details class="sp-mach" open="@_machinesOpen">
+            <summary>
+                <b>Machines affichées</b>
+                <span>@(_ticked.Count == Machines.Count ? "toutes" : $"{_ticked.Count} / {Machines.Count}")</span>
+            </summary>
+            <p class="nd">TRS, production, synthèses, vue et cumul ne comptent que les machines cochées.</p>
+            <div class="sp-mach-tools">
+                <button type="button" class="link" @onclick="() => SetMachines(Machines.Select(m => m.MachineId))">Toutes</button>
+                <label class="check"><input type="checkbox" @bind="_showTicker" /> Bandeau des arrêts sur les diapositives machine</label>
+            </div>
+            <div class="sp-mach-groups">
+                @foreach (var group in Groups)
+                {
+                    var ids = group.Machines.Select(m => m.MachineId).ToList();
+                    var on = ids.Count(id => _ticked.Contains(id));
+                    <div class="sp-mach-group" style="--lc:@group.Color">
+                        <label class="check sp-mach-line">
+                            <input type="checkbox" checked="@(on == ids.Count)" @onchange="e => TickMany(ids, e.Value is true)" />
+                            <i class="dk-lc small" aria-hidden="true"></i>@group.Name
+                        </label>
+                        @foreach (var m in group.Machines)
+                        {
+                            <label class="check"><input type="checkbox" checked="@_ticked.Contains(m.MachineId)" @onchange="e => TickMany(new[] { m.MachineId }, e.Value is true)" /> @m.MachineName</label>
+                        }
+                    </div>
+                }
+            </div>
+        </details>
         <div class="sp-pick-tools">
             <button type="button" class="link" @onclick="() => _rows.ForEach(r => r.Enabled = true)">Toutes</button>
             <button type="button" class="link" @onclick="() => _rows.ForEach(r => r.Enabled = false)">Aucune</button>
@@ -42,7 +74,11 @@
                 </div>
             }
         </div>
-        @if (Shown == 0)
+        @if (_ticked.Count == 0)
+        {
+            <p class="sp-pick-warn">Choisissez au moins une machine.</p>
+        }
+        else if (Shown == 0)
         {
             <p class="sp-pick-warn">Choisissez au moins une diapositive.</p>
         }
@@ -51,24 +87,31 @@
             <p class="sp-pick-warn">@problem</p>
         }
         <div class="q-actions">
-            <button type="button" class="bar acc" disabled="@(Shown == 0 || _saving)" @onclick="SaveAsync">Enregistrer</button>
+            <button type="button" class="bar acc" disabled="@(Shown == 0 || _ticked.Count == 0 || _saving)" @onclick="SaveAsync">Enregistrer</button>
             <button type="button" class="bar" @onclick="OnClose">Annuler</button>
         </div>
     </div>
 </div>
 
 @code {
-    // Every slide the account may see, without the page's filters, in the
-    // plant's order.
-    [Parameter, EditorRequired] public List<SlideDescriptor> Plant { get; set; } = new();
+    // Every machine the account may see (its scope), in deck order, and the
+    // lines that group them in the checklist.
+    [Parameter, EditorRequired] public IReadOnlyList<Machine> Machines { get; set; } = Array.Empty<Machine>();
+    [Parameter, EditorRequired] public IReadOnlyList<DashboardLine> Lines { get; set; } = Array.Empty<DashboardLine>();
+    // The slides offered for these machines, without the page's filters, in
+    // the plant's order.
+    [Parameter, EditorRequired] public Func<IReadOnlyList<Machine>, List<SlideDescriptor>> DeckFor { get; set; } = _ => new();
     [Parameter, EditorRequired] public SlideChoice Choice { get; set; } = new();
-    [Parameter, EditorRequired] public Func<SlideDescriptor, string> LabelOf { get; set; } = s => s.Key;
+    // Name of a slide; true = fewer machines than offered (« sélection »).
+    [Parameter, EditorRequired] public Func<SlideDescriptor, bool, string> LabelOf { get; set; } = (s, _) => s.Key;
     [Parameter, EditorRequired] public Func<SlideDescriptor, double> PlantSeconds { get; set; } = _ => 0;
 
     // A hall screen, not an account.
     [Parameter] public bool Screen { get; set; }
+    // Set by an administrator: the account's login.
+    [Parameter] public string? Owner { get; set; }
     [Parameter] public string? Error { get; set; }
-    [Parameter] public EventCallback<List<SlideSetting>> OnSave { get; set; }
+    [Parameter] public EventCallback<SlidePickResult> OnSave { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
     private sealed class Row
@@ -87,27 +130,120 @@
     private bool _saving;
     private string? _problem;
 
-    private string Title => Screen ? "Diapositives de cet écran" : "Mes diapositives";
+    private readonly HashSet<string> _ticked = new(StringComparer.OrdinalIgnoreCase);
+    private bool _showTicker = true;
+    // Open when the panel comes up with a selection (set once: a click never folds it).
+    private bool _machinesOpen;
+    // The slides for the machines ticked; rows met before keep what was set
+    // on them when their machine comes back.
+    private List<SlideDescriptor> _plant = new();
+    private readonly Dictionary<string, Row> _known = new();
+
+    private string Title => Owner != null ? $"Écran du compte {Owner}" : Screen ? "Diapositives de cet écran" : "Mes diapositives";
+
+    private List<Machine> TickedMachines => Machines.Where(m => _ticked.Contains(m.MachineId)).ToList();
+    private bool Narrowed => _ticked.Count < Machines.Count;
+
+    private sealed record Group(string Name, string Color, List<Machine> Machines);
+
+    // The lines with a machine offered, then the machines in no line.
+    private IEnumerable<Group> Groups
+    {
+        get
+        {
+            var inLine = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in Lines)
+            {
+                var machines = Machines.Where(m => line.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase)).ToList();
+                inLine.UnionWith(machines.Select(m => m.MachineId));
+                if (machines.Count > 0)
+                    yield return new Group(line.Label, WebDeck.ColorOf(Lines, line.Name), machines);
+            }
+            var others = Machines.Where(m => !inLine.Contains(m.MachineId)).ToList();
+            if (others.Count > 0)
+                yield return new Group("Autres machines", "var(--fg3)", others);
+        }
+    }
     private int Shown => _rows.Count(r => r.Enabled);
 
     // État des machines stays the first slide (WebDeck.Arrange).
     private static bool Pinned(Row row) => row.Key == StatusSlideDescriptor.SlideKey;
 
-    protected override void OnInitialized() => Load(Choice);
-
-    private void Load(SlideChoice choice) => _rows = choice.Arrange(Plant).Select(s => new Row
+    protected override void OnInitialized()
     {
-        Key = s.Key,
-        Label = LabelOf(s),
-        DefaultSeconds = PlantSeconds(s).ToString("0", CultureInfo.InvariantCulture),
-        Enabled = !choice.IsHidden(s.Key),
-        Duration = choice.SecondsOf(s.Key)?.ToString(CultureInfo.InvariantCulture) ?? "",
-    }).ToList();
+        Load(Choice);
+        _machinesOpen = Narrowed;
+    }
+
+    private void Load(SlideChoice choice)
+    {
+        _ticked.Clear();
+        _ticked.UnionWith(choice.MachinesOf(Machines).Select(m => m.MachineId));
+        _showTicker = choice.ShowTicker;
+        _known.Clear();
+        _plant = DeckFor(TickedMachines);
+        _rows = choice.Arrange(_plant).Select(s => RowOf(s, choice)).ToList();
+    }
+
+    private Row RowOf(SlideDescriptor s, SlideChoice choice)
+        => _known[s.Key] = new Row
+        {
+            Key = s.Key,
+            Label = LabelOf(s, Narrowed),
+            DefaultSeconds = PlantSeconds(s).ToString("0", CultureInfo.InvariantCulture),
+            Enabled = !choice.IsHidden(s.Key),
+            Duration = choice.SecondsOf(s.Key)?.ToString(CultureInfo.InvariantCulture) ?? "",
+        };
 
     private void Reset()
     {
         _problem = null;
         Load(new SlideChoice());
+    }
+
+    private void SetMachines(IEnumerable<string> ids)
+    {
+        _ticked.Clear();
+        _ticked.UnionWith(ids);
+        Reshape();
+    }
+
+    private void TickMany(IEnumerable<string> ids, bool on)
+    {
+        foreach (var id in ids)
+            if (on)
+                _ticked.Add(id);
+            else
+                _ticked.Remove(id);
+        Reshape();
+    }
+
+    // The slides of the machines now ticked: those still there keep their
+    // place, the others come back after the slide they follow by default.
+    private void Reshape()
+    {
+        _problem = null;
+        if (_ticked.Count == 0)
+        {
+            _plant = new();
+            _rows = new();
+            return;
+        }
+        _plant = DeckFor(TickedMachines);
+        var keys = _plant.Select(s => s.Key).ToHashSet();
+        var rows = _rows.Where(r => keys.Contains(r.Key)).ToList();
+        for (var i = 0; i < _plant.Count; i++)
+        {
+            var slide = _plant[i];
+            if (rows.Any(r => r.Key == slide.Key))
+                continue;
+            var row = _known.TryGetValue(slide.Key, out var met) ? met : RowOf(slide, Choice);
+            var after = i == 0 ? -1 : rows.FindIndex(r => r.Key == _plant[i - 1].Key);
+            rows.Insert(after + 1, row);
+        }
+        // « Vue usine » / « Vue sélection » as the machines say.
+        _rows = rows.Select(r => _plant.First(s => s.Key == r.Key) is var s && LabelOf(s, Narrowed) == r.Label ? r
+            : _known[r.Key] = new Row { Key = r.Key, Label = LabelOf(s, Narrowed), DefaultSeconds = r.DefaultSeconds, Enabled = r.Enabled, Duration = r.Duration }).ToList();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -155,8 +291,18 @@
             }
             settings.Add(new SlideSetting { Key = row.Key, Enabled = row.Enabled, DurationSeconds = seconds });
         }
+        List<string> machines;
+        try
+        {
+            machines = SlideChoice.MachinesKept(Machines, _ticked);
+        }
+        catch (RuleViolationException ex)
+        {
+            _problem = ex.Message;
+            return;
+        }
         _saving = true;
-        await OnSave.InvokeAsync(settings);
+        await OnSave.InvokeAsync(new SlidePickResult(_plant, settings, machines, _showTicker));
         _saving = false;
     }
 

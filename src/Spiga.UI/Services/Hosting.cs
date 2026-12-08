@@ -291,6 +291,7 @@ public static class SpigaServices
         services.AddScoped<PlanningBoardService>();
         services.AddScoped<DashboardDeckService>();
         services.AddScoped<ScreenDocumentService>();
+        services.AddScoped<AccountScreenService>();
         services.AddScoped<ProductionHistoryService>();
         services.AddScoped<StationSettingsEditor>();
         services.AddScoped<UiState>();

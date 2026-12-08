@@ -76,8 +76,10 @@ public static class WebDeck
     // those the filters keep: a line's planned machines only come with the
     // whole line. Machines in no line come after the lines, by sector.
     // document: the imported document's slide, after the machines (as on the kiosk).
+    // selection: `all` is the account's « Mes machines », not every machine
+    // it may see: a line none of them is in stays out, planned machines too.
     public static List<SlideDescriptor> Default(IReadOnlyList<Machine> all, IReadOnlyList<Machine> shown, IReadOnlyList<DashboardLine> lines,
-        bool document = false)
+        bool document = false, bool selection = false)
     {
         var shownIds = shown.Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var allIds = all.Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -86,7 +88,7 @@ public static class WebDeck
             var known = line.MachineIds.Where(allIds.Contains).ToList();
             var ids = known.Where(shownIds.Contains).ToList();
             // A line with nothing shown keeps nothing, planned machines included.
-            var whole = ids.Count == known.Count && (ids.Count > 0 || shown.Count == all.Count);
+            var whole = ids.Count == known.Count && (ids.Count > 0 || shown.Count == all.Count && !selection);
             return (Line: line, Ids: ids, Planned: whole ? line.PlannedMachines : (IReadOnlyList<string>)Array.Empty<string>());
         }).ToList();
 
@@ -136,9 +138,12 @@ public static class WebDeck
         return slides;
     }
 
-    // Name of a slide (deck bar, dots, Paramètres).
-    public static string Label(SlideDescriptor slide, Func<string, string> machineName, IReadOnlyList<DashboardLine> lines) => slide switch
+    // Name of a slide (deck bar, dots, Paramètres). selection: the account
+    // shows some machines only (« Mes machines »): no « usine » then.
+    public static string Label(SlideDescriptor slide, Func<string, string> machineName, IReadOnlyList<DashboardLine> lines, bool selection = false) => slide switch
     {
+        PlantSlideDescriptor when selection => "Vue sélection - machines choisies",
+        PlantMonthSlideDescriptor when selection => "Cumul sélection - mois en cours",
         StatusSlideDescriptor => "État des machines - toutes les lignes",
         LineSlideDescriptor l => $"{DashboardLine.LabelOf(l.Line)} - Vue d'ensemble",
         LineSynthesisSlideDescriptor s => $"Synthèse - {DashboardLine.LabelOf(s.Line)}",

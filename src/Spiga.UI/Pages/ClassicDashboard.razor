@@ -209,7 +209,9 @@ else
 
     @if (_picking)
     {
-        <SlidePicker Plant="_all" Choice="_choice" LabelOf="LabelOf" PlantSeconds="Deck.SecondsFor" Screen="Session.IsScreen" Error="@_pickError" OnSave="SaveSlidesAsync" OnClose="() => _picking = false" />
+        <SlidePicker Machines="_offered" Lines="Deck.Lines" DeckFor="m => Deck.Deck(m, new DashboardFilter(), _hasDocument, m.Count < _offered.Count)" Choice="_choice"
+                     LabelOf="(s, narrowed) => WebDeck.Label(s, NameOf, Deck.Lines, narrowed)" PlantSeconds="Deck.SecondsFor" Screen="Session.IsScreen"
+                     Error="@_pickError" OnSave="SaveSlidesAsync" OnClose="() => _picking = false" />
     }
 
     @if (_slides.Count == 0 && !_loading)
@@ -229,7 +231,7 @@ else
             @switch (_content)
             {
                 case MachineSlide machine:
-                    <MachineSlideView Slide="machine" />
+                    <MachineSlideView Slide="machine" ShowTicker="_choice.ShowTicker" />
                     break;
                 case SynthesisSlide synthesis:
                     <SynthesisSlideView Slide="synthesis" OnPeriod="SetSynthesisPeriodAsync" />
@@ -367,7 +369,12 @@ else
         _shiftLabel = label;
     }
 
+    // Every machine the account may see (_offered), and those it shows
+    // (« Mes machines », _choice.Machines): the deck, the filters, the lines
+    // and the plant figures are worked out over _machines alone.
+    private List<Machine> _offered = new();
     private List<Machine> _machines = new();
+    private bool _narrowed;
     private List<SlideDescriptor> _slides = new();
 
     // « Mes diapositives »: the choice of the account (of this PC's window on
@@ -399,7 +406,7 @@ else
 
     private List<SpigaDashboards.App.Models.DashboardLine> SectorLines
         => Deck.Lines.Where(l => (_sector == null || l.Sector == _sector)
-                                 && (l.PlannedMachines.Count > 0 || _machines.Any(m => l.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))))
+                                 && (l.PlannedMachines.Count > 0 && !_narrowed || _machines.Any(m => l.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))))
             .ToList();
 
     private IEnumerable<Machine> SectorMachines => _machines.Where(m => (_sector == null || WebDeck.SectorOf(Deck.Lines, m) == _sector)
@@ -430,7 +437,17 @@ else
         }
     }
 
-    private string LabelOf(SlideDescriptor slide) => WebDeck.Label(slide, NameOf, Deck.Lines);
+    private string LabelOf(SlideDescriptor slide) => WebDeck.Label(slide, NameOf, Deck.Lines, _narrowed);
+
+    // The machines of the choice. True when they changed.
+    private bool ApplyMachines()
+    {
+        var machines = _choice.MachinesOf(_offered);
+        var changed = !machines.Select(m => m.MachineId).SequenceEqual(_machines.Select(m => m.MachineId));
+        _machines = machines;
+        _narrowed = machines.Count < _offered.Count;
+        return changed;
+    }
 
     private string MachinesLabel
     {
@@ -448,9 +465,10 @@ else
             return;
         var today = Deck.Now.Date;
         (_from, _to) = (today.AddDays(-7), today);
-        await Run(async () => _machines = await Deck.MachinesAsync(Actor));
+        await Run(async () => _offered = await Deck.MachinesAsync(Actor));
         await ReadDocumentAsync();
         await ReadChoiceAsync();
+        ApplyMachines();
         Rebuild();
         _canEditNote = DashboardDeckService.CanEditNote(Actor);
         await RefreshSideAsync();
@@ -523,11 +541,11 @@ else
     {
         var key = _slides.Count > _index ? _slides[_index].Key : null;
         // Every box unticked: nothing to show (no MachineIds would mean all).
-        _all = Deck.Deck(_machines, new DashboardFilter(), _hasDocument);
+        _all = Deck.Deck(_machines, new DashboardFilter(), _hasDocument, _narrowed);
         _chosen = _choice.Apply(_all, _all).Count;
         _chosenOut = _all.Count - _chosen;
         _slides = SectorMachines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>()
-            : _choice.Apply(Deck.Deck(_machines, Filter, _hasDocument), _all);
+            : _choice.Apply(Deck.Deck(_machines, Filter, _hasDocument, _narrowed), _all);
         _index = Math.Max(0, _slides.FindIndex(s => s.Key == key));
     }
 
@@ -618,6 +636,7 @@ else
             object? content = null;
             var (actor, filter, period, from, to) = (Actor, Filter, _period, (DateTime?)_from, (DateTime?)_to);
             var machines = _machines;
+            var narrowed = _narrowed;
             var synthesisPeriod = _synthesisPeriod;
             List<Machine> Of(IEnumerable<string> ids) => ids.Select(id => machines.FirstOrDefault(m => m.MachineId == id)).OfType<Machine>().ToList();
             List<(SpigaDashboards.App.Models.DashboardLine, IReadOnlyList<Machine>)> PlantLines(IEnumerable<string> names)
@@ -632,8 +651,8 @@ else
                     => await Deck.LineAsync(actor, line, Of(ld.MachineIds), ld.Planned, period, from, to, filter, cancel),
                 LineSynthesisSlideDescriptor sd when Deck.Line(sd.Line) is { } line
                     => await Deck.SynthesisAsync(actor, line, Of(sd.MachineIds), sd.Planned, synthesisPeriod, filter, cancel),
-                PlantSlideDescriptor pd => await Deck.PlantAsync(actor, PlantLines(pd.Lines), period, from, to, filter, cancel),
-                PlantMonthSlideDescriptor pm => await Deck.PlantAsync(actor, PlantLines(pm.Lines), period, from, to, filter, cancel, cumulative: true),
+                PlantSlideDescriptor pd => await Deck.PlantAsync(actor, PlantLines(pd.Lines), period, from, to, filter, cancel, selection: narrowed),
+                PlantMonthSlideDescriptor pm => await Deck.PlantAsync(actor, PlantLines(pm.Lines), period, from, to, filter, cancel, cumulative: true, selection: narrowed),
                 DocumentSlideDescriptor => await Documents.CurrentAsync(cancel),
                 _ => (object?)null,
             }, cancel));
@@ -735,12 +754,14 @@ else
         }
     }
 
-    // The slide shown goes on when it is still in the choice.
+    // The slide shown goes on when it is still in the choice (and its
+    // machines the same: other machines, other figures).
     private Task ApplyChoiceAsync()
     {
         var key = _slides.Count > _index ? _slides[_index].Key : null;
+        var machinesChanged = ApplyMachines();
         Rebuild();
-        if (_slides.Count <= _index || _slides[_index].Key != key)
+        if (machinesChanged || _slides.Count <= _index || _slides[_index].Key != key)
             return ShowAsync();
         _seconds = Deck.SecondsFor(_slides[_index], _choice);
         return Task.CompletedTask;
@@ -752,14 +773,14 @@ else
         _picking = true;
     }
 
-    private async Task SaveSlidesAsync(List<SlideSetting> rows)
+    private async Task SaveSlidesAsync(SlidePickResult picked)
     {
         _pickError = null;
         if (Session.Actor == null)
             return;
         try
         {
-            var choice = SlideChoice.Of(_all, rows, _choice);
+            var choice = picked.ChoiceAfter(_choice);
             await Deck.SaveSlideChoiceAsync(Actor, Client.Workstation, ScreenKind, choice);
             _choice = choice;
         }
@@ -795,7 +816,9 @@ else
                 if (!_noteEditing)
                     _noteDraft = note;
             }
-            var open = await Task.Run(() => Deck.UnqualifiedStopsAsync(actor));
+            // « Mes machines »: the stops of the machines shown here only.
+            var shown = _machines.Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var open = (await Task.Run(() => Deck.UnqualifiedStopsAsync(actor))).Where(s => shown.Contains(s.MachineId)).ToList();
             var keys = open.Select(s => $"{s.MachineId}|{s.Start:O}").ToHashSet();
             var isNew = keys.Any(k => !_alerted.Contains(k));
             _alerted.Clear();
@@ -970,5 +993,5 @@ else
         }
     }
 
-    private string NameOf(string machineId) => _machines.FirstOrDefault(m => m.MachineId == machineId)?.MachineName ?? machineId;
+    private string NameOf(string machineId) => _offered.FirstOrDefault(m => m.MachineId == machineId)?.MachineName ?? machineId;
 }
