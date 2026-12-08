@@ -217,9 +217,11 @@ public sealed partial class DashboardDeckService
 
     // Vue usine over the top-bar period; Cumul usine (cumulative) over the
     // month in progress, from its first day, whatever the top-bar period.
+    // selection: the machines are the account's « Mes machines », not the
+    // whole plant: « sélection » instead of « usine ».
     public async Task<PlantSlide> PlantAsync(Actor actor, IReadOnlyList<(DashboardLine Line, IReadOnlyList<Machine> Machines)> lines,
         DashboardPeriod period, DateTime? customFrom, DateTime? customTo, DashboardFilter filter, CancellationToken cancel = default,
-        bool cumulative = false)
+        bool cumulative = false, bool selection = false)
     {
         filter = ForActor(actor, filter);
         var repository = Repository(actor);
@@ -261,7 +263,7 @@ public sealed partial class DashboardDeckService
         var posteRows = postes.Select(id => new PackRow($"{KpiCalculator.ShiftName(id)} ({KpiCalculator.ShiftTimeRange(id)})", false,
             columns.Select(t => PackCell.Of(byPoste[id].Where(l => teams.TeamOf(l) == t), plantBand)).ToList(),
             PackCell.Of(byPoste[id], plantBand))).ToList();
-        posteRows.Add(new PackRow("Total usine", true, teamTotals, overall));
+        posteRows.Add(new PackRow(selection ? $"Total sélection ({Spiga.Core.Plural.Of(machines.Count, "machine")})" : "Total usine", true, teamTotals, overall));
         var target = targets.Count == 1 ? targets[0] : (double?)null;
         var teamChart = TrsBars(columns, teamTotals.Select(c => c.Kpis.TrsPercent).ToList(), target);
         var posteChart = TrsBars(postes.Select(KpiCalculator.ShiftName).ToList(),
@@ -271,6 +273,7 @@ public sealed partial class DashboardDeckService
             live.Values.Count(h => h.Running), live.Values.Count(h => h.Stopped), cards, trsChart, productionChart)
         {
             Cumulative = cumulative,
+            Selection = selection,
             Teams = columns,
             Postes = posteRows,
             TeamChart = teamChart,
@@ -430,6 +433,9 @@ public sealed record PlantSlide(string PeriodLabel, string FilterLabel, PackCell
 {
     // Cumul usine: the month in progress, not the top-bar period.
     public bool Cumulative { get; init; }
+    // The account's « Mes machines » only: « sélection », not « usine ».
+    public bool Selection { get; init; }
+    public string Scope => Selection ? "sélection" : "usine";
     // The plant's TRS by poste (rows, then "Total usine") and team (columns).
     public IReadOnlyList<string> Teams { get; init; } = Array.Empty<string>();
     public IReadOnlyList<PackRow> Postes { get; init; } = Array.Empty<PackRow>();

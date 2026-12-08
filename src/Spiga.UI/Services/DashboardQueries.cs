@@ -36,6 +36,9 @@ public sealed class PlantSnapshot
     public double TrsTarget { get; init; }
     public List<MachineRow> Machines { get; init; } = new();
     public List<SectorRow> Sectors { get; init; } = new();
+    // « Mes machines » of the account: how many are counted (null = every
+    // machine it may see).
+    public int? Selection { get; init; }
     public double PackagingWasteKg { get; init; }
     public double ProductWasteKg { get; init; }
     public int PackagingEntries { get; init; }
@@ -51,8 +54,11 @@ public sealed class PlantSnapshot
 public sealed class DashboardQueries(PlantData plant, WasteService waste, TimeProvider clock)
 {
     // `permission`: the "voir" of the calling screen; its scope decides
-    // which machines, sectors and postes are counted.
-    public async Task<PlantSnapshot> LoadAsync(Actor actor, string permission, DateTime from, DateTime to, string? sector, int? shiftId)
+    // which machines, sectors and postes are counted. only: the account's
+    // « Mes machines » (empty or none of them visible = all): the figures,
+    // sectors and waste of those machines alone.
+    public async Task<PlantSnapshot> LoadAsync(Actor actor, string permission, DateTime from, DateTime to, string? sector, int? shiftId,
+        IReadOnlyCollection<string>? only = null)
     {
         var now = clock.GetLocalNow().DateTime;
         var live = now >= from && now < to;
@@ -67,9 +73,24 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
         string? error = null;
         IReadOnlyList<PlantMachine> machines = Array.Empty<PlantMachine>();
         List<ProductionBucket> lots = new();
+        int? selection = null;
         try
         {
             machines = await plant.MachinesFor(actor, permission, sector);
+            if (only is { Count: > 0 })
+            {
+                var chosen = only.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var kept = machines.Where(m => chosen.Contains(m.Id)).ToList();
+                if (kept.Count > 0 && kept.Count < machines.Count)
+                {
+                    machines = kept;
+                    selection = kept.Count;
+                    var ids = kept.Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var keptSectors = kept.Select(m => m.Sector).ToHashSet();
+                    // Waste of a machine: that machine's; of a sector: a sector with one of them.
+                    entries = entries.Where(e => e.MachineId is { Length: > 0 } id ? ids.Contains(id) : keptSectors.Contains(e.Sector)).ToList();
+                }
+            }
             lots = await plant.LotsAsync(actor, permission, machines, from, to, shiftId);
             total = PlantData.Total(lots);
             foreach (var machine in machines)
@@ -91,6 +112,7 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
 
         var sectors = Core.Plant.Sectors.All
             .Where(s => (sector == null || s == sector) && actor.Allows(permission, s))
+            .Where(s => selection == null || machines.Any(m => m.Sector == s))
             .Select(s =>
             {
                 var sectorMachines = machines.Where(m => m.Sector == s).ToList();
@@ -119,6 +141,7 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
             TrsTarget = plant.AverageTrsTarget(machines),
             Machines = rows,
             Sectors = sectors,
+            Selection = selection,
             PackagingWasteKg = entries.Where(e => e.Kind == WasteKind.Emballage).Sum(e => e.QuantityKg),
             ProductWasteKg = entries.Where(e => e.Kind == WasteKind.Produit).Sum(e => e.QuantityKg),
             PackagingEntries = entries.Count(e => e.Kind == WasteKind.Emballage),

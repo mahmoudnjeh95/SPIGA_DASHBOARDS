@@ -41,7 +41,10 @@
         </p>
         <p class="nd dk-prod">@Slide.ProductionLabel</p>
     </div>
-    @if (h.Stop is { } stop && declared == null)
+    @if (!ShowTicker)
+    {
+    }
+    else if (h.Stop is { } stop && declared == null)
     {
         <div class="dk-ticker" style="--tc:@stop.TickerColor;--tt:@stop.TickerTextColor" @key="@("stop" + stop.Start.Ticks)">
             <b class="dk-badge"><i class="dk-blink" aria-hidden="true">⚠</i>@stop.Title</b>
@@ -164,6 +167,8 @@ else if (m.Charts is { } c)
 
 @code {
     [Parameter, EditorRequired] public MachineSlide Slide { get; set; } = default!;
+    // « Mes diapositives »: false = no stop / recovery ticker on this screen.
+    [Parameter] public bool ShowTicker { get; set; } = true;
 
     // The bands of Paramètres > Couleurs (D / P / Q, as the kiosk colours them).
     private static ColorThresholds Bands => ColorThresholds.Current;

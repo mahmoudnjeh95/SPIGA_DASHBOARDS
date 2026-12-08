@@ -48,11 +48,12 @@ public sealed partial class DashboardDeckService(
     // order, slides switched off left out. Filter.MachineIds = the machines
     // kept by the sector / line / machine filters (empty = all). document =
     // a PDF was imported for the screens (ScreenDocumentService).
-    public List<SlideDescriptor> Deck(IReadOnlyList<Machine> machines, DashboardFilter filter, bool document = false)
+    // selection: machines = the account's « Mes machines » (WebDeck.Default).
+    public List<SlideDescriptor> Deck(IReadOnlyList<Machine> machines, DashboardFilter filter, bool document = false, bool selection = false)
     {
         var shown = filter.MachineIds.Count == 0 ? machines : machines.Where(m => filter.MachineIds.Contains(m.MachineId)).ToList();
         var off = settings.WebSlides.Where(s => !s.Enabled).Select(s => s.Key).ToHashSet();
-        return WebDeck.Arrange(WebDeck.Default(machines, shown, Lines, document), settings.WebSlides)
+        return WebDeck.Arrange(WebDeck.Default(machines, shown, Lines, document, selection), settings.WebSlides)
             .Where(s => !off.Contains(s.Key))
             .ToList();
     }

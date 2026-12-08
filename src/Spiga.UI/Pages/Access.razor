@@ -1,6 +1,8 @@
 @page "/admin/acces"
 @inherits SpigaPage
 @inject AccessAdminService Admin
+@inject AccountScreenService Screens
+@inject DashboardDeckService Deck
 @inject PlantData Plant
 @inject SpigaDashboards.App.Data.PlantDataLocation PlantDataPlace
 
@@ -376,6 +378,11 @@
                             {
                                 <button class="bar acc" type="submit">@(_user == null ? "Créer le compte" : "Enregistrer")</button>
                             }
+                            @if (_user != null && editable && CanAccounts)
+                            {
+                                <button type="button" class="bar" title="Machines, diapositives et bandeau des arrêts affichés par ce compte (tableau de bord et écran TV)"
+                                        @onclick="OpenScreenAsync">@Icons.Svg("tv")Écran du compte</button>
+                            }
                             @if (_user != null && editable && Session.Can(Perm.ComptesDebloquer))
                             {
                                 <button type="button" class="bar" @onclick="ResetPasswordAsync">Réinitialiser le mot de passe</button>
@@ -386,6 +393,12 @@
                             }
                         </div>
                     </form>
+                    @if (_screen is { } screen && _user != null)
+                    {
+                        <SlidePicker Machines="screen.Machines" Lines="Deck.Lines" DeckFor="m => screen.DeckFor(Deck, m)" Choice="screen.Choice"
+                                     LabelOf="(s, narrowed) => WebDeck.Label(s, id => screen.Machines.FirstOrDefault(m => m.MachineId == id)?.MachineName ?? id, Deck.Lines, narrowed)"
+                                     PlantSeconds="Deck.SecondsFor" Owner="@_user.Login" Error="@_screenError" OnSave="SaveScreenAsync" OnClose="() => _screen = null" />
+                    }
                 </section>
             }
         </div>
@@ -585,6 +598,52 @@
 
     private AppUser? _user;
     private UserForm? _form;
+
+    // « Écran du compte »: its machines and slides (AccountScreenService).
+    private AccountScreenService.AccountScreen? _screen;
+    private string? _screenError;
+
+    private async Task OpenScreenAsync()
+    {
+        if (_user is not { } user)
+            return;
+        Error = Info = _screenError = null;
+        try
+        {
+            _screen = await Screens.LoadAsync(Actor, user);
+            if (_screen == null)
+                Error = $"Le compte {user.Login} n'a pas le tableau de bord détaillé (ou aucun rôle en cours) : pas d'écran à régler.";
+        }
+        catch (Exception ex) when (ex is AccessDeniedException or RuleViolationException)
+        {
+            Error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Accès, écran du compte : " + ex);
+            Error = "Écran du compte illisible : " + ex.Message;
+        }
+    }
+
+    private async Task SaveScreenAsync(SlidePickResult picked)
+    {
+        if (_screen is not { } screen || _user is not { } user)
+            return;
+        _screenError = null;
+        try
+        {
+            await Screens.SaveAsync(Actor, user, picked.ChoiceAfter(screen.Choice));
+        }
+        catch (Exception ex)
+        {
+            if (ex is not (AccessDeniedException or RuleViolationException))
+                SpigaDashboards.App.Services.AppLogger.Log("Accès, écran du compte : " + ex);
+            _screenError = "Choix non enregistré : " + ex.Message;
+            return;
+        }
+        _screen = null;
+        Info = $"Écran du compte {user.Login} enregistré : il le suit dans la minute.";
+    }
     private string _userFilter = "";
     private int _userRoleFilter;
 
@@ -854,6 +913,7 @@
 
     private void EditUser(AppUser u)
     {
+        _screen = null;
         _user = u;
         _form = new UserForm
         {
@@ -876,6 +936,7 @@
 
     private void CloseUser()
     {
+        _screen = null;
         _form = null;
         _user = null;
     }

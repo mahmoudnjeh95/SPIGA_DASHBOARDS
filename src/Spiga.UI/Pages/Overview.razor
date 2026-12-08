@@ -7,13 +7,17 @@
 @inject IDesktopBridge Desktop
 @inject RulesService Rules
 @inject AttendanceService Attendance
+@inject DashboardDeckService Deck
 
 @if (Session.Can(Modules.VueEnsemble, AppAction.Voir))
 {
     <div class="head">
         <div>
             <span class="pre">Usine</span><h1>Vue d'ensemble</h1>
-            <p>@_period.Label(Now)@Subtitle()</p>
+            <p>@_period.Label(Now)@Subtitle()@if (_snap?.Selection is { } chosen)
+                {
+                    <span class="chip acc" style="margin-left:8px" title="Vos machines (Mes diapositives du tableau de bord) : les chiffres ne comptent qu'elles">Sélection : @Plural.Of(chosen, "machine")</span>
+                }</p>
         </div>
         <div class="filters" style="padding:6px 12px 8px">
             <PeriodPicker Value="_period" ValueChanged="OnPeriodAsync" Kinds="Kinds" Id="ov-period" />
@@ -202,7 +206,19 @@
         var (from, to) = _period.Range(Now);
         await Run(async () =>
         {
-            _snap = await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), from, to, null, null);
+            // « Mes machines » (tableau de bord): the same machines here.
+            // Unreadable (application database): every machine, as before.
+            SlideChoice mine;
+            try
+            {
+                mine = await Deck.SlideChoiceOfAsync(Actor);
+            }
+            catch (Exception ex)
+            {
+                SpigaDashboards.App.Services.AppLogger.Log("Vue d'ensemble, mes machines : " + ex.Message);
+                mine = new SlideChoice();
+            }
+            _snap = await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), from, to, null, null, mine.Machines);
             var rules = await Rules.AttentionAsync();
             _alerts = await BuildAlertsAsync(_snap, from, to, rules.Machines);
             await LoadPeopleAsync(rules.Personnel);

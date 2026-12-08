@@ -1694,6 +1694,15 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .sp-sec .input { width: 64px; }
 .sp-pick-warn { margin: 0; font-size: 13px; font-weight: 600; color: var(--bad); }
 .sp-pick .q-actions { margin-top: 0; }
+.sp-mach { border: 1px solid var(--line, var(--soft)); border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+.sp-mach summary { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+.sp-mach summary span { color: var(--fg2); font-variant-numeric: tabular-nums; }
+.sp-mach .nd { margin: 6px 0 4px; font-size: 12px; }
+.sp-mach-tools { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-bottom: 6px; }
+.sp-mach-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 14px; max-height: 32vh; overflow: auto; }
+.sp-mach-group { display: flex; flex-direction: column; gap: 2px; }
+.sp-mach-line { font-weight: 600; }
+.sp-mach-group .check:not(.sp-mach-line) { padding-left: 22px; }
 /* Écran TV: no menu, the slides fill the screen */
 .tv-view { min-height: 100vh; box-sizing: border-box; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 14px; }
 .tv-bar { display: flex; align-items: center; gap: 12px; opacity: .35; transition: opacity .3s var(--ease); }
