@@ -51,7 +51,9 @@
          a lot is c43 OK packs.
   A production is one recipe: it ends when the recipe changes or after -IdleHours with
   no pack. The recipe is kept in the state file (it is only sent at ControlTerm start),
-  seeded from -Nominal/-Tare/-MinOk/-MaxOk/-LotSize. The panel clock runs a few minutes
+  seeded from -Nominal/-Tare/-MinOk/-MaxOk/-LotSize. Its nominal is checked: one outside
+  its own min..max keeps the previous nominal, and after 20 OK packs a nominal more than
+  20 % from their average is replaced (see RIC2-controlterm-log.md). The panel clock runs a few minutes
   off, so pack times are shifted by (now - newest log entry). The share account is
   stored once with -SetCredential (DPAPI, machine scope) next to this script.
 
@@ -359,6 +361,19 @@ function Pack-Weight($rc, [int]$div){
   @($w10, $w10 / 10.0)
 }
 
+# Recipe with another nominal (grams): c1 and TU1 follow it, the rest is kept.
+function With-Nominal($rc, [double]$nom){
+  $r = $rc.PSObject.Copy(); $r.nominal = $nom; $r.tu1 = (Tu1Of $nom)
+  $r.c1 = [int]$(if($rc.dec -eq 1){ $nom * 10 } else { $nom }); $r
+}
+
+# Is the nominal credible for packs weighing $mean g (within 20 %)?
+function Nominal-Fits([double]$nom, [double]$mean){ $nom -gt 0 -and [Math]::Abs($mean - $nom) -le 0.2 * $mean }
+
+# Nominal a pack average points to when the recipe's cannot be trusted: packs are
+# filled slightly above it, so the round size just below (50 g steps, 10 g under 200 g).
+function Nominal-From([double]$mean){ $step = if($mean -ge 200){ 50 } else { 10 }; [Math]::Max($step, [Math]::Floor($mean / $step) * $step) }
+
 function New-Acc { [pscustomobject]@{ n=0; sum=0.0; sumSq=0.0 } }
 function Add-Acc($a, [double]$g){ $a.n++; $a.sum += $g; $a.sumSq += $g*$g }
 function Mean-Of($a){ if($a.n -gt 0){ $a.sum / $a.n } else { 0 } }
@@ -417,6 +432,15 @@ function Tick-Log {
       if($b.Count -lt 482){ continue }
       $c = @{}; for($i = 1; $i -lt 120; $i++){ $c[$i] = Nib $b (1 + 4*($i-1)) 4 }
       $new = New-Recipe $c
+      # A nominal outside its own OK range is a typo or a misread (09/12/2026: "10 g"
+      # on a 500 g recipe): keep the previous nominal if it fits that range.
+      if($new.min -lt $new.max -and ($new.c1 -le $new.min -or $new.c1 -ge $new.max)){
+        $prevRaw = if($new.dec -eq 1){ $rc.nominal * 10 } else { $rc.nominal }
+        if($prevRaw -gt $new.min -and $prevRaw -lt $new.max){
+          Log "recipe nominal=$($new.nominal) is outside its OK range $($new.min)..$($new.max): keeping nominal=$($rc.nominal)" 'WARN'
+          $new = With-Nominal $new $rc.nominal
+        } else { Log "recipe nominal=$($new.nominal) is outside its OK range $($new.min)..$($new.max); checked against the packs" 'WARN' }
+      }
       if($new.c1 -ne $rc.c1 -or $new.min -ne $rc.min -or $new.max -ne $rc.max -or $new.tare -ne $rc.tare -or $new.lotSize -ne $rc.lotSize){
         Log "recipe: nominal=$($new.nominal) tare=$($new.tare) ok=$($new.min)..$($new.max) lot=$($new.lotSize)"
         if($pr){ $finished = $pr; $pr = $null }
@@ -442,6 +466,22 @@ function Tick-Log {
     }
   }
 
+  # The packs decide: once 20 OK packs are in, a nominal more than 20 % away from their
+  # average is wrong. Use the last trusted nominal if it fits, else the one the average
+  # points to. The production keeps its start; its article follows the new nominal
+  # (rows already written under the old article must be renamed in the database).
+  $good = if($st -and $st.goodNominal){ [double]$st.goodNominal } else { 0 }
+  if($pr -and $pr.acc.n -ge 20){
+    $avg = Mean-Of $pr.acc
+    if(Nominal-Fits $rc.nominal $avg){ $good = $rc.nominal }
+    else {
+      $fix = if(Nominal-Fits $good $avg){ $good } else { Nominal-From $avg }
+      $oldNom = $rc.nominal; $oldArt = $pr.article
+      $rc = With-Nominal $rc $fix; $pr.article = ('{0}G' -f $fix); $good = $fix
+      Log ("nominal {0} g does not match the packs (average {1:N1} g): using {2} g; article {3} -> {4}" -f $oldNom, $avg, $fix, $oldArt, $pr.article) 'WARN'
+    }
+  }
+
   $sum = if($pr){ "art='$($pr.article)' since=$($pr.start) tot=$($pr.total) ok=$($pr.ok) under=$($pr.under) over=$($pr.over) belowTU1=$($pr.belowTu1) mean={0:N1} std={1:N2} lot#{2} {3}/{4}" -f (Mean-Of $pr.acc), (Std-Of $pr.acc), $pr.lotNo, $pr.lot.n, $rc.lotSize } else { 'no production yet' }
   Log ("+{0} packs (panel clock {1:+0;-0} s)  {2}" -f $packs, $skew.TotalSeconds, $sum)
 
@@ -459,7 +499,7 @@ function Tick-Log {
   } elseif($done.Count){ Log ("DRYRUN completed lots: " + (($done | ForEach-Object { "#{0} n={1} mean={2:N1} std={3:N2}" -f $_.no, $_.size, $_.mean, $_.std }) -join '; ')) }
   if($finished){ Log "production $($finished.start) closed: tot=$($finished.total) ok=$($finished.ok)" }
 
-  Save-State ([pscustomobject]@{ logHead=$head; logOffset=$off; recipe=$rc; prod=$pr })
+  Save-State ([pscustomobject]@{ logHead=$head; logOffset=$off; recipe=$rc; prod=$pr; goodNominal=$good })
 }
 
 # One lotto row per lot, keyed on (ID_produzione, progressivo_lotto).

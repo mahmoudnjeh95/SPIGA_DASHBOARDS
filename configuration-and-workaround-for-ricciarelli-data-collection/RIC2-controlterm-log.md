@@ -117,6 +117,17 @@ Counting, as ControlTerm's `handle0x42`:
 The recipe (0x41) is only sent when ControlTerm starts, so the collector keeps the last one
 in its state file and starts from the `-Nominal…-LotSize` seed until it sees one.
 
+**Target weight check** (added 09/12/2026, after a recipe arrived as "10 g" on a 500 g
+production):
+- A recipe whose nominal is outside its own OK range (min…max) keeps the previous nominal
+  if that one fits the range.
+- Once a production has 20 OK packs, a nominal more than 20 % away from their average is
+  replaced. The replacement is the last trusted nominal if it fits, otherwise the round size
+  just below the average (50 g steps; 10 g under 200 g): 504.6 g → 500 g. The production
+  keeps its start, and its article follows (`10G` → `500G`). Rows already written under the
+  old article stay under it: rename them in the database (see
+  `fix-2026-12-09-ric2-nominal-10g.sql` for the pattern).
+
 ## Production, lots and time
 
 - **One production per recipe.** A new one starts when the recipe changes or after
@@ -144,6 +155,8 @@ Deleting it restarts the counting from the current log (use `-StartAt` on that r
 | `+0 packs` every minute | Line stopped, or ControlTerm closed / log not written | Check the panel; `MessageLog.txt` should grow every second while ControlTerm runs |
 | `log rotated and the previous file is gone` | Collector down for over an hour | Packs in the gap are missing; counting continues |
 | `no recipe seen yet: using seed` | No 0x41 since the state was created | Fine if the seed matches the panel recipe; otherwise restart ControlTerm between productions (it resends the recipe) or set the seed parameters |
+| `recipe nominal=… is outside its OK range` | Recipe typed with a wrong target, or a misread | The previous target is kept; correct the recipe on the panel |
+| `nominal … g does not match the packs` | The target is far from the packs' average | The target is corrected automatically; check the panel recipe, then rename the rows written before the correction |
 | `panel clock off by N min` | Panel clock badly wrong | Times are still corrected; set the panel clock when convenient |
 
 ## Limits of this workaround
