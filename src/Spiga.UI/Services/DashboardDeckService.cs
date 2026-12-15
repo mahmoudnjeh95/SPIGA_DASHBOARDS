@@ -80,7 +80,10 @@ public sealed partial class DashboardDeckService(
         cancel.ThrowIfCancellationRequested();
         var header = new MachineHeader(machine.MachineId, machine.MachineName, machine.Sector, status?.IsConnected ?? false,
             (status?.BeltRunning ?? false) && ongoing == null, slot, ongoing, ongoing == null ? OngoingStopService.RecentRecovery(machine.MachineId) : null)
-        { BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), now) };
+        {
+            BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), now),
+            TargetCheck = (await TargetChecksAsync(repository)).GetValueOrDefault(machine.MachineId),
+        };
         var trsBand = settings.TrsBandFor(machine.MachineId);
         var weightBand = settings.WeightBandFor(machine.MachineId);
 
@@ -165,7 +168,7 @@ public sealed partial class DashboardDeckService(
         TrsBand trsBand, WeightBand weightBand, IReadOnlyCollection<ProductionBucket>? earlierLots, IReadOnlyList<LotSpan>? spans = null)
     {
         var lots = dayLots.Where(l => l.ShiftId == shiftId && TeamScheduleService.GetShiftDate(l.StartTime, shiftId) == date).ToList();
-        var kpis = KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots), trsBand, weightBand);
+        var kpis = KpiCalculator.HidePending(KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots), trsBand, weightBand), lots);
         var team = teams.GetTeamForShift(date, shiftId);
         PosteCharts? charts = null;
         if (withCharts)
@@ -196,6 +199,22 @@ public sealed partial class DashboardDeckService(
             trs, speed, weight) { Charts = charts };
     }
 
+    // The machines set right now on a target that is not in Paramètres ›
+    // Cadences, nobody having chosen yet. Never fails a slide.
+    private async Task<Dictionary<string, TargetCheck>> TargetChecksAsync(ProductionRepository repository)
+    {
+        try
+        {
+            return (await repository.GetTargetRunsAsync()).Where(r => r.Ongoing)
+                .ToDictionary(r => r.MachineId, r => new TargetCheck(r, settings.AcceptedTargets(r.MachineId)), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Cibles à vérifier illisibles : " + ex.Message);
+            return new Dictionary<string, TargetCheck>();
+        }
+    }
+
     private ProductionRepository Repository(Actor actor) => ScopedData.For(actor, Permission, production, appDb, settings).Production;
 }
 
@@ -208,6 +227,9 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     // Standing still inside a planned break (Paramètres > Pauses), before it
     // counts as a stop: a pause, not a stop to explain. Its end.
     public DateTime? BreakUntil { get; init; }
+
+    // Set on a target nobody accepted: the banner of the slide.
+    public TargetCheck? TargetCheck { get; init; }
     public bool OnBreak => BreakUntil != null && Slot == null && Connected && !Running && Stop == null;
 
     // In a planned stop or a maintenance: a slot of the calendar, or a stop
@@ -225,6 +247,19 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     public string StateText => Scheduled ? Maintenance ? "Maintenance" : "Arrêt planifié"
         : Offline ? "Pas de données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}"
         : Stop?.Kind == OngoingStopKind.Panne ? "En panne" : "À l'arrêt";
+}
+
+// A machine's target to check, as the slides and the TV say it.
+public sealed record TargetCheck(TargetRun Run, IReadOnlyList<double> Accepted)
+{
+    public string Href => "production/cibles?cible=" + Uri.EscapeDataString(Run.Key);
+    public string Received => TargetCheckService.Grams(Run.Received);
+    public string AcceptedText => Accepted.Count switch
+    {
+        0 => "Aucune cible enregistrée pour cette machine",
+        1 => $"Cible acceptée : {TargetCheckService.Grams(Accepted[0])}",
+        _ => $"Cibles acceptées : {string.Join(", ", Accepted.SkipLast(1).Select(TargetCheckService.Grams))} et {TargetCheckService.Grams(Accepted[^1])}",
+    };
 }
 
 public sealed record PosteFigures(string Name, string Hours, string Team, bool Running, KpiSummary Kpis, double TrsTarget,

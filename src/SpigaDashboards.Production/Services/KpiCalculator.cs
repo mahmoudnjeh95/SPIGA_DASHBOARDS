@@ -78,7 +78,7 @@ public static class KpiCalculator
     {
         return lots
             .Where(l => l.TargetNetWeight > 0)
-            .GroupBy(l => Math.Round(l.TargetNetWeight))
+            .GroupBy(l => (Target: Math.Round(l.TargetNetWeight), l.TargetPending))
             .Select(g =>
             {
                 var group = g.ToList();
@@ -90,13 +90,15 @@ public static class KpiCalculator
                     .FirstOrDefault() ?? "";
                 return new WeightKpi
                 {
-                    TargetWeight = g.Key,
+                    TargetWeight = g.Key.Target,
+                    TargetPending = g.Key.TargetPending,
                     ProductName = product,
                     TotalBags = k.TotalBags,
                     AvgWeight = avg is { } a ? Math.Round(a, 1) : null,
                     DeviationGrams = k.WeightDeviationGrams,
                     DeviationPercent = k.WeightDeviationPercent,
-                    ProductionKg = Math.Round(k.TotalBags * g.Key / 1000.0, 1),
+                    // See ProductionBucket.ProductionKg.
+                    ProductionKg = Math.Round(k.TotalBags * (g.Key.TargetPending && avg is { } measured ? measured : g.Key.Target) / 1000.0, 1),
                     GiveawayKg = k.WeightDeviationGrams is { } dev ? Math.Round(k.TotalBags * dev / 1000.0, 1) : null,
                     QualityPercent = k.QualityPercent,
                     TrsPercent = k.TrsPercent,
@@ -199,6 +201,7 @@ public static class KpiCalculator
         return new KpiSummary
         {
             TotalBags = totalBags,
+            PendingBags = producing.Where(l => l.TargetPending).Sum(l => l.TotalBags),
             BagsUnderTolerance = producing.Sum(l => (long)l.BagsUnderTolerance),
             BagsInTolerance = producing.Sum(l => (long)l.BagsInTolerance),
             BagsOverTolerance = producing.Sum(l => (long)l.BagsOverTolerance),
@@ -236,12 +239,34 @@ public static class KpiCalculator
     private static (double? Grams, double? Percent) WeightedDeviation(IEnumerable<ProductionBucket> lots)
     {
         var list = lots.ToList();
-        var bags = list.Sum(l => l.WeighedBags);
-        var targetSum = list.Sum(l => l.WeighedTargetSum);
+        var bags = list.Sum(l => l.DeviationBags);
+        var targetSum = list.Sum(l => l.DeviationTargetSum);
         if (bags <= 0 || targetSum <= 0)
             return (null, null);
         var deviationSum = list.Sum(l => l.WeighedDeviationSum);
         return (Math.Round(deviationSum / bags, 2), Math.Round(100.0 * deviationSum / targetSum, 2));
+    }
+
+    // The figures of one machine over a poste or a day. While part of its bags
+    // (PendingShare or more) was made against a target to check, the TRS and
+    // the deviation of the rest alone would pass for the machine's: both are
+    // hidden until someone chooses the target. Cumuls of several machines
+    // only leave those bags out.
+    public const double PendingShare = 0.05;
+
+    public static bool HidesPending(KpiSummary kpis) => kpis.PendingBags > 0 && kpis.PendingBags >= PendingShare * kpis.TotalBags;
+
+    // lots: what kpis sums up. Over more than a day, left as it is.
+    public static KpiSummary HidePending(KpiSummary kpis, IReadOnlyCollection<ProductionBucket> lots)
+    {
+        if (!HidesPending(kpis) || lots.Max(l => l.EndTime) - lots.Min(l => l.StartTime) > TimeSpan.FromDays(1))
+            return kpis;
+        kpis.TrsPercent = null;
+        kpis.PerformancePercent = null;
+        kpis.WeightDeviationGrams = null;
+        kpis.WeightDeviationPercent = null;
+        kpis.GiveawayKg = null;
+        return kpis;
     }
 
     // Colour band of the weight deviation, relative to the target, against

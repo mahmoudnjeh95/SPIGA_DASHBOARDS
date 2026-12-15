@@ -175,7 +175,7 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
         var mine = lots.Where(l => l.MachineId == machine.Id).ToList();
         var trsBand = settings.TrsBandFor(machine.Id);
         var weightBand = settings.WeightBandFor(machine.Id);
-        var kpi = KpiCalculator.Summarize(mine, KpiCalculator.AvailabilityPercent(mine), trsBand, weightBand);
+        var kpi = KpiCalculator.HidePending(KpiCalculator.Summarize(mine, KpiCalculator.AvailabilityPercent(mine), trsBand, weightBand), mine);
         return new MachineFigures(machine, kpi, settings.TrsTarget(machine.Id),
             trsBand.Severity(kpi.TrsPercent), KpiCalculator.WeightDeviationSeverity(kpi.WeightDeviationPercent, weightBand));
     }

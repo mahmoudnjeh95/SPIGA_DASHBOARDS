@@ -35,6 +35,10 @@ public class KpiSummary
     public double? GiveawayKg { get; set; }
     public string GiveawayLabel => Services.KpiCalculator.FormatGiveaway(GiveawayKg);
 
+    // Bags made against a target to check (ProductionBucket.TargetPending):
+    // counted in the production, left out of the TRS and of the deviation.
+    public long PendingBags { get; set; }
+
     // One entry per target weight produced, heaviest production first.
     public List<WeightKpi> Weights { get; set; } = new();
 }
@@ -57,6 +61,8 @@ public class WeightKpi
     public double? MaxSpeedBagsPerMinute { get; set; }
     public KpiSeverity DeviationSeverity { get; set; }
     public KpiSeverity TrsSeverity { get; set; }
+    // A target to check: no TRS, no deviation.
+    public bool TargetPending { get; set; }
 
     public string ProductionText => Services.KpiCalculator.FormatMass(ProductionKg);
     public string GiveawayText => GiveawayKg is { } kg ? Services.KpiCalculator.FormatMass(kg, signed: true) : "—";

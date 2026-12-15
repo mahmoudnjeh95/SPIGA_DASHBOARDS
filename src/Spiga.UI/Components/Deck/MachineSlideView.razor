@@ -11,6 +11,8 @@
     var m = Slide.Main;
     // A planned stop / maintenance going on now takes the whole poste view.
     var declared = h.Stop is { TakesWholeView: true } && Slide.Period == null && Slide.PeriodLabel.Length == 0 ? h.Stop : null;
+    // Figures hidden until someone chooses the machine's target.
+    var hidden = KpiCalculator.HidesPending(m.Kpis) && m.Kpis.TrsPercent == null;
 }
 <section class="card dk-head @(Slide.Line != null ? "dk-lhead" : "")" style="@(Slide.Line is { } tag ? $"--lc:{tag.Color}" : null)">
     <RunStateArt State="@h.State" Label="@h.StateText" Class="dk-photo" />
@@ -61,6 +63,23 @@
     }
 </section>
 
+@if (h.TargetCheck is { } check)
+{
+    @* Set on a target that is not in Paramètres › Cadences: on the TV too
+       (no link there), so the team tells its chef d'équipe. *@
+    <section class="dk-target" role="status">
+        <span class="dk-target-ic" aria-hidden="true">!</span>
+        <div>
+            <b>Cible à vérifier : @check.Received</b>
+            <span>@check.AcceptedText@(CanChooseTarget ? "" : " · prévenir le chef d'équipe")</span>
+        </div>
+        @if (CanChooseTarget)
+        {
+            <a class="bar" href="@check.Href">Choisir la cible</a>
+        }
+    </section>
+}
+
 @if (declared != null)
 {
     <section class="card dk-declared @(declared.IsMaintenance ? "maint" : "planned")">
@@ -75,19 +94,26 @@
 }
 
 <div class="row dk-kpis">
-    <KpiTile Label="TRS" Hint="@($"cible {m.TrsTarget:0} %")" Value="@Fmt.Pct(m.Kpis.TrsPercent)" Css="@Fmt.Css(m.TrsSeverity)"
+    <KpiTile Label="TRS" Hint="@($"cible {m.TrsTarget:0} %")" Value="@(hidden ? "—" : Fmt.Pct(m.Kpis.TrsPercent))" Css="@Fmt.Css(m.TrsSeverity)"
              Ring="@m.Kpis.TrsPercent" RingTarget="@m.TrsTarget" Trend="@m.TrsTrend" Flash="@_flash["trs"].Text" FlashGood="@_flash["trs"].Good">
         @* Disponibilité · Performance · Qualité under the TRS, each in its band's colour *@
+        @if (hidden)
+        {
+            <span>non calculé : cible à vérifier</span>
+        }
+        else
+        {
         <span title="Disponibilité">D <b class="@Fmt.Css(Bands.Availability(m.Kpis.AvailabilityPercent))">@Fmt.Pct(m.Kpis.AvailabilityPercent)</b></span>
         <span title="Performance">· P <b class="@Fmt.Css(Bands.Performance(m.Kpis.PerformancePercent))">@Fmt.Pct(m.Kpis.PerformancePercent)</b></span>
         <span title="Qualité">· Q <b class="@Fmt.Css(Bands.Quality(m.Kpis.QualityPercent))">@Fmt.Pct(m.Kpis.QualityPercent)</b></span>
+        }
     </KpiTile>
     <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(m.Kpis.SpeedBagsPerMinute, 1)" Sub="@($"max {Fmt.Num(m.Kpis.MaxSpeedBagsPerMinute, 1)}")"
              Trend="@m.SpeedTrend" Flash="@_flash["speed"].Text" FlashGood="@_flash["speed"].Good" />
     <KpiTile Label="Poids moyen" Value="@KpiCalculator.FormatAverages(m.Kpis.Weights)" Css="@(m.WeightOnTarget ? "gold txt list" : "txt list")"
-             Sub="@(m.Kpis.Weights.Count == 0 ? "Pas de données de poids" : "Cible " + string.Join(" · ", m.Kpis.Weights.Select(w => $"{w.TargetWeight:0} g")))"
+             Sub="@(m.Kpis.Weights.Count == 0 ? "Pas de données de poids" : (hidden ? "Cible reçue : " : "Cible ") + string.Join(" · ", m.Kpis.Weights.Select(w => $"{w.TargetWeight:0} g")))"
              Trend="@(m.WeightOnTarget ? null : m.WeightTrend)" />
-    <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(m.Kpis.WeightDeviationPercent)" Css="@Fmt.Css(m.WeightSeverity)" Sub="@m.Kpis.GiveawayLabel"
+    <KpiTile Label="Écart de poids" Value="@(hidden ? "—" : Fmt.SignedPct(m.Kpis.WeightDeviationPercent))" Css="@Fmt.Css(m.WeightSeverity)" Sub="@(hidden ? "cible à vérifier" : m.Kpis.GiveawayLabel)"
              Flash="@_flash["deviation"].Text" FlashGood="@_flash["deviation"].Good" />
     <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(m.Kpis.ProductionKg)" />
 </div>
@@ -169,6 +195,8 @@ else if (m.Charts is { } c)
     [Parameter, EditorRequired] public MachineSlide Slide { get; set; } = default!;
     // « Mes diapositives »: false = no stop / recovery ticker on this screen.
     [Parameter] public bool ShowTicker { get; set; } = true;
+    // The account may choose this machine's target (never on the TV).
+    [Parameter] public bool CanChooseTarget { get; set; }
 
     // The bands of Paramètres > Couleurs (D / P / Q, as the kiosk colours them).
     private static ColorThresholds Bands => ColorThresholds.Current;
@@ -209,7 +237,7 @@ else if (m.Charts is { } c)
                         @foreach (var w in weights.OrderByDescending(w => w.ProductionKg))
                         {
                             <tr>
-                                <td><b>@($"{w.TargetWeight:0} g")</b></td>
+                                <td><b>@($"{w.TargetWeight:0} g")</b>@if (w.TargetPending) { <text> </text><span class="chip warn">à vérifier</span> }</td>
                                 <td class="r">@KpiCalculator.FormatMass(w.ProductionKg)</td>
                                 <td class="r">@(w.AvgWeight is { } a ? a.ToString("N1", Fmt.French) + " g" : Fmt.Missing)</td>
                                 <td class="r"><span class="chip @Fmt.Css(w.DeviationSeverity)">@Fmt.SignedGrams(w.DeviationGrams)</span> <small>@Fmt.SignedPct(w.DeviationPercent)</small></td>

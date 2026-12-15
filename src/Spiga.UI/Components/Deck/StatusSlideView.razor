@@ -19,6 +19,10 @@
     {
         <span class="chip warn">@(Slide.Scheduled == 1 ? "1 arrêt planifié / maintenance" : $"{Slide.Scheduled} arrêts planifiés / maintenances")</span>
     }
+    @if (Slide.TargetsToCheck > 0)
+    {
+        <span class="chip warn">@(Slide.TargetsToCheck == 1 ? "1 cible à vérifier" : $"{Slide.TargetsToCheck} cibles à vérifier")</span>
+    }
     @if (Slide.Offline > 0)
     {
         <span class="chip">@Slide.Offline sans données</span>
@@ -42,7 +46,7 @@
             <div class="dk-stiles">
                 @foreach (var t in g.Tiles)
                 {
-                    <div class="dk-stile @(t.Planned ? "planned" : "")">
+                    <div class="dk-stile @(t.Planned ? "planned" : "") @(t.TargetCheck != null ? "to-check" : "")">
                         <RunStateArt State="@t.State" Label="@t.StateText" />
                         <b>@t.Name</b>
                         @if (t.Planned)
@@ -62,9 +66,13 @@
                                 </span>
                             }
                         }
-                        else
+                        else if (t.TargetCheck == null)
                         {
                             <small>@t.StateText</small>
+                        }
+                        @if (t.TargetCheck is { } check)
+                        {
+                            <span class="dk-cause dk-tcheck">Cible @check.Received ?</span>
                         }
                     </div>
                 }

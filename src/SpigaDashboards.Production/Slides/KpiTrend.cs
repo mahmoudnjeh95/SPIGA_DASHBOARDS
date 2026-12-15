@@ -15,7 +15,7 @@ public sealed record KpiTrend(int Direction, string Text, int Good)
     public const double WeightOnTargetGrams = 0.5;
 
     public static bool WeightOnTarget(KpiSummary kpis)
-        => kpis.Weights.FirstOrDefault() is { AvgWeight: { } avg } main
+        => kpis.Weights.FirstOrDefault() is { AvgWeight: { } avg, TargetPending: false } main
            && Math.Abs(avg - main.TargetWeight) < WeightOnTargetGrams;
 
     public static KpiTrend? Of(double? now, double? before, string unit, int? goodDirection = null)

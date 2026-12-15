@@ -13,6 +13,8 @@ namespace Spiga.UI.Services;
 // web site; the rest (connection, machines shown, slide document, stop
 // alert, refresh) only concerns the PC the desktop application runs on
 // (IStationHost), and is not offered in a browser.
+public sealed record TargetControl(string Label, IReadOnlyList<double> Accepted, double? Current, double? Received, string Css, string Text);
+
 public sealed class StationSettingsEditor(
     AppSettings settings, SettingsService settingsService, SharedSettingsSync shared, ProductionRepository repository, IDesktopBridge desktop)
 {
@@ -59,6 +61,10 @@ public sealed class StationSettingsEditor(
 
     public ColorFields Colors { get; private set; } = new();
     public TickerFields Ticker { get; private set; } = new();
+
+    // Cadences: the target each active machine is set on now, against the
+    // accepted ones (the saved cadences). Empty while stats is out of reach.
+    public IReadOnlyList<TargetControl> Targets { get; private set; } = Array.Empty<TargetControl>();
 
     // What is wrong, per tab (shown on that tab).
     public Dictionary<SettingsTab, string> Problems { get; } = new();
@@ -158,6 +164,30 @@ public sealed class StationSettingsEditor(
             if (WebSlides.Count == 0)
                 LoadWebSlides(settings.WebSlides);
         }
+    }
+
+    public async Task LoadTargetsAsync()
+    {
+        var targets = new List<TargetControl>();
+        try
+        {
+            foreach (var machine in _activeMachines.ToList())
+            {
+                var production = (await repository.GetLatestStatusAsync(machine.MachineId))?.CurrentProduction;
+                var set = production?.ReceivedTarget ?? production?.TargetNetWeight;
+                var (css, text) = set is not > 0 ? ("", "Sans données")
+                    : production!.ReceivedTarget != null ? ("ok", "Cible choisie")
+                    : settings.IsAcceptedTarget(machine.MachineId, set.Value) ? ("ok", "Acceptée") : ("warn", "Pas dans la liste");
+                targets.Add(new TargetControl(machine.MachineName, settings.AcceptedTargets(machine.MachineId),
+                    set > 0 ? production!.TargetNetWeight : null, production?.ReceivedTarget, css, text));
+            }
+        }
+        catch (Exception ex)
+        {
+            targets.Clear();
+            AppLogger.Log("Paramètres, cibles en cours illisibles : " + ex.Message);
+        }
+        Targets = targets;
     }
 
     private static List<SlideSetting> CurrentSlides(List<SlideRow> rows) => rows.Select(r => new SlideSetting

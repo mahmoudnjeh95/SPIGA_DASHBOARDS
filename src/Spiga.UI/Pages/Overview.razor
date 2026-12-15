@@ -8,6 +8,7 @@
 @inject RulesService Rules
 @inject AttendanceService Attendance
 @inject DashboardDeckService Deck
+@inject TargetCheckService Targets
 
 @if (Session.Can(Modules.VueEnsemble, AppAction.Voir))
 {
@@ -221,6 +222,7 @@
             _snap = await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), from, to, null, null, mine.Machines);
             var rules = await Rules.AttentionAsync();
             _alerts = await BuildAlertsAsync(_snap, from, to, rules.Machines);
+            _alerts.InsertRange(0, await TargetAlertsAsync(mine.Machines));
             await LoadPeopleAsync(rules.Personnel);
         });
     }
@@ -267,6 +269,25 @@
         var (from, to) = _period.Range(Now);
         var query = $"production/conditionnement?secteur={Uri.EscapeDataString(sector)}";
         return _period.Kind == PeriodKind.Today ? query : query + $"&du={from:yyyy-MM-dd}&au={to.AddDays(-1):yyyy-MM-dd}";
+    }
+
+    // Machines set on a target that is not in Paramètres › Cadences, until
+    // someone chooses: whatever the period shown, before everything else.
+    private async Task<List<Alert>> TargetAlertsAsync(IReadOnlyCollection<string>? only)
+    {
+        try
+        {
+            return (await Targets.AlertsAsync(Actor, only)).Select(a => new Alert("warn", a.Title,
+                $"{(a.Run.Ongoing ? $"Depuis le {a.Run.Start:dd/MM à HH:mm}" : $"Du {a.Run.Start:dd/MM HH:mm} au {a.Run.End:dd/MM HH:mm}")}"
+                + (a.Run.MeasuredWeight is { } w ? $" · les paquets pèsent {w.ToString("0", Fmt.French)} g" : "")
+                + $" · {a.AcceptedText} · TRS et écart non calculés",
+                a.Href, a.CanChoose ? "Choisir la cible" : "Voir")).ToList();
+        }
+        catch (Exception ex) when (ex is not AccessDeniedException)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("À traiter, cibles à vérifier : " + ex.Message);
+            return new List<Alert>();
+        }
     }
 
     // Every rule comes from Administration › Règles « À traiter » (MachineRules).

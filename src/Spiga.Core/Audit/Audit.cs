@@ -46,6 +46,9 @@ public static class AuditActions
     // Written by the dashboard (SpigaDashboards.Production, AuditRows).
     public const string NoteUpdated = "Note du tableau de bord modifiée";
     public const string MachineRenamed = "Machine renommée";
+    public const string TargetChosen = "Cible choisie";
+    public const string TargetChoiceCancelled = "Choix de cible annulé";
+    public const string TargetAdded = "Cible ajoutée aux cadences";
     public const string PolicyUpdated = "Règles de sécurité modifiées";
     public const string SetupDone = "Installation : premier administrateur";
     public const string EntryCreated = "Saisie créée";
