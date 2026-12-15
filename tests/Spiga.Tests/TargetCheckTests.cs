@@ -416,6 +416,36 @@ public class TargetCheckTests
         Assert.Equal(0, Kpis(chosen).WeightDeviationPercent!.Value, 6);
     }
 
+    // 400 g in the morning, 500 g in the afternoon: a normal day, no alert.
+    // Then 400 g typed again with 500 g packs: only that part is left out.
+    [Theory]
+    [InlineData(BucketSize.Hour)]
+    [InlineData(BucketSize.Day)]
+    public async Task A_machine_may_run_several_targets_in_a_day(BucketSize size)
+    {
+        using var live = Plant();
+        using var app = App();
+        var pc01 = new[] { "PC01" };
+        SetTarget(live, 400, Day.AddHours(6), Day.AddHours(12));
+        SetLots(live, 404, Day.AddHours(6), Day.AddHours(12));
+        var repository = Repository(live, app);
+        Assert.Empty(await repository.GetTargetRunsAsync());
+        var normal = await repository.GetLotsForMachinesAsync(pc01, Day, Day.AddDays(1), size);
+        Assert.DoesNotContain(normal, b => b.TargetPending);
+        Assert.Equal(new[] { 400.0, 500.0 }, normal.Where(b => b.TotalBags > 0).Select(b => b.TargetNetWeight).Distinct().Order());
+
+        SetTarget(live, 400, Day.AddHours(18), Day.AddHours(22));
+        ProductionRepository.ClearDayCache();
+        var run = Assert.Single(await repository.GetTargetRunsAsync());
+        Assert.Equal((true, 400.0, (DateTime?)Day.AddHours(22)), (run.ByWeight, run.Received, run.End));
+        var wrong = await repository.GetLotsForMachinesAsync(pc01, Day, Day.AddDays(1), size);
+        // The morning at 400 g still counts as it did.
+        Assert.Equal(normal.Where(b => b.TargetNetWeight == 400).Sum(b => b.TotalBags),
+            wrong.Where(b => b is { TargetNetWeight: 400, TargetPending: false }).Sum(b => b.TotalBags));
+        await repository.ChooseTargetAsync(run, 500, ChangeAuthor.Kiosk);
+        Assert.Equal(Figures(normal), Figures(await repository.GetLotsForMachinesAsync(pc01, Day, Day.AddDays(1), size)));
+    }
+
     // « The target is right »: the figures of before, not asked again.
     [Fact]
     public async Task A_target_confirmed_counts_as_it_is()
