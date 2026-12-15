@@ -8,8 +8,8 @@ using SpigaDashboards.App.Services;
 
 namespace Spiga.UI.Services;
 
-// A machine set on a target that is not in Paramètres › Cadences, for the
-// screens: what is accepted, what the packs suggest, what this account may do.
+// A machine set on a target that is not in Paramètres › Cadences, or whose
+// packs weigh something else (Run.ByWeight), for the screens: what is accepted, what the packs suggest, what this account may do.
 public sealed record TargetAlert(PlantMachine Machine, TargetRun Run, IReadOnlyList<double> Accepted)
 {
     // The accepted target the packs weigh (within 10 %), or null.
@@ -21,7 +21,12 @@ public sealed record TargetAlert(PlantMachine Machine, TargetRun Run, IReadOnlyL
     public bool CanAdd { get; init; }
 
     public string Href => "production/cibles?cible=" + Uri.EscapeDataString(Run.Key);
-    public string Title => $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)} pas dans la liste";
+    public string Title => Run is { ByWeight: true, MeasuredWeight: { } w }
+        ? $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)}, mais les paquets pèsent {TargetCheckService.Grams(Math.Round(w))}"
+        : $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)} pas dans la liste";
+    // What the packs weigh, when the title doesn't say it.
+    public string WeightText => Run.ByWeight ? "" : Run.MeasuredWeight is { } w
+        ? $" · les paquets pèsent {TargetCheckService.Grams(Math.Round(w))}" : " · poids des paquets inconnu";
     public string AcceptedText => Accepted.Count == 0 ? "aucune cible enregistrée pour cette machine"
         : "cibles acceptées : " + string.Join(", ", Accepted.Select(TargetCheckService.Grams));
 }
@@ -83,17 +88,21 @@ public sealed class TargetCheckService(
 
     // What the measured weight points to: an accepted target, or the one
     // received (then missing from the list). Nothing close: no suggestion.
+    // Run.ByWeight: the one received is accepted and is not it.
     public static (double? Accepted, bool Add) Suggest(AppSettings settings, string machineId, TargetRun run)
     {
         if (run.MeasuredWeight is not { } measured)
             return (null, false);
         double Gap(double target, double tare) => Math.Abs(measured - tare - target) / target;
         var best = settings.AcceptedTargets(machineId)
+            .Where(t => !run.ByWeight || !TargetRun.Same(t, run.Received))
             .Select(t => (Target: t, Gap: Gap(t, settings.FindTare(machineId, t))))
             .Where(t => t.Gap <= CloseEnough)
             .OrderBy(t => t.Gap)
             .Select(t => ((double Target, double Gap)?)t)
             .FirstOrDefault();
+        if (run.ByWeight)
+            return (best?.Target, best == null);
         var own = Gap(run.Received, 0);
         return own <= CloseEnough && (best == null || own < best.Value.Gap) ? (null, true) : (best?.Target, false);
     }
@@ -109,7 +118,8 @@ public sealed class TargetCheckService(
             .ToList();
     }
 
-    // The machine was really on this accepted target.
+    // The machine was really on this accepted target (the one received, when
+    // the packs weigh something else and it is right all the same).
     public async Task ChooseAsync(Actor actor, string key, double chosen)
     {
         var alert = await FindAsync(actor, key);
@@ -153,7 +163,7 @@ public sealed class TargetCheckService(
             Target = machineId, NewValue = $"{Grams(weight)} · {Fmt.Num(rate, 1)} sacs/min · sachet vide {Grams(tare)}", Workstation = client.Workstation,
         });
         DashboardDeckService.ForgetFigures();
-        if (!settings.IsAcceptedTarget(machineId, alert.Run.Received))
+        if (alert.Run.ByWeight || !settings.IsAcceptedTarget(machineId, alert.Run.Received))
             await SaveChoiceAsync(actor, alert, weight);
     }
 

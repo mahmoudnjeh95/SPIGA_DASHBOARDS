@@ -200,13 +200,14 @@ public sealed partial class DashboardDeckService(
     }
 
     // The machines set right now on a target that is not in Paramètres ›
-    // Cadences, nobody having chosen yet. Never fails a slide.
+    // Cadences or not the one of their packs, nobody having chosen yet. Never fails a slide.
     private async Task<Dictionary<string, TargetCheck>> TargetChecksAsync(ProductionRepository repository)
     {
         try
         {
             return (await repository.GetTargetRunsAsync()).Where(r => r.Ongoing)
-                .ToDictionary(r => r.MachineId, r => new TargetCheck(r, settings.AcceptedTargets(r.MachineId)), StringComparer.OrdinalIgnoreCase);
+                .GroupBy(r => r.MachineId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => new TargetCheck(g.First(), settings.AcceptedTargets(g.Key)), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex)
         {
@@ -254,6 +255,9 @@ public sealed record TargetCheck(TargetRun Run, IReadOnlyList<double> Accepted)
 {
     public string Href => "production/cibles?cible=" + Uri.EscapeDataString(Run.Key);
     public string Received => TargetCheckService.Grams(Run.Received);
+    // Under the received target: what is wrong with it.
+    public string Reason => Run is { ByWeight: true, MeasuredWeight: { } w }
+        ? $"Les paquets pèsent {TargetCheckService.Grams(Math.Round(w))}" : AcceptedText;
     public string AcceptedText => Accepted.Count switch
     {
         0 => "Aucune cible enregistrée pour cette machine",

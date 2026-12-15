@@ -761,7 +761,13 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
     private static readonly ConcurrentDictionary<string, (DateTime ReadAt, List<ProductionBucket> Buckets)> DayCache = new();
 
     // Settings changed (nominal rates, planned breaks, another base): read again.
-    public static void ClearDayCache() => DayCache.Clear();
+    // The targets and lots looked at for the targets to check as well.
+    public static void ClearDayCache()
+    {
+        DayCache.Clear();
+        TargetRulesCache.Clear();
+        TargetTimelines.Clear();
+    }
 
     private async Task<List<ProductionBucket>> QueryDayAsync(
         IReadOnlyList<string> machines, BucketSize size, DateTime from, DateTime to, bool includeWeights)
@@ -769,7 +775,7 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
         var closed = from == from.Date && to == from.AddDays(1) && to + SnapshotMargin <= DateTime.Now;
         var rules = await TargetRulesAsync();
         if (!closed)
-            return BuildBuckets(ApplyTargets(await QueryRawAsync(machines, size, from, to, includeWeights), rules, size), size);
+            return await ReadBucketsAsync(machines, size, from, to, includeWeights, rules, stored: false);
 
         var key = string.Join("|", _connectionFactory.Provider, size, from.ToString("yyyyMMdd"), includeWeights,
             string.Join(",", machines.Select(m => m.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal)),
@@ -778,8 +784,7 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
         if (DayCache.TryGetValue(key, out var hit) && now - hit.ReadAt < DayCacheFor)
             return new List<ProductionBucket>(hit.Buckets);
 
-        var raw = await StoredDayAsync(machines, size, from, includeWeights) ?? await QueryRawAsync(machines, size, from, to, includeWeights);
-        var buckets = BuildBuckets(ApplyTargets(raw, rules, size), size);
+        var buckets = await ReadBucketsAsync(machines, size, from, to, includeWeights, rules, stored: true);
         if (DayCache.Count >= DayCacheMax)
         {
             foreach (var old in DayCache.Where(e => now - e.Value.ReadAt >= DayCacheFor).Select(e => e.Key).ToList())
@@ -1010,25 +1015,24 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
         var parts = raw.Parts;
         var weights = raw.Weights
             ? WeightParts(raw)
-            : new List<(string MachineId, DateTime StartTime, WeightPart Part)>();
+            : new List<(string MachineId, DateTime StartTime, bool Pending, WeightPart Part)>();
 
         var length = size == BucketSize.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
-        var partsByKey = parts.ToDictionary(p => (p.MachineId, p.StartTime, p.ProductionId, TargetNetWeight: p.TargetNetWeight));
-        var weightsByKey = weights.ToLookup(w => (w.MachineId, w.StartTime, w.Part.ProductionId, TargetNetWeight: w.Part.Target), w => w.Part);
-        var pendingLots = raw.Lots.Where(l => l.TargetPending)
-            .Select(l => (l.MachineId, l.StartTime, l.ProductionId, TargetNetWeight: l.Target ?? 0)).ToHashSet();
+        var partsByKey = parts.ToDictionary(p => (p.MachineId, p.StartTime, p.ProductionId, p.TargetNetWeight, p.TargetPending));
+        var weightsByKey = weights.ToLookup(w => (w.MachineId, w.StartTime, w.Part.ProductionId, TargetNetWeight: w.Part.Target, TargetPending: w.Pending), w => w.Part);
         var keys = partsByKey.Keys
             .Union(weightsByKey.Select(g => g.Key))
             .OrderBy(k => k.StartTime)
             .ThenBy(k => k.MachineId)
             .ThenBy(k => k.ProductionId)
-            .ThenBy(k => k.TargetNetWeight);
+            .ThenBy(k => k.TargetNetWeight)
+            .ThenBy(k => k.TargetPending);
 
         var buckets = new List<ProductionBucket>();
         foreach (var key in keys)
         {
             var weightParts = weightsByKey[key].ToList();
-            var pending = partsByKey.TryGetValue(key, out var known) ? known.TargetPending : pendingLots.Contains(key);
+            var pending = key.TargetPending;
             // A lot can close in a bucket where its production's counters
             // didn't move: weights only, no counters.
             var p = partsByKey.GetValueOrDefault(key) ?? new BucketPartRow
@@ -1211,16 +1215,16 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
 
     // The weight data of the buckets, empty bag weight (Parametres) deducted:
     // the lots, or the sane running averages on the lines with none.
-    private List<(string MachineId, DateTime StartTime, WeightPart Part)> WeightParts(RawBuckets raw)
+    private List<(string MachineId, DateTime StartTime, bool Pending, WeightPart Part)> WeightParts(RawBuckets raw)
     {
-        var result = new List<(string MachineId, DateTime StartTime, WeightPart Part)>();
+        var result = new List<(string MachineId, DateTime StartTime, bool Pending, WeightPart Part)>();
         var linesWithLots = new HashSet<string>();
         foreach (var lot in raw.Lots)
         {
             var target = lot.Target ?? 0;
             linesWithLots.Add(lot.MachineId);
             var tare = _settings.FindTare(lot.MachineId, target);
-            result.Add((lot.MachineId, lot.StartTime, new WeightPart(lot.ProductionId, target, lot.Bags, lot.WeightSum - tare * lot.Bags)));
+            result.Add((lot.MachineId, lot.StartTime, lot.TargetPending, new WeightPart(lot.ProductionId, target, lot.Bags, lot.WeightSum - tare * lot.Bags)));
         }
 
         var parts = raw.Parts;
@@ -1231,7 +1235,7 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         foreach (var p in fallback)
         {
             var tare = _settings.FindTare(p.MachineId, p.TargetNetWeight);
-            result.Add((p.MachineId, p.StartTime,
+            result.Add((p.MachineId, p.StartTime, p.TargetPending,
                 new WeightPart(p.ProductionId, p.TargetNetWeight, p.MediaBags, p.MediaWeightSum - tare * p.MediaBags)));
         }
         return result;

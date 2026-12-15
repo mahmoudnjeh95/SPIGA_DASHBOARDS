@@ -4,7 +4,8 @@
 @inject UiState Ui
 @inject PlantData Plant
 
-@* Machines set on a target that is not in Paramètres › Cadences: the person
+@* Machines set on a target that is not in Paramètres › Cadences, or whose
+   packs weigh something else: the person
    in charge chooses the accepted one they really run at, or (right on the
    Paramètres) adds it to the list. Until then no TRS and no weight
    deviation are worked out for them. *@
@@ -12,7 +13,7 @@
     <div class="head">
         <div>
             <span class="pre">Production</span><h1>Cibles à vérifier</h1>
-            <p>Machines réglées sur une cible qui n'est pas dans Paramètres › Cadences. Le TRS et l'écart de poids ne sont pas calculés tant que la bonne cible n'est pas choisie.</p>
+            <p>Machines réglées sur une cible qui n'est pas dans Paramètres › Cadences, ou dont les paquets pèsent autre chose. Le TRS et l'écart de poids ne sont pas calculés tant que la bonne cible n'est pas choisie.</p>
         </div>
     </div>
 
@@ -31,7 +32,7 @@
             <div class="card-head"><h2>À vérifier <small>@(_alerts.Count == 0 ? "rien à signaler" : Plural.Of(_alerts.Count, "machine"))</small></h2></div>
             @if (_alerts.Count == 0)
             {
-                <p class="empty">Toutes les machines tournent sur une cible acceptée.</p>
+                <p class="empty">Toutes les machines tournent sur une cible acceptée, et leurs paquets y correspondent.</p>
             }
             @foreach (var a in _alerts)
             {
@@ -39,7 +40,7 @@
                     <span class="dot warn"></span>
                     <div>
                         <b>@a.Title</b>
-                        <small>@Since(a.Run)@(a.Run.MeasuredWeight is { } w ? $" · les paquets pèsent {Whole(w)}" : " · poids des paquets inconnu") · @a.AcceptedText</small>
+                        <small>@Since(a.Run)@a.WeightText · @a.AcceptedText</small>
                     </div>
                     @if (a.CanChoose)
                     {
@@ -66,7 +67,7 @@
                                 <tr>
                                     <td>@r.Machine.Name</td>
                                     <td>@TargetCheckService.Grams(r.Choice.ReceivedTarget)</td>
-                                    <td><b>@TargetCheckService.Grams(r.Choice.ChosenTarget)</b></td>
+                                    <td><b>@TargetCheckService.Grams(r.Choice.ChosenTarget)</b>@(r.Choice.Confirmed ? " (confirmée)" : "")</td>
                                     <td>@(r.Choice.EndAt is { } end ? $"{r.Choice.StartAt:dd/MM HH:mm} au {end:dd/MM HH:mm}" : $"depuis le {r.Choice.StartAt:dd/MM HH:mm}")</td>
                                     <td>@r.Choice.ChosenByName <small>@r.Choice.ChosenAt.ToString("dd/MM HH:mm")</small></td>
                                     <td class="r">
@@ -106,7 +107,7 @@
                     {
                         <label class="tc-option">
                             <input type="radio" name="tc" checked="@(!_adding && _chosen == target)" @onchange="() => Pick(target)" />
-                            <b>@TargetCheckService.Grams(target)</b>
+                            <span><b>@TargetCheckService.Grams(target)</b>@if (o.Run.ByWeight && TargetRun.Same(target, o.Run.Received)) { <small> la cible reçue est la bonne</small> }</span>
                             @if (o.Suggested == target)
                             {
                                 <span class="chip ok">Conseillé : c'est le poids mesuré</span>
@@ -120,7 +121,7 @@
                             <span><b>Une autre cible</b> <small>à ajouter dans Paramètres › Cadences</small></span>
                             @if (o.SuggestAdd)
                             {
-                                <span class="chip ok">Conseillé : c'est le poids mesuré</span>
+                                <span class="chip ok">@(o.Run.ByWeight ? "Conseillé : le poids mesuré n'est pas dans la liste" : "Conseillé : c'est le poids mesuré")</span>
                             }
                         </label>
                     }
@@ -137,14 +138,14 @@
                 }
                 else if (o.SuggestAdd && !o.CanAdd)
                 {
-                    <div class="notice warn">Les paquets pèsent bien @TargetCheckService.Grams(o.Run.Received) : la cible manque sans doute dans la liste. Demandez à la personne qui gère les Paramètres de l'ajouter.</div>
+                    <div class="notice warn">@(o.Run.ByWeight ? $"Aucune cible acceptée ne correspond à {Whole(o.Run.MeasuredWeight ?? 0)} : elle manque sans doute dans la liste." : $"Les paquets pèsent bien {TargetCheckService.Grams(o.Run.Received)} : la cible manque sans doute dans la liste.") Demandez à la personne qui gère les Paramètres de l'ajouter.</div>
                 }
                 @if (!_adding && Far(o) is { } far)
                 {
                     <div class="notice warn">@far</div>
                 }
 
-                <p class="nd">Le choix recalcule le TRS et l'écart de poids @(o.Run.Ongoing ? "depuis le début, jusqu'au prochain changement de cible" : "de cette période"). Il ne change pas le réglage de la machine : corrigez-le aussi sur son écran si besoin.</p>
+                <p class="nd">Le choix recalcule le TRS et l'écart de poids @(o.Run.Ongoing ? o.Run.ByWeight ? "depuis le début, jusqu'au prochain changement de cible ou de paquets" : "depuis le début, jusqu'au prochain changement de cible" : "de cette période"). Il ne change pas le réglage de la machine : corrigez-le aussi sur son écran si besoin.</p>
                 <div class="tc-foot">
                     <button type="button" class="bar" @onclick="Close">Fermer</button>
                     <button type="button" class="bar acc" disabled="@(_busy || !_adding && _chosen == null)" @onclick="SaveAsync">@(_adding ? "Ajouter cette cible" : "Valider la cible")</button>
@@ -214,11 +215,11 @@
         _focus = true;
         _adding = alert.CanAdd && (alert.SuggestAdd || alert.Accepted.Count == 0);
         _chosen = _adding ? null : alert.Suggested;
-        _weight = Text(alert.Run.Received);
+        _weight = alert.Run.ByWeight ? "" : Text(alert.Run.Received);
         // The cadence of the closest accepted target, to start from.
         var near = Plant.Settings.NominalRates
             .Where(r => r.MachineId == alert.Machine.Id && r.RatePerMinute > 0)
-            .MinBy(r => Math.Abs(r.WeightGrams - alert.Run.Received));
+            .MinBy(r => Math.Abs(r.WeightGrams - (alert.Run.ByWeight ? alert.Run.MeasuredWeight ?? alert.Run.Received : alert.Run.Received)));
         _rate = near == null ? "" : Text(near.RatePerMinute);
         _tare = near is { TareGrams: > 0 } ? Text(near.TareGrams) : "";
     }
@@ -268,7 +269,7 @@
                 else if (_chosen is { } chosen)
                 {
                     await Targets.ChooseAsync(Actor, alert.Run.Key, chosen);
-                    done = $"{alert.Machine.Name} : {TargetCheckService.Grams(chosen)} utilisée dans tous les calculs.";
+                    done = $"{alert.Machine.Name} : {TargetCheckService.Grams(chosen)} {(TargetRun.Same(chosen, alert.Run.Received) ? "confirmée" : "utilisée")} dans tous les calculs.";
                 }
             });
             if (ok)

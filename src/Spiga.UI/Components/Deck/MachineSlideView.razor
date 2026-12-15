@@ -65,13 +65,14 @@
 
 @if (h.TargetCheck is { } check)
 {
-    @* Set on a target that is not in Paramètres › Cadences: on the TV too
+    @* Set on a target that is not in Paramètres › Cadences, or not the one
+       of its packs: on the TV too
        (no link there), so the team tells its chef d'équipe. *@
     <section class="dk-target" role="status">
         <span class="dk-target-ic" aria-hidden="true">!</span>
         <div>
             <b>Cible à vérifier : @check.Received</b>
-            <span>@check.AcceptedText@(CanChooseTarget ? "" : " · prévenir le chef d'équipe")</span>
+            <span>@check.Reason@(CanChooseTarget ? "" : " · prévenir le chef d'équipe")</span>
         </div>
         @if (CanChooseTarget)
         {

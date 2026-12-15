@@ -271,7 +271,8 @@
         return _period.Kind == PeriodKind.Today ? query : query + $"&du={from:yyyy-MM-dd}&au={to.AddDays(-1):yyyy-MM-dd}";
     }
 
-    // Machines set on a target that is not in Paramètres › Cadences, until
+    // Machines set on a target that is not in Paramètres › Cadences, or not
+    // the one of their packs, until
     // someone chooses: whatever the period shown, before everything else.
     private async Task<List<Alert>> TargetAlertsAsync(IReadOnlyCollection<string>? only)
     {
@@ -279,8 +280,7 @@
         {
             return (await Targets.AlertsAsync(Actor, only)).Select(a => new Alert("warn", a.Title,
                 $"{(a.Run.Ongoing ? $"Depuis le {a.Run.Start:dd/MM à HH:mm}" : $"Du {a.Run.Start:dd/MM HH:mm} au {a.Run.End:dd/MM HH:mm}")}"
-                + (a.Run.MeasuredWeight is { } w ? $" · les paquets pèsent {w.ToString("0", Fmt.French)} g" : "")
-                + $" · {a.AcceptedText} · TRS et écart non calculés",
+                + $"{a.WeightText} · {a.AcceptedText} · TRS et écart non calculés",
                 a.Href, a.CanChoose ? "Choisir la cible" : "Voir")).ToList();
         }
         catch (Exception ex) when (ex is not AccessDeniedException)

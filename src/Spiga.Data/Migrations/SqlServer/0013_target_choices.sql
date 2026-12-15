@@ -5,9 +5,12 @@ CREATE TABLE dbo.TargetChoices (
     ReceivedTarget FLOAT         NOT NULL,
     ChosenTarget   FLOAT         NOT NULL,
     StartAt        DATETIME2(0)  NOT NULL,
+    EndAt          DATETIME2(0)  NULL,
+    ByWeight       BIT           NOT NULL DEFAULT 0,
+    MeasuredWeight FLOAT         NULL,
     ChosenBy       NVARCHAR(40)  NOT NULL,
     ChosenByName   NVARCHAR(100) NOT NULL,
-    ChosenAt       DATETIME2(0)  NOT NULL,
+    ChosenAt       DATETIME2(0)  NULL,
     CancelledBy    NVARCHAR(40)  NULL,
     CancelledAt    DATETIME2(0)  NULL
 );

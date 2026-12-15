@@ -111,7 +111,7 @@ public static class PermissionCatalog
         Add(Modules.Conditionnement, "note", "Modifier la note de l'écran", "Bandeau affiché sur tous les écrans du site : sur toute l'usine");
 
         Add(Modules.Conditionnement, "cible", "Choisir la bonne cible d'une machine",
-            "Quand la cible reçue n'est pas dans Paramètres › Cadences : choisir parmi les cibles acceptées. En ajouter une demande « Modifier les paramètres du poste »");
+            "Quand la cible reçue n'est pas dans Paramètres › Cadences, ou ne correspond pas au poids des paquets : choisir parmi les cibles acceptées. En ajouter une demande « Modifier les paramètres du poste »");
 
         View(Modules.Rendement); Export(Modules.Rendement);
 

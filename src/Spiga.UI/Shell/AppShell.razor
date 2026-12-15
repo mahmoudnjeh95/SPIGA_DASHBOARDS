@@ -91,7 +91,7 @@
             }
             @if (_targetsToCheck > 0)
             {
-                <a class="bar warn" href="production/cibles" aria-label="@Plural.Word(_targetsToCheck, "Cible") à vérifier (@_targetsToCheck)" title="Cibles à vérifier : machines réglées sur une cible qui n'est pas dans Paramètres › Cadences">
+                <a class="bar warn" href="production/cibles" aria-label="@Plural.Word(_targetsToCheck, "Cible") à vérifier (@_targetsToCheck)" title="Cibles à vérifier : cible absente de Paramètres › Cadences, ou différente du poids des paquets">
                     @Icons.Svg("target")<span class="tc-long">@Plural.Word(_targetsToCheck, "Cible") à vérifier (@_targetsToCheck)</span><b class="tc-short">@_targetsToCheck</b>
                 </a>
             }

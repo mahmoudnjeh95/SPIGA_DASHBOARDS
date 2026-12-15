@@ -11,6 +11,8 @@ namespace SpigaDashboards.App.Data;
 // 10 g) has no TRS and its weight deviation means nothing: both are left out
 // until someone chooses the right target (TargetChoice, application
 // database), applied here on reading like the cadences and the empty bags.
+// A target of the list that does not match what the packs weigh is treated
+// the same way (ProductionWeightCheck.cs).
 // The production database is never changed.
 public partial class ProductionRepository
 {
@@ -50,17 +52,19 @@ public partial class ProductionRepository
     // The choices in force and the start of the check. The application
     // database older than them or out of reach: the last ones read, or none
     // (every figure then as before).
-    private async Task<TargetRules> TargetRulesAsync()
+    private async Task<TargetRules> TargetRulesAsync(bool fresh = false)
     {
         var key = TargetKey;
         var now = DateTime.UtcNow;
         var cached = TargetRulesCache.TryGetValue(key, out var hit);
-        if (cached && now - hit.ReadAt < TargetRulesFor)
+        if (!fresh && cached && now - hit.ReadAt < TargetRulesFor)
             return hit.Rules;
         var rules = cached ? hit.Rules : TargetRules.None;
         try
         {
             rules = await ReadTargetRulesAsync();
+            if (rules.Since != DateTime.MaxValue && await CheckWeightsAsync(rules, fresh))
+                rules = await ReadTargetRulesAsync();
             Interlocked.Exchange(ref _targetRuleFailures, 0);
         }
         catch (Exception ex)
@@ -88,13 +92,13 @@ public partial class ProductionRepository
                 return TargetRules.None;
             since = applied;
             choices = (await app.QueryAsync<TargetChoice>(@"
-SELECT Id, MachineId, ReceivedTarget, ChosenTarget, StartAt, ChosenBy, ChosenByName, ChosenAt
+SELECT Id, MachineId, ReceivedTarget, ChosenTarget, StartAt, EndAt, ByWeight, MeasuredWeight, ChosenBy, ChosenByName, ChosenAt
 FROM TargetChoices WHERE CancelledAt IS NULL ORDER BY StartAt, Id")).ToList();
         }
-        if (choices.Count > 0)
+        if (choices.Any(c => !c.ByWeight))
         {
             using var connection = _connectionFactory.CreateConnection();
-            foreach (var choice in choices)
+            foreach (var choice in choices.Where(c => !c.ByWeight))
                 choice.EndAt = await TargetEndAsync(connection, choice);
         }
         return new TargetRules(since, choices);
@@ -125,8 +129,12 @@ ORDER BY p.tempo_fine {d.Limit(1)}", new { line = Line(choice.MachineId), from, 
     {
         if (received <= 0)
             return (received, false);
+        // The ranges are cut where these periods begin and end (TargetCuts).
+        var middle = from + (to - from) / 2;
+        if (rules.Choices.LastOrDefault(c => c.ByWeight && c.Overlaps(machineId, received, middle, middle)) is { } period)
+            return (period.ChosenTarget, !period.Decided);
         var choice = rules.Choices
-            .Where(c => c.Covers(machineId, received, from - TargetEdge, to + TargetEdge))
+            .Where(c => !c.ByWeight && c.Covers(machineId, received, from - TargetEdge, to + TargetEdge))
             .OrderByDescending(c => c.Covers(machineId, received, from, to))
             .ThenByDescending(c => c.StartAt)
             .FirstOrDefault();
@@ -141,24 +149,30 @@ ORDER BY p.tempo_fine {d.Limit(1)}", new { line = Line(choice.MachineId), from, 
         => string.Join(",", rules.Choices
             .Where(c => c.StartAt - TargetEdge <= to && from - TargetEdge <= (c.EndAt ?? DateTime.MaxValue)
                         && machines.Contains(c.MachineId, StringComparer.OrdinalIgnoreCase))
-            .Select(c => FormattableString.Invariant($"{c.Id}:{c.ChosenTarget}:{c.EndAt:yyyyMMddHHmmss}")));
+            .Select(c => FormattableString.Invariant($"{c.Id}:{c.ChosenTarget}:{c.Decided}:{c.StartAt:yyyyMMddHHmmss}:{c.EndAt:yyyyMMddHHmmss}")));
 
     // The rows as read, with the target each one counts as. Two targets of
     // one production that become the same one in a bucket are added up.
-    private RawBuckets ApplyTargets(RawBuckets raw, TargetRules rules, BucketSize size)
+    // from, to: what was read, buckets may go further.
+    private RawBuckets ApplyTargets(RawBuckets raw, TargetRules rules, BucketSize size, DateTime from, DateTime to)
     {
+        (double, bool) Resolve(string machineId, double received, DateTime start, DateTime end)
+            => ResolveTarget(rules, machineId, received, start > from ? start : from, end < to ? end : to);
+
         var length = size == BucketSize.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
         foreach (var part in raw.Parts)
             (part.TargetNetWeight, part.TargetPending) =
-                ResolveTarget(rules, part.MachineId, part.TargetNetWeight, part.StartTime, part.StartTime + length);
+                Resolve(part.MachineId, part.TargetNetWeight, part.StartTime, part.StartTime + length);
         foreach (var lot in raw.Lots)
-            (lot.Target, lot.TargetPending) = ResolveTarget(rules, lot.MachineId, lot.Target ?? 0, lot.StartTime, lot.StartTime + length);
-        raw.Parts = raw.Parts
-            .GroupBy(p => (p.MachineId, p.StartTime, p.ProductionId, p.TargetNetWeight))
-            .Select(g => g.Aggregate(Merge))
-            .ToList();
+            (lot.Target, lot.TargetPending) = Resolve(lot.MachineId, lot.Target ?? 0, lot.StartTime, lot.StartTime + length);
+        raw.Parts = MergeParts(raw.Parts);
         return raw;
     }
+
+    private static List<BucketPartRow> MergeParts(List<BucketPartRow> parts) => parts
+        .GroupBy(p => (p.MachineId, p.StartTime, p.ProductionId, p.TargetNetWeight, p.TargetPending))
+        .Select(g => g.Aggregate(Merge))
+        .ToList();
 
     private static BucketPartRow Merge(BucketPartRow a, BucketPartRow b)
     {
@@ -176,7 +190,6 @@ ORDER BY p.tempo_fine {d.Limit(1)}", new { line = Line(choice.MachineId), from, 
         a.SteadyMinutes += b.SteadyMinutes;
         a.MediaBags += b.MediaBags;
         a.MediaWeightSum += b.MediaWeightSum;
-        a.TargetPending |= b.TargetPending;
         return a;
     }
 
@@ -188,8 +201,14 @@ ORDER BY p.tempo_fine {d.Limit(1)}", new { line = Line(choice.MachineId), from, 
     {
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public Dictionary<string, List<TargetMarkRow>> Lines { get; } = new(StringComparer.OrdinalIgnoreCase);
+        // What the packs of each line weighed, in time order.
+        public Dictionary<string, List<WeighedLot>> Lots { get; } = new(StringComparer.OrdinalIgnoreCase);
+        // Lines that store no lot, weighed from their running average.
+        public HashSet<string> NoLots { get; } = new(StringComparer.OrdinalIgnoreCase);
         public DateTime CheckedTo { get; set; }
+        public DateTime LotsTo { get; set; }
         public DateTime ReadAt { get; set; }
+        public DateTime FullAt { get; set; }
     }
 
     private sealed class TargetMarkRow
@@ -203,30 +222,27 @@ ORDER BY p.tempo_fine {d.Limit(1)}", new { line = Line(choice.MachineId), from, 
     }
 
     // The machines (of the account's scope) that produced at a target not in
-    // Paramètres › Cadences since the check exists, nobody having chosen yet:
-    // those still on it first. fresh = read again now (before a choice).
+    // Paramètres › Cadences, or not the one of their packs, since the check
+    // exists, nobody having chosen yet: those still on it first. fresh = read again now (before a choice).
     public async Task<List<TargetRun>> GetTargetRunsAsync(bool fresh = false)
     {
         await OffUiThread.Switch();
         var allowed = await Access.FilterAsync(_connectionFactory);
-        var rules = await TargetRulesAsync();
+        var rules = await TargetRulesAsync(fresh);
         if (rules.Since == DateTime.MaxValue)
             return new List<TargetRun>();
 
         var line = TargetTimelines.GetOrAdd(TargetKey, _ => new TargetTimeline());
-        var oldest = DateTime.Now - TargetLookback;
-        if (oldest < rules.Since)
-            oldest = rules.Since;
-        var runs = new List<TargetRun>();
+        var oldest = OldestTarget(rules);
+        var runs = rules.Choices
+            .Where(c => c.ByWeight && !c.Decided && allowed(c.MachineId) && !(c.EndAt <= oldest) && _settings.IsAcceptedTarget(c.MachineId, c.ReceivedTarget))
+            .Select(c => new TargetRun(c.MachineId, c.ReceivedTarget, c.StartAt, c.EndAt) { ByWeight = true, MeasuredWeight = c.MeasuredWeight })
+            .ToList();
         await line.Gate.WaitAsync();
         try
         {
             using var connection = _connectionFactory.CreateConnection();
-            if (fresh || DateTime.UtcNow - line.ReadAt >= TargetRunsFor)
-            {
-                await ReadTargetMarksAsync(connection, line, oldest);
-                line.ReadAt = DateTime.UtcNow;
-            }
+            await RefreshTimelineAsync(connection, line, oldest, fresh: false);
             foreach (var (machineId, marks) in line.Lines)
             {
                 if (!allowed(machineId))
@@ -240,7 +256,7 @@ ORDER BY p.tempo_fine {d.Limit(1)}", new { line = Line(choice.MachineId), from, 
                     if (mark.StartUnknown)
                         await FindTargetStartAsync(connection, mark);
                     var last = (end ?? DateTime.MaxValue).AddSeconds(-1);
-                    if (rules.Choices.Any(c => c.Covers(machineId, mark.Target, mark.Time, last)))
+                    if (rules.Choices.Any(c => !c.ByWeight && c.Covers(machineId, mark.Target, mark.Time, last)))
                         continue;
                     if (await DescribeRunAsync(connection, new TargetRun(machineId, mark.Target, mark.Time, end)) is { } run)
                         runs.Add(run);
@@ -378,7 +394,7 @@ WHERE l.ora_fine >= @from AND l.ora_fine < @to AND SUBSTRING(l.ID_produzione, 1,
         await OffUiThread.Switch();
         var allowed = await Access.FilterAsync(_connectionFactory);
         return (await TargetRulesAsync()).Choices
-            .Where(c => c.ChosenAt >= chosenSince && allowed(c.MachineId))
+            .Where(c => c.Decided && c.ChosenAt >= chosenSince && allowed(c.MachineId))
             .OrderByDescending(c => c.ChosenAt)
             .ToList();
     }
@@ -393,19 +409,26 @@ WHERE l.ora_fine >= @from AND l.ora_fine < @to AND SUBSTRING(l.ID_produzione, 1,
         using var connection = _appData.CreateConnection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
-        var inserted = await connection.ExecuteAsync(@"
+        var values = new
+        {
+            machineId = run.MachineId, received = run.Received, chosen, start = WholeSecond(run.Start),
+            login = author.Login, name = author.Name, now = WholeSecond(DateTime.Now),
+        };
+        var inserted = run.ByWeight
+            ? await connection.ExecuteAsync(@"
+UPDATE TargetChoices SET ChosenTarget = @chosen, ChosenBy = @login, ChosenByName = @name, ChosenAt = @now
+WHERE MachineId = @machineId AND ReceivedTarget = @received AND StartAt = @start AND ByWeight = 1 AND ChosenAt IS NULL AND CancelledAt IS NULL",
+                values, transaction)
+            : await connection.ExecuteAsync(@"
 INSERT INTO TargetChoices (MachineId, ReceivedTarget, ChosenTarget, StartAt, ChosenBy, ChosenByName, ChosenAt)
 SELECT @machineId, @received, @chosen, @start, @login, @name, @now
 WHERE NOT EXISTS (SELECT 1 FROM TargetChoices
-                  WHERE MachineId = @machineId AND ReceivedTarget = @received AND StartAt = @start AND CancelledAt IS NULL)",
-            new
-            {
-                machineId = run.MachineId, received = run.Received, chosen, start = WholeSecond(run.Start),
-                login = author.Login, name = author.Name, now = WholeSecond(DateTime.Now),
-            }, transaction);
+                  WHERE MachineId = @machineId AND ReceivedTarget = @received AND StartAt = @start AND ByWeight = 0 AND CancelledAt IS NULL)",
+                values, transaction);
         if (inserted > 0)
             await AuditRows.WriteAsync(connection, transaction, author, AuditRows.ModuleConditionnement, AuditRows.TargetChosen,
-                run.MachineId, $"{Grams(run.Received)} reçue", $"{Grams(chosen)} à partir du {run.Start:dd/MM/yyyy HH:mm}");
+                run.MachineId, $"{Grams(run.Received)} reçue" + (run is { ByWeight: true, MeasuredWeight: { } w } ? $", paquets de {Grams(Math.Round(w))}" : ""),
+                $"{Grams(chosen)} {(TargetRun.Same(chosen, run.Received) ? "confirmée " : "")}à partir du {run.Start:dd/MM/yyyy HH:mm}");
         transaction.Commit();
         ForgetTargets();
         return inserted > 0;
@@ -422,6 +445,10 @@ WHERE NOT EXISTS (SELECT 1 FROM TargetChoices
         var updated = await connection.ExecuteAsync(
             "UPDATE TargetChoices SET CancelledBy = @login, CancelledAt = @now WHERE Id = @id AND CancelledAt IS NULL",
             new { id = choice.Id, login = author.Login, now = WholeSecond(DateTime.Now) }, transaction);
+        if (updated > 0 && choice.ByWeight)
+            await connection.ExecuteAsync(@"
+INSERT INTO TargetChoices (MachineId, ReceivedTarget, ChosenTarget, StartAt, EndAt, ByWeight, MeasuredWeight, ChosenBy, ChosenByName)
+SELECT MachineId, ReceivedTarget, ReceivedTarget, StartAt, EndAt, 1, MeasuredWeight, '', '' FROM TargetChoices WHERE Id = @id", new { id = choice.Id }, transaction);
         if (updated > 0)
             await AuditRows.WriteAsync(connection, transaction, author, AuditRows.ModuleConditionnement, AuditRows.TargetChoiceCancelled,
                 choice.MachineId, Grams(choice.ChosenTarget), $"{Grams(choice.ReceivedTarget)} reçue, à vérifier");
@@ -434,7 +461,6 @@ WHERE NOT EXISTS (SELECT 1 FROM TargetChoices
     // TargetRulesFor).
     private static void ForgetTargets()
     {
-        TargetRulesCache.Clear();
         ClearDayCache();
     }
 

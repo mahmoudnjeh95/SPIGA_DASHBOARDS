@@ -3,6 +3,10 @@
 -- right one. One row per choice: what the machine sent (ReceivedTarget) from
 -- StartAt until its target changed counts as ChosenTarget. stats is never
 -- changed. A cancelled choice is kept (who, when).
+-- ByWeight = 1: the target is in the list but the packs weigh something else
+-- (MeasuredWeight) from StartAt to EndAt. Written by the application when it
+-- finds it, ChosenAt NULL until someone chooses (ChosenTarget = the one
+-- received when it was right).
 -- The date this version is applied (SchemaVersion) is also the date the check
 -- starts from: the figures of the days before are left as they were.
 -- The new right conditionnement:cible goes to the roles that validate waste
@@ -14,9 +18,12 @@ CREATE TABLE TargetChoices (
     ReceivedTarget REAL    NOT NULL,
     ChosenTarget   REAL    NOT NULL,
     StartAt        TEXT    NOT NULL,
+    EndAt          TEXT    NULL,
+    ByWeight       INTEGER NOT NULL DEFAULT 0,
+    MeasuredWeight REAL    NULL,
     ChosenBy       TEXT    NOT NULL,
     ChosenByName   TEXT    NOT NULL,
-    ChosenAt       TEXT    NOT NULL,
+    ChosenAt       TEXT    NULL,
     CancelledBy    TEXT    NULL,
     CancelledAt    TEXT    NULL
 );
