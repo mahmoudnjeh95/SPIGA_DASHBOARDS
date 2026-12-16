@@ -58,13 +58,15 @@ jobs:
       - name: Test
         run: dotnet test tests/Spiga.Tests/Spiga.Tests.csproj -c Release --no-restore --logger "trx;LogFileName=results.trx" --results-directory TestResults
 
+      # Artifacts count against GitHub's storage quota: when it is full, the upload
+      # fails and nothing deploys. Hence only on a failure, and short retentions.
       - name: Upload test results
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-results
           path: TestResults
-          retention-days: 14
+          retention-days: 3
 
       - name: Publish Spiga.Web
         if: github.event_name != 'pull_request'
@@ -72,6 +74,11 @@ jobs:
         run: |
           dotnet publish src/Spiga.Web/Spiga.Web.csproj -c Release --no-restore -o publish `
             -p:SourceRevisionId=${{ github.sha }}
+          # The package is portable: drop the native libraries of Linux, macOS and ARM,
+          # most of its size. IIS on the plant server only loads the Windows x64/x86 ones.
+          Get-ChildItem publish/runtimes -Directory |
+            Where-Object Name -NotIn 'win', 'win-x64', 'win-x86' |
+            Remove-Item -Recurse -Force
           # Read by the deploy log and handy on the server: which commit is live.
           "commit=${{ github.sha }}`nref=${{ github.ref_name }}`nrun=${{ github.run_number }}`nbuilt=$((Get-Date).ToUniversalTime().ToString('u'))" |
             Set-Content publish/version.txt
@@ -82,7 +89,9 @@ jobs:
         with:
           name: spiga-web
           path: publish
-          retention-days: 30
+          # Only carries the build to the deploy job: to go back to an older version, use
+          # the server's own backups (<site>-releases) or "Run workflow" on its commit.
+          retention-days: 3
 
   deploy:
     name: Deploy to IIS
