@@ -3,7 +3,13 @@
 RIC1's panel runs Ricciarelli's **HMI_Ricciarelli_CP** (.NET 4, Windows XP). Besides its
 screen, it runs a small TCP server for a data concentrator: any client that connects and
 sends a few bytes gets back one fixed-width ASCII telegram with the weigher's statistics,
-ended by CR. The collector polls it once a minute.
+ended by CR. The collector polls it once a minute, always on the **same
+connection**.
+
+**Why one connection:** the panel program starts a thread for every connection and never
+ends it, even after the client has left. With a new connection per poll it stopped answering
+after about 1630 connections (about 27 hours) until the panel was restarted: first empty
+replies, then "refused". Fixed on 16/12/2026.
 
 ## Panel prerequisites
 
@@ -16,11 +22,12 @@ Nothing else is needed on the panel. Port 4661 only sends a heartbeat byte; it i
 
 ## Scheduled task
 
-`SPIGA - Ricciarelli RIC1 Collector` runs, every minute:
+`SPIGA - Ricciarelli RIC1 Collector` runs all day (it exits after 24 h and the task's
+1-minute trigger starts it again, so the panel sees about one new connection a day):
 
 ```
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden ^
-  -File "C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1" -Once -Write -Ip 10.16.36.153 -Line RIC1
+  -File "C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1" -Loop -MaxRunHours 24 -Write -Ip 10.16.36.153 -Line RIC1
 ```
 
 ## Parameters
@@ -34,7 +41,8 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidde
 | `-Server` / `-Database` | `.\SQLEXPRESS` / `stats` | Target database (Windows authentication) |
 | `-LogDir` | `C:\StatsLog` | Log and state folder |
 | `-Write` | off | Without it: dry run, nothing written |
-| `-Once` / `-Loop` | `-Once` | One poll and exit (the task), or poll forever every `-IntervalSec` |
+| `-Once` / `-Loop` | `-Once` | One poll and exit (manual test), or poll every `-IntervalSec` on one open connection (the task) |
+| `-MaxRunHours` | `0` | With `-Loop`: exit after this many hours (0 = never) |
 
 ## Manual test
 
@@ -88,9 +96,13 @@ The telegram is **cumulative** with no start time, so the collector keeps
 |---|---|---|
 | `panel 10.16.36.153:4660 unreachable (connect timeout)` | Panel off, cable, or network | Ping 10.16.36.153; check the panel is on and on the plant LAN |
 | `unreachable (... refused)` | HMI program closed, or `porta_tcp` changed | Restart HMI_Ricciarelli_CP; check `porta_tcp` = 4660 |
+| `unparseable telegram (0 bytes)` repeated, then `refused` | The panel ran out of threads (see above) | Restart the panel at a line stop; check that nothing opens port 4660 again and again |
+| `connection lost (...); reconnecting` | Panel restarted or network cut | Nothing: it reconnects by itself |
 | `SANITY FAIL (under+ok+over != total)` | Telegram read mid-update | Ignored; the next tick retries |
 | `idle (no production)` | Counters at 0 | Normal after a reset, until packs are weighed |
 | Two lot rows for the same lot number | State and SQL start times differ (fixed 25/11/2026) | Keep the row with the latest `ora_fine` |
 
 Notes: the panel's clock runs about 6 days fast; it is not used (rows are stamped with the
-server time). The panel serves one client at a time; do not point another poller at 4660.
+server time). Do not point another poller at 4660: every connection costs the
+panel one thread until it is restarted. The task normally shows "Running" with result
+`0x800710E0` (the trigger found it already running).

@@ -57,7 +57,9 @@
 
   Run modes:
     -Once   poll once, print, exit (default).
-    -Loop   poll forever every -IntervalSec.
+    -Loop   poll every -IntervalSec. Ricciarelli 1 must run this way: it keeps ONE
+            connection open (see "poll the panel"). The task's 1-minute trigger only
+            starts it again if it stopped.
     -Write  ACTUALLY write produzione/lotto. OFF by default (dry-run). Nothing touches the
             DB without -Write. A dry run keeps its own state file (..._state.dryrun.json).
 #>
@@ -87,6 +89,7 @@ param(
   [string]$CredPassword= '',
   [switch]$Once,
   [switch]$Loop,
+  [double]$MaxRunHours = 0,                      # Loop: exit after this long, the task starts it again (0 = never)
   [switch]$Write
 )
 
@@ -116,21 +119,63 @@ function Log([string]$msg,[string]$lvl='INFO'){
 }
 
 # ---- poll the panel ----
-function Read-Telegram {
+# ONE connection is kept open and reused for every poll. HMI_Ricciarelli_CP starts a
+# thread per connection and never ends it, even after the client has left; with a new
+# connection every minute the panel stopped answering after ~1630 polls (~27 h) until it
+# was restarted (found 2026-12-16). So only reconnect when the connection is really dead.
+$script:Conn = $null
+$script:NoReply = 0
+
+function Close-Panel { if($script:Conn){ try { $script:Conn.Close() } catch {} }; $script:Conn = $null; $script:NoReply = 0 }
+
+function Open-Panel {
   $c = New-Object Net.Sockets.TcpClient
-  $ar = $c.BeginConnect($Ip,$Port,$null,$null)
-  if(-not $ar.AsyncWaitHandle.WaitOne(2500)){ $c.Close(); throw "connect timeout $Ip`:$Port" }
-  $c.EndConnect($ar); $c.NoDelay=$true; $s=$c.GetStream()
   try {
-    Start-Sleep -Milliseconds 250
-    $req=[Text.Encoding]::ASCII.GetBytes('??????????'); $s.Write($req,0,$req.Length); $s.Flush()
-    $buf=New-Object byte[] 512; $sb=New-Object Text.StringBuilder; $d=(Get-Date).AddMilliseconds(2500)
-    while((Get-Date) -lt $d){
-      if($c.Available -gt 0){ $n=$s.Read($buf,0,$buf.Length); if($n){[void]$sb.Append([Text.Encoding]::ASCII.GetString($buf,0,$n))}; $d=(Get-Date).AddMilliseconds(400) }
-      else { Start-Sleep -Milliseconds 50 }
+    $ar = $c.BeginConnect($Ip,$Port,$null,$null)
+    if(-not $ar.AsyncWaitHandle.WaitOne(2500)){ throw "connect timeout $Ip`:$Port" }
+    $c.EndConnect($ar); $c.NoDelay = $true
+  } catch { $c.Close(); throw }
+  $script:Conn = $c; $script:NoReply = 0
+  if($Loop){ Log "connected to $Ip`:$Port (connection kept open)" }
+  Start-Sleep -Milliseconds 250
+}
+
+# One request on the open connection; '' when the panel sent nothing within 2.5 s.
+function Request-Telegram {
+  $c = $script:Conn; $s = $c.GetStream(); $buf = New-Object byte[] 512
+  if($c.Client.Poll(0,[Net.Sockets.SelectMode]::SelectRead) -and $c.Available -eq 0){ throw 'connection closed by the panel' }
+  while($c.Available -gt 0){ [void]$s.Read($buf,0,$buf.Length) }      # late reply to an earlier request
+  $req = [Text.Encoding]::ASCII.GetBytes('??????????'); $s.Write($req,0,$req.Length); $s.Flush()
+  $sb = New-Object Text.StringBuilder; $d = (Get-Date).AddMilliseconds(2500)
+  while((Get-Date) -lt $d){
+    if($c.Client.Poll(50000,[Net.Sockets.SelectMode]::SelectRead)){
+      $n = $s.Read($buf,0,$buf.Length)
+      if($n -eq 0){ throw 'connection closed by the panel' }
+      [void]$sb.Append([Text.Encoding]::ASCII.GetString($buf,0,$n))
+      if($buf[$n-1] -eq 13){ break }                                  # CR ends the telegram
     }
-    $sb.ToString().TrimEnd("`r","`n")
-  } finally { $c.Close() }
+  }
+  $sb.ToString().TrimEnd("`r","`n")
+}
+
+function Read-Telegram {
+  try {
+    $reused = $null -ne $script:Conn
+    if(-not $reused){ Open-Panel }
+    try { $t = Request-Telegram }
+    catch {
+      if(-not $reused){ throw }
+      Log "connection lost ($($_.Exception.Message)); reconnecting" 'WARN'
+      Close-Panel; Open-Panel; $t = Request-Telegram
+    }
+    # The panel skips a request that arrives while it refreshes its counters: ask again
+    # on the same connection, and give the connection up only after 3 silent polls.
+    if($t.Length -eq 0){ Start-Sleep -Milliseconds 500; $t = Request-Telegram }
+    if($t.Length -gt 0){ $script:NoReply = 0 }
+    elseif(++$script:NoReply -ge 3){ Log 'no reply for 3 polls; closing the connection' 'WARN'; Close-Panel }
+    $t
+  } catch { Close-Panel; throw }
+  finally { if(-not $Loop){ Close-Panel } }
 }
 
 function Seg([string]$t,[int]$o,[int]$w){ if($t.Length -ge $o+$w){ $t.Substring($o,$w) } else { '' } }
@@ -498,12 +543,18 @@ if($Source -eq 'Log'){ Set-Item function:Tick ${function:Tick-Log} }
 
 if($Loop){
   $mutex = New-Object System.Threading.Mutex($false,("Global\SpigaRicciarelli_{0}" -f $Line))
-  if(-not $mutex.WaitOne(0)){ Log "another collector instance ($Line) already running; exiting." 'WARN'; return }
+  try { $mine = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
+  if(-not $mine){ Log "another collector instance ($Line) already running; exiting." 'WARN'; return }
   Log "=== Ricciarelli collector ($Line $Ip`:$Port) starting  Write=$Write Interval=${IntervalSec}s ==="
-  while($true){
-    try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' } finally { if($Source -eq 'Log'){ Disconnect-Share } }
-    Start-Sleep -Seconds $IntervalSec
-  }
+  $clock = [Diagnostics.Stopwatch]::StartNew(); $next = 0.0
+  try {
+    while($true){
+      try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' } finally { if($Source -eq 'Log'){ Disconnect-Share } }
+      if($MaxRunHours -gt 0 -and $clock.Elapsed.TotalHours -ge $MaxRunHours){ Log "ran $MaxRunHours h; exiting, the task starts it again"; break }
+      $next += $IntervalSec; $wait = $next - $clock.Elapsed.TotalSeconds
+      if($wait -gt 0){ Start-Sleep -Milliseconds ([int]($wait*1000)) } else { $next = $clock.Elapsed.TotalSeconds }
+    }
+  } finally { Close-Panel; $mutex.ReleaseMutex() }
 } else {
   Log "=== Ricciarelli collector ($Line $Ip`:$Port) one-shot  Write=$Write ==="
   try { Tick } catch { Log "tick error: $(ErrText $_)" 'ERROR' } finally { if($Source -eq 'Log'){ Disconnect-Share } }

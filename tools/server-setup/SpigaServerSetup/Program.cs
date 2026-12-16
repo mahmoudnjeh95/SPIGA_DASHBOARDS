@@ -41,6 +41,9 @@ internal static class Program
     private const int TaskStateRunning = 4;
     private const int ResultRunning = 0x41301;
     private const int ResultNotYetRun = 0x41303;
+    // The 1-minute trigger found the task still running: normal for RIC1, which runs all
+    // day on one connection to its panel.
+    private const int ResultAlreadyRunning = unchecked((int)0x800710E0);
 
     private static string _logPath;
 
@@ -166,7 +169,8 @@ internal static class Program
         public DateTime LastRun;
 
         public bool RanRecently => LastRun > DateTime.Now - MaxSilence || State == TaskStateRunning;
-        public bool ResultOk => LastResult == 0 || LastResult == ResultRunning || LastResult == ResultNotYetRun;
+        public bool ResultOk => LastResult == 0 || LastResult == ResultRunning || LastResult == ResultNotYetRun
+                             || (LastResult == ResultAlreadyRunning && State == TaskStateRunning);
         public bool Ok => Exists && Enabled && RanRecently && ResultOk;
     }
 

@@ -44,7 +44,7 @@ and SpigaServerSetup ship them from there.
 | What | Where |
 |---|---|
 | Deployed script | `C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1` |
-| Scheduled tasks | `SPIGA - Ricciarelli RIC1 Collector`, `SPIGA - Ricciarelli RIC2 Collector` (Administrateur, S4U, highest privileges, at boot + every minute) |
+| Scheduled tasks | `SPIGA - Ricciarelli RIC1 Collector`, `SPIGA - Ricciarelli RIC2 Collector` (Administrateur, S4U, highest privileges, at boot + every minute; RIC1 stays running on one connection) |
 | Logs | `C:\StatsLog\Ricciarelli_RIC1_collector.log`, `C:\StatsLog\Ricciarelli_RIC2_collector.log` |
 | State (production / lot tracking) | `C:\StatsLog\Ricciarelli_RIC1_state.json`, `C:\StatsLog\Ricciarelli_RIC2_state.json` |
 | RIC2 panel account (encrypted) | `C:\ProgramData\SpigaRicciarelliCollector\Ricciarelli_RIC2.cred` |
@@ -74,7 +74,8 @@ Get-Content C:\StatsLog\Ricciarelli_RIC1_collector.log -Tail 3
 Get-Content C:\StatsLog\Ricciarelli_RIC2_collector.log -Tail 3
 ```
 
-Healthy: a block every minute ending in `produzione=INSERT lotto=...`. A `[WARN]` or
+Healthy: RIC1's task is running (result `0x800710E0` is normal), RIC2's last result is 0, and
+both logs get a block every minute ending in `produzione=INSERT lotto=...`. A `[WARN]` or
 `[ERROR]` line says what is wrong (see each guide's troubleshooting table).
 
 ## Common to both modes
