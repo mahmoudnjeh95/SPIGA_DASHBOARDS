@@ -8,6 +8,7 @@
 @inject IDesktopBridge Desktop
 @inject UiState Ui
 @inject BackupMonitor Backups
+@inject TargetCheckService Targets
 
 <ActivityZone Class="@(RailOnly ? "app rail-only" : Ui.RailMini ? "app rail-mini" : "app")">
     <aside class="rail">
@@ -88,6 +89,12 @@
                     }
                 </span>
             }
+            @if (_targetsToCheck > 0)
+            {
+                <a class="bar warn" href="production/cibles" aria-label="@Plural.Word(_targetsToCheck, "Cible") à vérifier (@_targetsToCheck)" title="Cibles à vérifier : cible absente de Paramètres › Cadences, ou différente du poids des paquets">
+                    @Icons.Svg("target")<span class="tc-long">@Plural.Word(_targetsToCheck, "Cible") à vérifier (@_targetsToCheck)</span><b class="tc-short">@_targetsToCheck</b>
+                </a>
+            }
             @if (Desktop.IsAvailable && Session.Actor?.CanEverywhere(Perm.EcranTv) == true)
             {
                 <button type="button" class="bar acc" @onclick="() => Desktop.OpenTvScreen()">@Icons.Svg("tv")Écran TV</button>
@@ -146,8 +153,35 @@
         }
     }
 
+    // Targets to check on the account's machines (TargetCheckService reads
+    // them at most once a minute, for every session).
+    private int _targetsToCheck;
+
+    private async Task RefreshTargetsAsync()
+    {
+        var count = 0;
+        if (Session.Actor is { } actor)
+            try
+            {
+                count = (await Targets.AlertsAsync(actor)).Count;
+            }
+            catch (Exception ex)
+            {
+                SpigaDashboards.App.Services.AppLogger.Log("Cibles à vérifier indisponibles : " + ex.Message);
+                return;
+            }
+        if (count != _targetsToCheck)
+        {
+            _targetsToCheck = count;
+            StateHasChanged();
+        }
+    }
+
+    private void OnTargetsChanged() => _ = InvokeAsync(RefreshTargetsAsync);
+
     protected override void OnInitialized()
     {
+        Ui.TargetsChanged += OnTargetsChanged;
         _rightsTimer = new Timer(_ => _ = InvokeAsync(RecheckRightsAsync), null, RightsRecheck, RightsRecheck);
         Nav.LocationChanged += OnLocationChanged;
         Session.Changed += OnSessionChanged;
@@ -157,6 +191,7 @@
             _lastWebRoute = CurrentPath;
         UpdateShift();
         _ = InvokeAsync(RefreshBackupAlertsAsync);
+        _ = InvokeAsync(RefreshTargetsAsync);
     }
 
     private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
@@ -204,6 +239,8 @@
         var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
         if (path == "compte")
             return "Usine › <b>Mon compte</b>";
+        if (path == "production/cibles")
+            return "Usine › Production › <b>Cibles à vérifier</b>";
         // A tab of a screen (production/dechets/produit) belongs to its menu entry.
         var item = ModuleCatalog.Navigation.FirstOrDefault(n => n.Route == path)
                    ?? ModuleCatalog.Navigation.Where(n => n.Route.Length > 0 && path.StartsWith(n.Route + "/"))
@@ -252,6 +289,7 @@
     {
         StateHasChanged();
         await RefreshBackupAlertsAsync();
+        await RefreshTargetsAsync();
     });
 
     private async Task RecheckRightsAsync()
@@ -265,6 +303,7 @@
             // Windows pages (ShowNative); a disabled account is signed out.
             await Session.RefreshAsync();
             await RefreshBackupAlertsAsync();
+            await RefreshTargetsAsync();
         }
         catch (Exception ex)
         {
@@ -279,6 +318,7 @@
     public void Dispose()
     {
         _rightsTimer?.Dispose();
+        Ui.TargetsChanged -= OnTargetsChanged;
         Nav.LocationChanged -= OnLocationChanged;
         Session.Changed -= OnSessionChanged;
         Desktop.UserActivity -= Session.Touch;

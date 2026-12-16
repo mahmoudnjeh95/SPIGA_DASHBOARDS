@@ -34,6 +34,9 @@ public static class Perm
     public const string OuvrirDashboard = "conditionnement:dashboard";
     // The note shown on every screen of the site: over the whole plant.
     public const string NoteEcran = "conditionnement:note";
+    // Choosing which accepted target a machine is really on (« Cibles à vérifier »).
+    // Adding a target to the list is ParametresPoste.
+    public const string CibleChoisir = "conditionnement:cible";
     public const string ParametresPoste = "parametres:administrer";
 
     // Pointage (attendance sheets of the packaging service).
@@ -106,6 +109,9 @@ public static class PermissionCatalog
             "Le tableau de bord seul, avec historique et arrêts ; avec « Tableau de bord détaillé »");
         Add(Modules.Conditionnement, "tv", "Ouvrir SPIGA TV (écran TV)", "Les diapositives seules, plein écran ; avec « Tableau de bord détaillé », sur toute l'usine");
         Add(Modules.Conditionnement, "note", "Modifier la note de l'écran", "Bandeau affiché sur tous les écrans du site : sur toute l'usine");
+
+        Add(Modules.Conditionnement, "cible", "Choisir la bonne cible d'une machine",
+            "Quand la cible reçue n'est pas dans Paramètres › Cadences, ou ne correspond pas au poids des paquets : choisir parmi les cibles acceptées. En ajouter une demande « Modifier les paramètres du poste »");
 
         View(Modules.Rendement); Export(Modules.Rendement);
 

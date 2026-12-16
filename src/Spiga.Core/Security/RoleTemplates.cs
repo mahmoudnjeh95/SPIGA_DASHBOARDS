@@ -33,7 +33,7 @@ public static class RoleTemplates
                   Modules.Maintenance, Modules.Energie, Modules.Rh, Modules.Referentiels, Modules.Utilisateurs)
             .Concat(new[]
             {
-                Perm.EquipesMultiples, "vue-ensemble:exporter", "conditionnement:exporter", Perm.TableauDetaille, Perm.EcranTv, Perm.NoteEcran, "rendement:exporter", "dechets:exporter",
+                Perm.EquipesMultiples, "vue-ensemble:exporter", "conditionnement:exporter", Perm.TableauDetaille, Perm.EcranTv, Perm.NoteEcran, Perm.CibleChoisir, "rendement:exporter", "dechets:exporter",
                 Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes, Perm.DechetsValider, Perm.DechetsCorriger, Perm.DechetsAutrui, Perm.DechetsTardif,
                 "saisie-quantites:saisir", "saisie-quantites:valider", "objectifs:saisir", Perm.ComptesGerer, Perm.ComptesDebloquer,
                 Perm.PointageVoir, Perm.PointageSaisir, Perm.PointageCorriger, Perm.PointageAnciens, Perm.HeuresSup, Perm.ReferentielsSaisir, Perm.Regles,
@@ -42,7 +42,7 @@ public static class RoleTemplates
             new[] { "chef-equipe", "operateur" }),
         new("chef-equipe", "Chef d'équipe", "Chef de conditionnement : suivi de son équipe, pointage, saisie, validation et renvoi des déchets.",
             Views(Modules.VueEnsemble, Modules.Conditionnement, Modules.Rendement, Modules.Silos, Modules.Dechets)
-            .Concat(new[] { Perm.TableauDetaille, "conditionnement:exporter", Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes,
+            .Concat(new[] { Perm.TableauDetaille, "conditionnement:exporter", Perm.CibleChoisir, Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes,
                 Perm.DechetsValider, Perm.DechetsAutrui, "saisie-quantites:saisir", Perm.PointageVoir, Perm.PointageSaisir, Perm.PointageCorriger })
             .ToArray(),
             Array.Empty<string>()),

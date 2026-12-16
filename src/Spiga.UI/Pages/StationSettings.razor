@@ -139,6 +139,8 @@ else
             Error = "Paramètres non lus : " + ex.Message;
         }
         _loaded = true;
+        StateHasChanged();
+        await Editor.LoadTargetsAsync();
     }
 
     private async Task SaveAsync()
@@ -480,6 +482,33 @@ else
             </table>
         </div>
         <div class="form"><button type="button" class="bar small" @onclick="Editor.AddRate">+ Ligne</button></div>
+
+        <h3 class="pe-sub">Cible en cours par machine</h3>
+        <p class="nd">Les poids de ce tableau sont les cibles acceptées. Une machine réglée sur une autre cible, ou dont le poids mesuré ne correspond pas à la cible (plus de 10 % d'écart), apparaît dans « À traiter » et sur l'écran TV,
+            sans TRS ni écart de poids, jusqu'à ce que la bonne cible soit choisie. Contrôle fait sur les cadences enregistrées.</p>
+        @if (Editor.Targets.Count == 0)
+        {
+            <p class="empty">Cibles en cours indisponibles.</p>
+        }
+        else
+        {
+            <div class="scroll">
+                <table class="t settings-t">
+                    <thead><tr><th>Machine</th><th>Cibles acceptées</th><th>Cible en cours</th><th>Contrôle</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in Editor.Targets)
+                        {
+                            <tr>
+                                <td>@t.Label</td>
+                                <td>@(t.Accepted.Count == 0 ? "—" : string.Join(" · ", t.Accepted.Select(TargetCheckService.Grams)))</td>
+                                <td>@(t.Current is { } g ? TargetCheckService.Grams(g) : "—")@(t.Received is { } r ? $" (reçue {TargetCheckService.Grams(r)})" : "")</td>
+                                <td><span class="chip @t.Css">@t.Text</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
     };
 
     private RenderFragment Pauses() => __builder =>

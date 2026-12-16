@@ -16,6 +16,7 @@ public static class Icons
         ["rendement"] = "<path d='M22 7 13.5 15.5 8.5 10.5 2 17'/><path d='M16 7h6v6'/>",
         ["silos"] = "<ellipse cx='12' cy='5' rx='8' ry='3'/><path d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5'/><path d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/>",
         ["dechets"] = "<path d='M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6'/><path d='M10 11v6M14 11v6'/>",
+        ["target"] = "<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='5'/><circle cx='12' cy='12' r='1'/>",
         ["backup"] = "<ellipse cx='10' cy='5' rx='7' ry='3'/><path d='M3 5v12c0 1.7 3.1 3 7 3'/><path d='M17 5v4'/><path d='M3 11c0 1.7 3.1 3 7 3'/><path d='m18 13 4 7h-8z'/><path d='M18 16v1.5M18 19h.01'/>",
         ["humidite"] = "<path d='M12 2.7 6.3 8.4a8 8 0 1 0 11.4 0z'/>",
         ["maintenance"] = "<path d='M22 12h-4l-3 9L9 3l-3 9H2'/>",

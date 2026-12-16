@@ -1906,3 +1906,39 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .demo-actions .poly-spin { width: 12px; height: 12px; display: inline-block; vertical-align: -1px; }
 .demo-banner { align-items: baseline; flex-wrap: wrap; }
 .demo-banner b { letter-spacing: .06em; }
+
+/* ---------- targets to check (« Cibles à vérifier ») ---------- */
+/* Banner of a machine slide: one orange on every screen (TV included), dark
+   enough for its white text. */
+.dk-target { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 18px; border-radius: 14px;
+    background: #B45309; color: #FFFFFF; box-shadow: 0 8px 22px rgba(180, 83, 9, .28); }
+.dk-target-ic { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #FFFFFF; color: #B45309; font-size: 22px; font-weight: 900; }
+.dk-target div { flex: 1 1 260px; min-width: 0; }
+.dk-target b { display: block; font-size: 18px; font-weight: 800; }
+.dk-target div span { font-weight: 600; }
+.dk-target .bar { background: #FFFFFF; color: #92400E; border-color: transparent; }
+/* On a machine photo: a strip at the bottom; a state banner moves to the top. */
+.rs-target { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 4px 4px; border-radius: 0 0 10px 10px;
+    background: #B45309; color: #FFFFFF; font-size: 15px; font-weight: 800; line-height: 1.12; text-align: center; }
+.rs-target span { display: block; font-size: .74em; font-weight: 600; }
+.rs-frame:has(.rs-target) .rs-banner { top: 0; translate: none; }
+
+/* Icon and number only on a laptop, so the header keeps to one line. */
+.tc-short { display: none; }
+@media (max-width: 1600px) { .tc-long { display: none; } .tc-short { display: inline; } }
+.tc-box { width: min(620px, 100%); height: auto; max-height: 96vh; }
+.tc-head { display: flex; align-items: flex-start; gap: 12px; }
+.tc-head h2 { flex: 1; font-size: 21px; font-weight: 800; color: var(--fg); }
+.tc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
+.tc-facts div { background: var(--tile); border: 1px solid var(--soft); border-radius: 12px; padding: 10px 14px; }
+.tc-facts dt { font-size: 12px; font-weight: 600; color: var(--fg2); }
+.tc-facts dd { margin: 2px 0 0; font-size: 19px; font-weight: 800; color: var(--fg); }
+.tc-options { display: flex; flex-direction: column; gap: 8px; border: 0; margin: 0; padding: 0; }
+.tc-options legend { font-weight: 700; color: var(--fg); padding: 0; margin-bottom: 8px; }
+.tc-option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--tile); cursor: pointer; }
+.tc-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.tc-option input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.tc-option b { font-size: 17px; }
+.tc-option small { color: var(--fg2); }
+.tc-option .chip { margin-left: auto; }
+.tc-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }

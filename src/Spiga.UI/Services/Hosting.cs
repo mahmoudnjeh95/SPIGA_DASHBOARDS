@@ -294,6 +294,7 @@ public static class SpigaServices
         services.AddScoped<AccountScreenService>();
         services.AddScoped<ProductionHistoryService>();
         services.AddScoped<StationSettingsEditor>();
+        services.AddScoped<TargetCheckService>();
         services.AddScoped<UiState>();
         services.TryAddScoped<ISessionStore, NoSessionStore>();
         return services;
@@ -317,6 +318,11 @@ public sealed class UiState
     public (PlanRange Range, DateTime Start)? Planning { get; set; }
     // Lines left off the planning board (Lignes), for the session.
     public HashSet<string> PlanningHidden { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // A target was chosen, added or put back to be checked: the header
+    // counts them again at once (AppShell).
+    public event Action? TargetsChanged;
+    public void RaiseTargetsChanged() => TargetsChanged?.Invoke();
 
     // Menu: the screens planned for a later version ("à venir") are folded
     // away unless the user opens them.

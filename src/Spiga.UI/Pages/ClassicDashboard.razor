@@ -231,7 +231,7 @@ else
             @switch (_content)
             {
                 case MachineSlide machine:
-                    <MachineSlideView Slide="machine" ShowTicker="_choice.ShowTicker" />
+                    <MachineSlideView Slide="machine" ShowTicker="_choice.ShowTicker" CanChooseTarget="CanChooseTarget(machine)" />
                     break;
                 case SynthesisSlide synthesis:
                     <SynthesisSlideView Slide="synthesis" OnPeriod="SetSynthesisPeriodAsync" />
@@ -303,6 +303,12 @@ else
 @code {
     // Écran TV (TvScreen): the same deck full screen, no filters, never locked.
     [Parameter] public bool Tv { get; set; }
+
+    // The banner of a target to check links to its page: in the application
+    // only (the dashboard alone and the TV have no other page to open).
+    private bool CanChooseTarget(MachineSlide slide)
+        => !Tv && !InKiosk && Session.Actor is { } actor
+           && TargetCheckService.CanChoose(actor, new PlantMachine(slide.Header.MachineId, slide.Header.Name, slide.Header.Sector));
 
     // Shown inside KioskScreen (its own bar leaves the screen): no « Quitter ».
     [Parameter] public bool InKiosk { get; set; }

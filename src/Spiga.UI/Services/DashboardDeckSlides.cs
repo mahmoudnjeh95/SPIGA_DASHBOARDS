@@ -144,6 +144,7 @@ public sealed partial class DashboardDeckService
         var slots = await repository.GetActiveSlotKindsAsync();
         var stops = await OngoingStopService.GetAsync(repository, settings);
         var breakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), Now);
+        var targets = await TargetChecksAsync(repository);
         var headers = new Dictionary<string, MachineHeader>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in machines)
         {
@@ -152,7 +153,7 @@ public sealed partial class DashboardDeckService
             var stop = stops.GetValueOrDefault(m.MachineId);
             headers[m.MachineId] = new MachineHeader(m.MachineId, m.MachineName, m.Sector, status?.IsConnected ?? false,
                 (status?.BeltRunning ?? false) && stop == null, slots.TryGetValue(m.MachineId, out var slot) ? slot : null, stop, null)
-            { BreakUntil = breakUntil };
+            { BreakUntil = breakUntil, TargetCheck = targets.GetValueOrDefault(m.MachineId) };
         }
         return headers;
     }
@@ -186,8 +187,8 @@ public sealed partial class DashboardDeckService
         {
             var machineLots = lots.Where(l => l.MachineId == m.MachineId).ToList();
             var band = settings.TrsBandFor(m.MachineId);
-            var total = PackCell.Of(machineLots, band);
-            rows.Add(new PackRow(m.MachineName, false, columns.Select(t => PackCell.Of(machineLots.Where(l => teams.TeamOf(l) == t), band)).ToList(), total));
+            var total = PackCell.OfMachine(machineLots, band);
+            rows.Add(new PackRow(m.MachineName, false, columns.Select(t => PackCell.OfMachine(machineLots.Where(l => teams.TeamOf(l) == t), band)).ToList(), total));
             var h = live[m.MachineId];
             tiles.Add(new LineTile(m.MachineName, h.State, h.StateText, h.Running, h.Stop, total, band.Target, false,
                 KpiCalculator.WeightDeviationSeverity(total.Kpis.WeightDeviationPercent, settings.WeightBandFor(m.MachineId))));
@@ -300,7 +301,7 @@ public sealed partial class DashboardDeckService
         StatusTile Tile(Machine m)
         {
             var h = live[m.MachineId];
-            return new StatusTile(m.MachineName, h.State, h.StateText, h.Running, h.Stop, false);
+            return new StatusTile(m.MachineName, h.State, h.StateText, h.Running, h.Stop, false) { TargetCheck = h.TargetCheck };
         }
 
         var byId = machines.ToDictionary(m => m.MachineId, StringComparer.OrdinalIgnoreCase);
@@ -326,7 +327,7 @@ public sealed partial class DashboardDeckService
         var headers = live.Values.ToList();
         return new StatusSlide(groups, headers.Count(h => h.Running), headers.Count(h => h.Stopped),
             headers.Count(h => h.Scheduled), headers.Count(h => h.Offline))
-        { OnBreak = headers.Count(h => h.OnBreak) };
+        { OnBreak = headers.Count(h => h.OnBreak), TargetsToCheck = headers.Count(h => h.TargetCheck != null) };
     }
 
     private static DeckChart TrsBars(IReadOnlyList<string> labels, IReadOnlyList<double?> values, double? target)
@@ -378,7 +379,10 @@ public sealed partial class DashboardDeckService
 
 // État des machines: one tile per machine (Planned = not connected yet),
 // grouped by line, and the counts of the header.
-public sealed record StatusTile(string Name, string State, string StateText, bool Running, OngoingStop? Stop, bool Planned);
+public sealed record StatusTile(string Name, string State, string StateText, bool Running, OngoingStop? Stop, bool Planned)
+{
+    public TargetCheck? TargetCheck { get; init; }
+}
 
 public sealed record StatusGroup(string Name, string Sector, string Color, IReadOnlyList<StatusTile> Tiles);
 
@@ -387,6 +391,8 @@ public sealed record StatusSlide(IReadOnlyList<StatusGroup> Groups, int Running,
 {
     // Standing still inside a planned break (MachineHeader.OnBreak).
     public int OnBreak { get; init; }
+    // Set on a target not in Paramètres › Cadences (MachineHeader.TargetCheck).
+    public int TargetsToCheck { get; init; }
 }
 
 // The line a machine slide belongs to (badge in its title).
@@ -404,10 +410,16 @@ public sealed record PackCell(double ProductionKg, long TotalBags, KpiSummary Kp
 {
     public bool HasProduction => TotalBags > 0 || ProductionKg > 0;
 
-    public static PackCell Of(IEnumerable<ProductionBucket> lots, TrsBand band)
+    public static PackCell Of(IEnumerable<ProductionBucket> lots, TrsBand band) => Of(lots.ToList(), band, oneMachine: false);
+
+    // One machine: no TRS nor deviation over a day with a target to check.
+    public static PackCell OfMachine(IEnumerable<ProductionBucket> lots, TrsBand band) => Of(lots.ToList(), band, oneMachine: true);
+
+    private static PackCell Of(List<ProductionBucket> list, TrsBand band, bool oneMachine)
     {
-        var list = lots.ToList();
         var kpis = KpiCalculator.Summarize(list, KpiCalculator.AvailabilityPercent(list), band);
+        if (oneMachine)
+            KpiCalculator.HidePending(kpis, list);
         return new PackCell(kpis.ProductionKg, list.Sum(l => (long)l.TotalBags), kpis, KpiCalculator.TrsSeverity(kpis.TrsPercent, band));
     }
 }

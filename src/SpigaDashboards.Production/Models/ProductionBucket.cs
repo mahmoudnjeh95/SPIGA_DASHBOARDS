@@ -19,6 +19,11 @@ public class ProductionBucket
     public string? ProductName { get; set; }
     public double TargetNetWeight { get; set; }
 
+    // The target is not in Paramètres › Cadences and nobody has chosen the
+    // right one yet (« Cibles à vérifier »): no TRS and no weight deviation
+    // are worked out against it.
+    public bool TargetPending { get; set; }
+
     // produzione.turno is always 0: derived from StartTime by the repository.
     // Hour buckets never straddle a poste change (06h / 14h / 22h).
     public int ShiftId { get; set; }
@@ -74,7 +79,14 @@ public class ProductionBucket
     public long WeighedBags => WeightParts.Sum(p => p.Bags);
     public double WeighedWeightSum => WeightParts.Sum(p => p.WeightSum);
     public double WeighedTargetSum => WeightParts.Sum(p => p.Target * p.Bags);
-    public double WeighedDeviationSum => WeighedWeightSum - WeighedTargetSum;
+    // Against a target to check, no deviation: those bags are left out.
+    public long DeviationBags => TargetPending ? 0 : WeighedBags;
+    public double DeviationTargetSum => TargetPending ? 0 : WeighedTargetSum;
+    public double WeighedDeviationSum => TargetPending ? 0 : WeighedWeightSum - WeighedTargetSum;
+
+    // Net weight made: bags x target; against a target to check, bags x the
+    // weight measured (the target may be 10 g for packs of 500 g).
+    public double ProductionKg => TotalBags * (TargetPending && AvgWeight is { } avg ? avg : TargetNetWeight) / 1000.0;
 
     public bool IsProducing => TotalBags > 0;
     public bool HasWeightData => WeighedBags > 0;
@@ -98,4 +110,6 @@ public sealed class LotSpan
     public long Bags { get; set; }
     public double Average { get; set; }
     public double Target { get; set; }
+    // See ProductionBucket.TargetPending.
+    public bool TargetPending { get; set; }
 }

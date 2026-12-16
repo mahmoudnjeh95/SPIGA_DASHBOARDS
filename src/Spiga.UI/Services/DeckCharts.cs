@@ -68,19 +68,21 @@ public static class DeckCharts
     public static DeckChart Weight(IReadOnlyList<Step> steps)
     {
         var weighed = steps
-            .Select(s => (s.Label, Bags: s.Lots.Sum(l => l.WeighedBags), Sum: s.Lots.Sum(l => l.WeighedWeightSum), Target: s.Lots.Sum(l => l.WeighedTargetSum)))
+            .Select(s => (s.Label, Bags: s.Lots.Sum(l => l.WeighedBags), Sum: s.Lots.Sum(l => l.WeighedWeightSum), Target: s.Lots.Sum(l => l.WeighedTargetSum),
+                Pending: s.Lots.Any(l => l.TargetPending)))
             .Where(s => s.Bags > 0)
-            .Select(s => (s.Label, Avg: Math.Round(s.Sum / s.Bags, 1), Target: Math.Round(s.Target / s.Bags, 1)))
+            // No target drawn against a target to check.
+            .Select(s => (s.Label, Avg: Math.Round(s.Sum / s.Bags, 1), Target: s.Pending ? (double?)null : Math.Round(s.Target / s.Bags, 1)))
             .ToList();
         if (weighed.Count == 0)
             return DeckChart.Empty;
-        var all = weighed.SelectMany(w => new[] { w.Avg, w.Target }).ToList();
+        var all = weighed.Select(w => w.Avg).Concat(weighed.Where(w => w.Target != null).Select(w => w.Target!.Value)).ToList();
         var pad = Math.Max(5, (all.Max() - all.Min()) * 0.2);
         return new DeckChart(weighed.Select(w => w.Label).ToList(),
             new[]
             {
                 new ChartSeries("Poids moyen", weighed.Select(w => (double?)w.Avg).ToList(), Green, ChartKind.Line),
-                new ChartSeries("Cible", weighed.Select(w => (double?)w.Target).ToList(), Grey, ChartKind.Line, Reference: true),
+                new ChartSeries("Cible", weighed.Select(w => w.Target).ToList(), Grey, ChartKind.Line, Reference: true),
             },
             v => v.ToString("0.0", French) + " g", Math.Max(0, Math.Floor(all.Min() - pad)), Math.Ceiling(all.Max() + pad));
     }
@@ -192,7 +194,9 @@ public static class DeckCharts
     public static DeckChart WeightLots(IReadOnlyList<LotSpan> lots, DateTime start, DateTime end, bool live)
     {
         var spans = GroupLots(lots, live)
-            .Select(l => (From: l.StartTime < start ? start : l.StartTime, To: l.EndTime > end ? end : l.EndTime, Avg: Math.Round(l.Average, 1), l.Target))
+            .Select(l => (From: l.StartTime < start ? start : l.StartTime, To: l.EndTime > end ? end : l.EndTime, Avg: Math.Round(l.Average, 1),
+                // No target drawn against a target to check (NaN = a gap).
+                Target: l.TargetPending ? double.NaN : l.Target))
             .Where(s => s.To > s.From)
             .OrderBy(s => s.From)
             .ToList();
@@ -210,7 +214,7 @@ public static class DeckCharts
             points.Add((s.From + (s.To - s.From) / 2, s.Avg, null));
             points.Add((s.To, null, s.Target));
         }
-        var all = spans.SelectMany(s => new[] { s.Avg, s.Target }).ToList();
+        var all = spans.SelectMany(s => new[] { s.Avg, s.Target }).Where(v => !double.IsNaN(v)).ToList();
         var pad = Math.Max(5, (all.Max() - all.Min()) * 0.2);
         return new DeckChart(Array.Empty<string>(),
             new[]
@@ -249,6 +253,7 @@ public static class DeckCharts
             weightSum += lot.Average * lot.Bags;
             open.Average = open.Bags > 0 ? weightSum / open.Bags : 0;
             open.Target = lot.Target;
+            open.TargetPending = lot.TargetPending;
             if (open.Bags >= 1000)
             {
                 groups.Add(open);

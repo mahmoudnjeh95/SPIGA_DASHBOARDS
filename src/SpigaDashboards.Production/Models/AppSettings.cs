@@ -328,6 +328,16 @@ public class AppSettings
         => (FindEntry(machineId, targetWeight, _ => true)
             ?? FindEntry("", targetWeight, _ => true))?.TareGrams ?? 0;
 
+    // Whether the machine is expected to run at this target: it has a row in
+    // Paramètres › Cadences (its own or « Toutes »), even without a cadence.
+    public bool IsAcceptedTarget(string machineId, double targetWeight)
+        => (FindEntry(machineId, targetWeight, _ => true) ?? FindEntry("", targetWeight, _ => true)) != null;
+
+    // The targets accepted for a machine, lightest first.
+    public IReadOnlyList<double> AcceptedTargets(string machineId)
+        => NominalRates.Where(r => r.WeightGrams > 0 && (r.MachineId is null or "" || r.MachineId == machineId))
+            .Select(r => r.WeightGrams).Distinct().Order().ToList();
+
     // Entry closest to targetWeight, if within 5 % of it (Stiavelli targets
     // can be a few grams off the nominal size, e.g. 1005 g for 1 kg).
     private NominalRateEntry? FindEntry(string machineId, double targetWeight, Func<NominalRateEntry, bool> usable)

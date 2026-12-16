@@ -25,6 +25,8 @@ internal static class AuditRows
     public const string ModuleMaintenance = "maintenance";
     public const string NoteUpdated = "Note du tableau de bord modifiée";
     public const string MachineRenamed = "Machine renommée";
+    public const string TargetChosen = "Cible choisie";
+    public const string TargetChoiceCancelled = "Choix de cible annulé";
 
     // The change was written in stats (PCs still on 2.0): the audit row goes
     // to the application database on its own, right after. Logged if it

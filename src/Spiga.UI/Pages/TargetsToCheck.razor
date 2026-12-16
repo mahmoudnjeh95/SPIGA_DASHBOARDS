@@ -1,0 +1,324 @@
+@page "/production/cibles"
+@inherits SpigaPage
+@inject TargetCheckService Targets
+@inject UiState Ui
+@inject PlantData Plant
+
+@* Machines set on a target that is not in Paramètres › Cadences, or whose
+   packs weigh something else: the person
+   in charge chooses the accepted one they really run at, or (right on the
+   Paramètres) adds it to the list. Until then no TRS and no weight
+   deviation are worked out for them. *@
+<RequireAccess Module="@Modules.Conditionnement">
+    <div class="head">
+        <div>
+            <span class="pre">Production</span><h1>Cibles à vérifier</h1>
+            <p>Machines réglées sur une cible qui n'est pas dans Paramètres › Cadences, ou dont le poids mesuré ne correspond pas à la cible. Le TRS et l'écart de poids ne sont pas calculés tant que la bonne cible n'est pas choisie.</p>
+        </div>
+    </div>
+
+    <Flash Error="@(_open == null ? Error : null)" Info="@Info" />
+
+    @if (_alerts == null)
+    {
+        if (Error == null)
+        {
+            <Loader Text="Lecture des cibles…" />
+        }
+    }
+    else
+    {
+        <section class="card">
+            <div class="card-head"><h2>À vérifier <small>@(_alerts.Count == 0 ? "rien à signaler" : Plural.Of(_alerts.Count, "machine"))</small></h2></div>
+            @if (_alerts.Count == 0)
+            {
+                <p class="empty">Toutes les machines tournent sur une cible acceptée, et leurs paquets y correspondent.</p>
+            }
+            @foreach (var a in _alerts)
+            {
+                <div class="alert" @key="a.Run.Key">
+                    <span class="dot warn"></span>
+                    <div>
+                        <b>@a.Title</b>
+                        <small>@Since(a.Run)@a.WeightText · @a.AcceptedText</small>
+                    </div>
+                    @if (a.CanChoose)
+                    {
+                        <button type="button" class="link" @onclick="() => Open(a)">Choisir la cible</button>
+                    }
+                    else
+                    {
+                        <small>Informer le chef d'équipe</small>
+                    }
+                </div>
+            }
+        </section>
+
+        @if (_recent.Count > 0)
+        {
+            <section class="card">
+                <div class="card-head"><h2>Choix des 14 derniers jours <small>appliqués à tous les calculs</small></h2></div>
+                <div class="scroll">
+                    <table class="t">
+                        <thead><tr><th>Machine</th><th>Cible reçue</th><th>Cible choisie</th><th>Période</th><th>Choisie par</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var r in _recent)
+                            {
+                                <tr>
+                                    <td>@r.Machine.Name</td>
+                                    <td>@TargetCheckService.Grams(r.Choice.ReceivedTarget)</td>
+                                    <td><b>@TargetCheckService.Grams(r.Choice.ChosenTarget)</b>@(r.Choice.Confirmed ? " (confirmée)" : "")</td>
+                                    <td>@(r.Choice.EndAt is { } end ? $"{r.Choice.StartAt:dd/MM HH:mm} au {end:dd/MM HH:mm}" : $"depuis le {r.Choice.StartAt:dd/MM HH:mm}")</td>
+                                    <td>@r.Choice.ChosenByName <small>@r.Choice.ChosenAt.ToString("dd/MM HH:mm")</small></td>
+                                    <td class="r">
+                                        @if (r.CanCancel)
+                                        {
+                                            <span class="actions"><button type="button" class="link danger" disabled="@_busy" @onclick="() => CancelAsync(r)">Annuler ce choix</button></span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+    }
+
+    @if (_open is { } o)
+    {
+        <div class="emp-modal" @onclick="Close">
+            <div class="emp-box tc-box" role="dialog" aria-modal="true" aria-label="Choisir la cible" tabindex="-1" @ref="_box" @onclick:stopPropagation="true" @onkeydown="Key">
+                <header class="tc-head">
+                    <h2>Cible à confirmer : @o.Machine.Name</h2>
+                    <button type="button" class="bar small" aria-label="Fermer" @onclick="Close">✕</button>
+                </header>
+                <dl class="tc-facts">
+                    <div><dt>Cible reçue</dt><dd>@TargetCheckService.Grams(o.Run.Received)</dd></div>
+                    <div><dt>Poids mesuré (avec sachet)</dt><dd>@(o.Run.MeasuredWeight is { } w ? Whole(w) : "inconnu")</dd></div>
+                    <div><dt>@(o.Run.Ongoing ? "Depuis" : "Période")</dt><dd>@(o.Run.Ongoing ? o.Run.Start.ToString("dd/MM HH:mm") : $"{o.Run.Start:dd/MM HH:mm} au {o.Run.End:dd/MM HH:mm}")</dd></div>
+                </dl>
+
+                <Flash Error="@Error" />
+
+                <fieldset class="tc-options">
+                    <legend>@(o.Accepted.Count > 0 ? "Cible réelle de la production :" : "Aucune cible n'est enregistrée pour cette machine.")</legend>
+                    @foreach (var target in o.Accepted)
+                    {
+                        <label class="tc-option">
+                            <input type="radio" name="tc" checked="@(!_adding && _chosen == target)" @onchange="() => Pick(target)" />
+                            <span><b>@TargetCheckService.Grams(target)</b>@if (o.Run.ByWeight && TargetRun.Same(target, o.Run.Received)) { <small> la cible reçue est la bonne</small> }</span>
+                            @if (o.Suggested == target)
+                            {
+                                <span class="chip ok">Conseillé : c'est le poids mesuré</span>
+                            }
+                        </label>
+                    }
+                    @if (o.CanAdd)
+                    {
+                        <label class="tc-option">
+                            <input type="radio" name="tc" checked="@_adding" @onchange="PickAdd" />
+                            <span><b>Une autre cible</b> <small>à ajouter dans Paramètres › Cadences</small></span>
+                            @if (o.SuggestAdd)
+                            {
+                                <span class="chip ok">@(o.Run.ByWeight ? "Conseillé : le poids mesuré n'est pas enregistré" : "Conseillé : c'est le poids mesuré")</span>
+                            }
+                        </label>
+                    }
+                </fieldset>
+
+                @if (_adding)
+                {
+                    <div class="form">
+                        <div class="f"><label for="tc-weight">Cible (g)</label><input id="tc-weight" inputmode="decimal" @bind="_weight" /></div>
+                        <div class="f"><label for="tc-rate">Cadence (sacs/min)</label><input id="tc-rate" inputmode="decimal" @bind="_rate" /></div>
+                        <div class="f"><label for="tc-tare">Sachet vide (g)</label><input id="tc-tare" inputmode="decimal" @bind="_tare" placeholder="0" /></div>
+                    </div>
+                    <p class="nd">La cadence est la vitesse idéale de la machine pour ce poids : le TRS en dépend.</p>
+                }
+                else if (o.SuggestAdd && !o.CanAdd)
+                {
+                    <div class="notice warn">@(o.Run.ByWeight ? $"Aucune cible enregistrée ne correspond au poids mesuré ({Whole(o.Run.MeasuredWeight ?? 0)})." : $"Le poids mesuré confirme {TargetCheckService.Grams(o.Run.Received)}, mais cette cible n'est pas enregistrée.") Demandez à la personne qui gère les Paramètres de l'ajouter.</div>
+                }
+                @if (!_adding && Far(o) is { } far)
+                {
+                    <div class="notice warn">@far</div>
+                }
+
+                <p class="nd">Le choix recalcule le TRS et l'écart de poids @(o.Run.Ongoing ? o.Run.ByWeight ? "depuis le début, jusqu'au prochain changement de cible ou de paquets" : "depuis le début, jusqu'au prochain changement de cible" : "de cette période"). Il ne change pas le réglage de la machine : corrigez-le aussi sur son écran si besoin.</p>
+                <div class="tc-foot">
+                    <button type="button" class="bar" @onclick="Close">Fermer</button>
+                    <button type="button" class="bar acc" disabled="@(_busy || !_adding && _chosen == null)" @onclick="SaveAsync">@(_adding ? "Ajouter cette cible" : "Valider la cible")</button>
+                </div>
+            </div>
+        </div>
+    }
+</RequireAccess>
+
+@code {
+    // The alert to open (link of « À traiter » and of the machine slide).
+    [SupplyParameterFromQuery(Name = "cible")] public string? KeyParam { get; set; }
+
+    private List<TargetAlert>? _alerts;
+    private List<TargetChoiceRow> _recent = new();
+    private TargetAlert? _open;
+    private string? _openedFor;
+    private ElementReference _box;
+    private bool _focus;
+    private bool _busy;
+
+    private double? _chosen;
+    private bool _adding;
+    private string _weight = "", _rate = "", _tare = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_alerts == null)
+        {
+            await Task.Yield();
+            await LoadAsync();
+        }
+        if (KeyParam is { Length: > 0 } key && key != _openedFor && _alerts != null)
+        {
+            _openedFor = key;
+            if (_alerts.FirstOrDefault(a => a.Run.Key == key) is not { } alert)
+                Info = "Cette cible n'est plus à vérifier.";
+            else if (alert.CanChoose)
+                Open(alert);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Session.Can(TargetCheckService.Permission))
+            return;
+        try
+        {
+            await Run(async () =>
+            {
+                var alerts = await Targets.AlertsAsync(Actor);
+                _recent = await Targets.RecentAsync(Actor);
+                _alerts = alerts;
+            });
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Cibles à vérifier : " + ex.Message);
+            Error = "Base de production injoignable : " + ex.Message;
+        }
+    }
+
+    private void Open(TargetAlert alert)
+    {
+        Error = Info = null;
+        _open = alert;
+        _focus = true;
+        _adding = alert.CanAdd && (alert.SuggestAdd || alert.Accepted.Count == 0);
+        _chosen = _adding ? null : alert.Suggested;
+        _weight = alert.Run.ByWeight ? "" : Text(alert.Run.Received);
+        // The cadence of the closest accepted target, to start from.
+        var near = Plant.Settings.NominalRates
+            .Where(r => r.MachineId == alert.Machine.Id && r.RatePerMinute > 0)
+            .MinBy(r => Math.Abs(r.WeightGrams - (alert.Run.ByWeight ? alert.Run.MeasuredWeight ?? alert.Run.Received : alert.Run.Received)));
+        _rate = near == null ? "" : Text(near.RatePerMinute);
+        _tare = near is { TareGrams: > 0 } ? Text(near.TareGrams) : "";
+    }
+
+    private void Close()
+    {
+        _open = null;
+        Error = null;
+    }
+
+    private void Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            Close();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus || _open == null)
+            return;
+        _focus = false;
+        await _box.FocusAsync();
+    }
+
+    private void Pick(double target) => (_chosen, _adding) = (target, false);
+
+    private void PickAdd() => (_chosen, _adding) = (null, true);
+
+    private async Task SaveAsync()
+    {
+        if (_open is not { } alert || _busy)
+            return;
+        _busy = true;
+        try
+        {
+            string? done = null;
+            var ok = await Run(async () =>
+            {
+                if (_adding)
+                {
+                    var weight = Number(_weight) ?? throw new RuleViolationException("Donnez la cible en grammes.");
+                    var rate = Number(_rate) ?? throw new RuleViolationException("Donnez la cadence en sacs par minute.");
+                    var tare = _tare.Trim().Length == 0 ? 0 : Number(_tare) ?? throw new RuleViolationException("Donnez le poids du sachet vide en grammes.");
+                    await Targets.AddAsync(Actor, alert.Run.Key, weight, rate, tare);
+                    done = $"{TargetCheckService.Grams(weight)} est maintenant une cible acceptée de {alert.Machine.Name}.";
+                }
+                else if (_chosen is { } chosen)
+                {
+                    await Targets.ChooseAsync(Actor, alert.Run.Key, chosen);
+                    done = $"{alert.Machine.Name} : {TargetCheckService.Grams(chosen)} {(TargetRun.Same(chosen, alert.Run.Received) ? "confirmée" : "utilisée")} dans tous les calculs.";
+                }
+            });
+            if (ok)
+            {
+                _open = null;
+                Ui.RaiseTargetsChanged();
+                await LoadAsync();
+                Info = done;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CancelAsync(TargetChoiceRow row)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        try
+        {
+            if (await Run(() => Targets.CancelAsync(Actor, row)))
+            {
+                Ui.RaiseTargetsChanged();
+                await LoadAsync();
+                Info = $"Choix annulé : la cible de {row.Machine.Name} est à nouveau à vérifier.";
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // The choice does not look like what the packs weigh.
+    private string? Far(TargetAlert alert)
+        => _chosen is { } target && alert.Run.MeasuredWeight is { } w && Math.Abs(w - target) > 0.1 * target
+            ? $"Attention : le poids mesuré ({Whole(w)}) est éloigné de {TargetCheckService.Grams(target)}. Vérifiez avant de valider."
+            : null;
+
+    private static string Since(TargetRun run)
+        => run.Ongoing ? $"Depuis le {run.Start:dd/MM à HH:mm}" : $"Du {run.Start:dd/MM HH:mm} au {run.End:dd/MM HH:mm}, terminé sans choix";
+
+    private static string Whole(double g) => g.ToString("N0", Fmt.French) + " g";
+
+    private static string Text(double v) => v.ToString("0.##", Fmt.French);
+
+    private static double? Number(string text)
+        => double.TryParse(text.Trim().Replace(" ", "").Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+}
