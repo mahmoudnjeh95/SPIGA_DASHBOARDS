@@ -4,14 +4,18 @@
    maintenance, grey planned stop or no data - over a "conveyor" track whose
    dots flow while the machine runs and stand still otherwise. A running
    machine's halo pulses; maintenance and planned stops get a banner across
-   the photo. Same photos as the dashboard (wwwroot/img/states/, local: the
+   the photo, and a target to check an orange strip at its bottom. Same photos as the dashboard (wwwroot/img/states/, local: the
    plant PCs may be offline). Motion is CSS only (spiga.css, "rs-"). *@
-<span class="run-state rs-@Tone @Class" role="img" aria-label="@Label" title="@Label">
+<span class="run-state rs-@Tone @Class" role="img" aria-label="@Title" title="@Title">
     <span class="rs-frame">
         <img src="_content/Spiga.UI/img/states/@(Tone == "run" ? "machine-running.png" : "machine-stopped.png")" alt="" draggable="false" />
         @if (Banner != null)
         {
             <span class="rs-banner">@Banner</span>
+        }
+        @if (TargetToCheck != null)
+        {
+            <span class="rs-target"><span>Cible à vérifier</span>@TargetToCheck</span>
         }
     </span>
     <span class="rs-track"><i></i><i></i><i></i><i></i></span>
@@ -23,6 +27,10 @@
     // The state in words (MonPoste StateText), for the tooltip and the planned banner.
     [Parameter] public string Label { get; set; } = "";
     [Parameter] public string? Class { get; set; }
+    // The target received ("250 g") when it is to be checked, or null.
+    [Parameter] public string? TargetToCheck { get; set; }
+
+    private string Title => TargetToCheck == null ? Label : $"{Label} · cible à vérifier : {TargetToCheck}";
 
     // run (green), stop (red), maint (yellow), planned (grey), off (grey, no data).
     private string Tone => State switch

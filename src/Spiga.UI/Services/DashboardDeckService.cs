@@ -207,7 +207,7 @@ public sealed partial class DashboardDeckService(
         {
             return (await repository.GetTargetRunsAsync()).Where(r => r.Ongoing)
                 .GroupBy(r => r.MachineId, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => new TargetCheck(g.First(), settings.AcceptedTargets(g.Key)), StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(g => g.Key, g => new TargetCheck(g.First()), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex)
         {
@@ -251,19 +251,13 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
 }
 
 // A machine's target to check, as the slides and the TV say it.
-public sealed record TargetCheck(TargetRun Run, IReadOnlyList<double> Accepted)
+public sealed record TargetCheck(TargetRun Run)
 {
     public string Href => "production/cibles?cible=" + Uri.EscapeDataString(Run.Key);
     public string Received => TargetCheckService.Grams(Run.Received);
     // Under the received target: what is wrong with it.
     public string Reason => Run is { ByWeight: true, MeasuredWeight: { } w }
-        ? $"Les paquets pèsent {TargetCheckService.Grams(Math.Round(w))}" : AcceptedText;
-    public string AcceptedText => Accepted.Count switch
-    {
-        0 => "Aucune cible enregistrée pour cette machine",
-        1 => $"Cible acceptée : {TargetCheckService.Grams(Accepted[0])}",
-        _ => $"Cibles acceptées : {string.Join(", ", Accepted.SkipLast(1).Select(TargetCheckService.Grams))} et {TargetCheckService.Grams(Accepted[^1])}",
-    };
+        ? $"Poids moyen mesuré : {TargetCheckService.Grams(Math.Round(w))}" : "Cible non enregistrée";
 }
 
 public sealed record PosteFigures(string Name, string Hours, string Team, bool Running, KpiSummary Kpis, double TrsTarget,

@@ -177,8 +177,8 @@ public sealed class StationSettingsEditor(
                 var set = production?.ReceivedTarget ?? production?.TargetNetWeight;
                 var (css, text) = set is not > 0 ? ("", "Sans données")
                     : production!.ReceivedTarget != null ? ("ok", "Cible choisie")
-                    : production.TargetPending && settings.IsAcceptedTarget(machine.MachineId, set.Value) ? ("warn", "Ne correspond pas aux paquets")
-                    : settings.IsAcceptedTarget(machine.MachineId, set.Value) ? ("ok", "Acceptée") : ("warn", "Pas dans la liste");
+                    : production.TargetPending && settings.IsAcceptedTarget(machine.MachineId, set.Value) ? ("warn", "Non conforme au poids mesuré")
+                    : settings.IsAcceptedTarget(machine.MachineId, set.Value) ? ("ok", "Acceptée") : ("warn", "Non enregistrée");
                 targets.Add(new TargetControl(machine.MachineName, settings.AcceptedTargets(machine.MachineId),
                     set > 0 ? production!.TargetNetWeight : null, production?.ReceivedTarget, css, text));
             }

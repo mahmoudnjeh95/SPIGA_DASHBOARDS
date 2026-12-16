@@ -22,11 +22,11 @@ public sealed record TargetAlert(PlantMachine Machine, TargetRun Run, IReadOnlyL
 
     public string Href => "production/cibles?cible=" + Uri.EscapeDataString(Run.Key);
     public string Title => Run is { ByWeight: true, MeasuredWeight: { } w }
-        ? $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)}, mais les paquets pèsent {TargetCheckService.Grams(Math.Round(w))}"
-        : $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)} pas dans la liste";
+        ? $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)} non conforme au poids mesuré ({TargetCheckService.Grams(Math.Round(w)).Replace(' ', '\u00A0')})"
+        : $"{Machine.Name} : cible {TargetCheckService.Grams(Run.Received)} non enregistrée";
     // What the packs weigh, when the title doesn't say it.
     public string WeightText => Run.ByWeight ? "" : Run.MeasuredWeight is { } w
-        ? $" · les paquets pèsent {TargetCheckService.Grams(Math.Round(w))}" : " · poids des paquets inconnu";
+        ? $" · poids moyen mesuré : {TargetCheckService.Grams(Math.Round(w))}" : " · poids mesuré inconnu";
     public string AcceptedText => Accepted.Count == 0 ? "aucune cible enregistrée pour cette machine"
         : "cibles acceptées : " + string.Join(", ", Accepted.Select(TargetCheckService.Grams));
 }

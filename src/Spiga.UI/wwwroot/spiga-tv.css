@@ -356,10 +356,9 @@
 .tv-fit .dk-doc img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); max-height: none; }
 .tv-fit .dk-doc-text { max-height: 100%; font-size: clamp(26px, calc(80px - var(--len) * 0.018px), 80px); }
 
-/* target to check: the banner read from the hall, the tile framed */
+/* target to check: the banner and the strip on the photo, read from the hall */
 .tv-fit .dk-target { border-radius: 22px; padding: 10px 24px; gap: 20px; flex-wrap: nowrap; }
 .tv-fit .dk-target-ic { width: 68px; height: 68px; font-size: 48px; }
 .tv-fit .dk-target b { font-size: min(64px, calc(42px * var(--k))); line-height: 1.15; }
 .tv-fit .dk-target div span { font-size: min(42px, calc(30px * var(--k))); line-height: 1.2; }
-.tv-fit .dk-stile.to-check { outline-width: 6px; outline-offset: 2px; border-radius: 22px; }
-.tv-fit .dk-cause.dk-tcheck { font-size: calc(28px * var(--k)); line-height: 1.15; white-space: nowrap; }
+.tv-fit .rs-target { font-size: calc(28px * var(--k)); padding: 5px 4px 6px; border-radius: 0 0 12px 12px; }

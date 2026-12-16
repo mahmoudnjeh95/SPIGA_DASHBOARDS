@@ -1917,8 +1917,11 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .dk-target b { display: block; font-size: 18px; font-weight: 800; }
 .dk-target div span { font-weight: 600; }
 .dk-target .bar { background: #FFFFFF; color: #92400E; border-color: transparent; }
-.dk-stile.to-check { border-radius: 16px; outline: 3px solid #B45309; outline-offset: 4px; }
-.dk-cause.dk-tcheck { background: #B45309; color: #FFFFFF; }
+/* On a machine photo: a strip at the bottom; a state banner moves to the top. */
+.rs-target { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 4px 4px; border-radius: 0 0 10px 10px;
+    background: #B45309; color: #FFFFFF; font-size: 15px; font-weight: 800; line-height: 1.12; text-align: center; }
+.rs-target span { display: block; font-size: .74em; font-weight: 600; }
+.rs-frame:has(.rs-target) .rs-banner { top: 0; translate: none; }
 
 /* Icon and number only on a laptop, so the header keeps to one line. */
 .tc-short { display: none; }

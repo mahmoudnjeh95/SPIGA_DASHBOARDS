@@ -427,7 +427,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TargetChoices
                 values, transaction);
         if (inserted > 0)
             await AuditRows.WriteAsync(connection, transaction, author, AuditRows.ModuleConditionnement, AuditRows.TargetChosen,
-                run.MachineId, $"{Grams(run.Received)} reçue" + (run is { ByWeight: true, MeasuredWeight: { } w } ? $", paquets de {Grams(Math.Round(w))}" : ""),
+                run.MachineId, $"{Grams(run.Received)} reçue" + (run is { ByWeight: true, MeasuredWeight: { } w } ? $", poids mesuré {Grams(Math.Round(w))}" : ""),
                 $"{Grams(chosen)} {(TargetRun.Same(chosen, run.Received) ? "confirmée " : "")}à partir du {run.Start:dd/MM/yyyy HH:mm}");
         transaction.Commit();
         ForgetTargets();

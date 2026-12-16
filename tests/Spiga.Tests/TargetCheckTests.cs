@@ -340,7 +340,7 @@ public class TargetCheckTests
         Assert.Equal("250 g", status.Groups.SelectMany(g => g.Tiles).Single(t => t.TargetCheck != null).TargetCheck!.Received);
 
         var slide = await deck.MachineAsync(admin, machines.Single(m => m.MachineId == "PC01"), DashboardPeriod.Day, null, null, new DashboardFilter());
-        Assert.Equal("Cibles acceptées : 400 g et 500 g", slide.Header.TargetCheck!.AcceptedText);
+        Assert.Equal("Cible non enregistrée", slide.Header.TargetCheck!.Reason);
     }
 
     // ---- a target of the list that is not the one of the packs ----
@@ -527,18 +527,18 @@ public class TargetCheckTests
         var settings = Settings();
         var service = Service(live, app, settings);
         var alert = Assert.Single(await service.AlertsAsync(chef));
-        Assert.EndsWith("cible 400 g, mais les paquets pèsent 504 g", alert.Title);
+        Assert.EndsWith("cible 400 g non conforme au poids mesuré (504\u00A0g)", alert.Title);
         Assert.Equal((500.0, false), (alert.Suggested!.Value, alert.SuggestAdd));
 
         var deck = new DashboardDeckService(live.Factory, app.Options, settings, new TeamScheduleService(settings), TimeProvider.System, app.Settings);
         var machine = (await deck.MachinesAsync(admin)).Single(m => m.MachineId == "PC01");
         var header = (await deck.MachineAsync(admin, machine, DashboardPeriod.Day, null, null, new DashboardFilter())).Header;
-        Assert.Equal("Les paquets pèsent 504 g", header.TargetCheck!.Reason);
+        Assert.Equal("Poids moyen mesuré : 504 g", header.TargetCheck!.Reason);
 
         await service.ChooseAsync(chef, alert.Run.Key, 500);
         Assert.Empty(await service.AlertsAsync(chef));
         var audit = Assert.Single(await app.AuditAsync(), e => e.Action == AuditActions.TargetChosen);
-        Assert.Equal("400 g reçue, paquets de 504 g", audit.OldValue);
+        Assert.Equal("400 g reçue, poids mesuré 504 g", audit.OldValue);
 
         // Nothing in the list close to the packs: one is to be added.
         await service.CancelAsync(chef, Assert.Single(await service.RecentAsync(chef)));

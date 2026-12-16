@@ -46,8 +46,8 @@
             <div class="dk-stiles">
                 @foreach (var t in g.Tiles)
                 {
-                    <div class="dk-stile @(t.Planned ? "planned" : "") @(t.TargetCheck != null ? "to-check" : "")">
-                        <RunStateArt State="@t.State" Label="@t.StateText" />
+                    <div class="dk-stile @(t.Planned ? "planned" : "")">
+                        <RunStateArt State="@t.State" Label="@t.StateText" TargetToCheck="@t.TargetCheck?.Received" />
                         <b>@t.Name</b>
                         @if (t.Planned)
                         {
@@ -66,13 +66,9 @@
                                 </span>
                             }
                         }
-                        else if (t.TargetCheck == null)
+                        else
                         {
                             <small>@t.StateText</small>
-                        }
-                        @if (t.TargetCheck is { } check)
-                        {
-                            <span class="dk-cause dk-tcheck">Cible @check.Received ?</span>
                         }
                     </div>
                 }
