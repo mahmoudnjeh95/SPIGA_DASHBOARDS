@@ -7,8 +7,8 @@ weighers appear on the dashboard like every other line.
 
 | Line | Panel | Panel software | How we read it | Guide |
 |---|---|---|---|---|
-| **RIC1** | 192.168.2.53 (Windows XP, ASEM) | `HMI_Ricciarelli_CP` | TCP 4660 telegram (the panel's own data server) | [RIC1-telegram.md](RIC1-telegram.md) |
-| **RIC2** | 192.168.2.54 (Windows 10, ASEM) | `ControlTerm` V. 800r12 | **Workaround:** reads ControlTerm's message log over the network | [RIC2-controlterm-log.md](RIC2-controlterm-log.md) |
+| **RIC1** | 10.16.36.153 (Windows XP, ASEM) | `HMI_Ricciarelli_CP` | TCP 4660 telegram (the panel's own data server) | [RIC1-telegram.md](RIC1-telegram.md) |
+| **RIC2** | 10.16.36.154 (Windows 10, ASEM) | `ControlTerm` V. 800r12 | **Workaround:** reads ControlTerm's message log over the network | [RIC2-controlterm-log.md](RIC2-controlterm-log.md) |
 
 The PC01 collector (Stiavelli PC01, 192.168.2.35) is a different collector, documented in
 [`tools/pc01-bridge/README.md`](../tools/pc01-bridge/README.md).
