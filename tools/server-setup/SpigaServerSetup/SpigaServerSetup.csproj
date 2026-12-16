@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <ApplicationIcon>..\..\..\src\SpigaDashboards.App\Assets\spiga.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\..\src\SpigaDashboards.App\Assets\cds.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Version: Directory.Build.props at the repo root. -->
   </PropertyGroup>
