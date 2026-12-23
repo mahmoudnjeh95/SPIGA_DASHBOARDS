@@ -2,6 +2,7 @@
 @inherits SpigaPage
 @inject AuditTrailService Audit
 @inject PlantData Plant
+@inject IJSRuntime JS
 
 @* The trail has no machine or team to filter on (accounts, rights,
    entries of every line): plant-wide accounts only. *@
@@ -11,6 +12,10 @@
             <span class="pre">Administration</span><h1>Journal d'audit</h1>
             <p>Connexions, droits, comptes et saisies : qui a fait quoi, quand, depuis quel poste, avec l'ancienne et la nouvelle valeur.</p>
         </div>
+        @if (CanExport)
+        {
+            <button type="button" class="bar" title="Tous les événements de la période et des filtres ci-dessous" @onclick="ExportAsync">Exporter (CSV)</button>
+        }
     </div>
 
     <div class="filters">
@@ -33,17 +38,47 @@
                 <option value="@Modules.SaisieDechets">Saisie des déchets</option>
                 <option value="@Modules.Pointage">Pointage</option>
                 <option value="@Modules.Referentiels">Personnel et lignes</option>
-                <option value="@Modules.Maintenance">Arrêts et planification (qualifications, interventions, ordres)</option>
-                <option value="@Modules.Conditionnement">Note du tableau de bord</option>
-                <option value="@Modules.Parametres">Paramètres du poste (noms des machines)</option>
+                <option value="@Modules.Maintenance">Arrêts et planification</option>
+                <option value="@Modules.Conditionnement">Note et cibles</option>
+                <option value="@Modules.Parametres">Paramètres</option>
+                <option value="@Modules.VueEnsemble">Règles « À traiter »</option>
             </select>
+        </div>
+        <div class="f">
+            <label for="a-search">Rechercher</label>
+            <input id="a-search" type="search" placeholder="nom, machine, valeur…" @bind="_search" @bind:event="oninput" />
         </div>
     </div>
 
+    <Flash Error="@Error" />
+
     <section class="card">
-        <div class="card-head"><h2>Événements <small>@_entries.Count @Plural.Word(_entries.Count, "affiché")@(_entries.Count >= Limit ? $", limités aux {Limit} plus récents" : "")</small></h2></div>
-        <GridTable TItem="AuditEntry" Items="_entries" Columns="Columns" Empty="Aucun événement sur la période." />
+        <div class="card-head"><h2>Événements <small>@Plural.Of(Found.Count, "affiché")@(_entries.Count >= Limit ? $", limités aux {Limit} plus récents" : "")</small></h2></div>
+        <p class="nd">Cliquez sur une ligne pour voir les valeurs entières.</p>
+        <GridTable TItem="AuditEntry" Items="Found" Columns="Columns" OnRowClick="e => _open = e" Empty="@(_entries.Count == 0 ? "Aucun événement sur la période." : "Aucun événement ne correspond à la recherche.")" />
     </section>
+
+    <Dialog Open="_open != null" Title="@(_open?.Action ?? "")" Size="large" OnClose="() => _open = null">
+        <ChildContent>
+            @if (_open is { } o)
+            {
+                var (before, after) = AuditText.Values(o, Plant);
+                <p>@o.At.ToString("dddd dd/MM/yyyy à HH:mm:ss", Fmt.French) · <b>@o.UserLogin</b> · poste @o.Workstation</p>
+                <p><b>@AuditText.Object(o, Plant)</b> @if (o.Details.Length > 0) { <span class="nd">@Plant.WithNames(o.Details)</span> }</p>
+                <div class="audit-values">
+                    <div><h3 class="pe-sub">Avant</h3><p>@(before.Length > 0 ? before : "—")</p></div>
+                    <div><h3 class="pe-sub">Après</h3><p>@(after.Length > 0 ? after : "—")</p></div>
+                </div>
+            }
+        </ChildContent>
+        <Actions>
+            @if (_open is { Target.Length: > 0 } t)
+            {
+                <button type="button" class="bar" @onclick="() => { _search = t.Target; _open = null; }">Voir tout ce qui concerne cet objet</button>
+            }
+            <button type="button" class="bar acc" autofocus @onclick="() => _open = null">Fermer</button>
+        </Actions>
+    </Dialog>
 </RequireAccess>
 
 @code {
@@ -55,12 +90,41 @@
         new GridColumn<AuditEntry>("Utilisateur", e => e.UserLogin),
         new GridColumn<AuditEntry>("Action", e => e.Action + " " + Plant.WithNames(e.Details),
             cell: e => @<span><span class="chip @ActionCss(e.Action)">@e.Action</span>@if (!string.IsNullOrEmpty(e.Details)) { <small>@Plant.WithNames(e.Details)</small> }</span>),
-        // A machine shows under its name (Paramètres), as on every screen.
-        new GridColumn<AuditEntry>("Objet", e => Plant.WithNames(e.Target), css: "n"),
-        new GridColumn<AuditEntry>("Avant", e => Plant.WithNames(e.OldValue), css: "wrap"),
-        new GridColumn<AuditEntry>("Après", e => Plant.WithNames(e.NewValue), css: "wrap"),
+        new GridColumn<AuditEntry>("Objet", e => AuditText.Object(e, Plant), css: "n"),
+        new GridColumn<AuditEntry>("Avant", e => AuditText.Values(e, Plant).Before, css: "wrap audit-v", cell: e => @<text>@Short(AuditText.Values(e, Plant).Before)</text>),
+        new GridColumn<AuditEntry>("Après", e => AuditText.Values(e, Plant).After, css: "wrap audit-v", cell: e => @<text>@Short(AuditText.Values(e, Plant).After)</text>),
         new GridColumn<AuditEntry>("Poste", e => e.Workstation, css: "n"),
     };
+    private AuditEntry? _open;
+
+    // The history of one thing, from its own page (?recherche=).
+    [SupplyParameterFromQuery(Name = "recherche")] public string? Recherche { get; set; }
+    private string _search = "";
+    private const int ExportLimit = 20_000;
+
+    private bool CanExport => PermissionCatalog.Key(Modules.Audit, AppAction.Exporter) is { } right && Session.Can(right);
+
+    // On everything the row says, accents and case ignored.
+    private IReadOnlyList<AuditEntry> Found => Matching(_entries);
+
+    private IReadOnlyList<AuditEntry> Matching(IReadOnlyList<AuditEntry> entries)
+    {
+        var needle = GridColumn<AuditEntry>.Fold(_search);
+        return needle.Length == 0 ? entries : entries.Where(e => GridColumn<AuditEntry>.Fold(
+            string.Join(' ', e.UserLogin, e.Action, e.Target, Plant.WithNames(e.Target), e.Details, e.OldValue, e.NewValue)).Contains(needle, StringComparison.Ordinal)).ToList();
+    }
+
+    private static string Short(string text) => text.Length <= 140 ? text : text[..140].TrimEnd() + "…";
+
+    private Task ExportAsync() => Run(async () =>
+    {
+        var (from, to) = _period.CalendarRange(Now);
+        var all = Matching(await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), ExportLimit)));
+        await JS.InvokeVoidAsync("spigaDownload", $"journal-audit_{from:yyyyMMdd}-{to.AddSeconds(-1):yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(AuditText.Csv(all, Plant)));
+        if (all.Count >= ExportLimit)
+            Feedback.Warn($"Export limité aux {ExportLimit:#,##0} événements les plus récents : choisissez une période plus courte.");
+    });
+
     private Period _period = default!;
     private string _user = "";
     private string _module = "";
@@ -70,6 +134,7 @@
     protected override async Task OnInitializedAsync()
     {
         _period = new Period(PeriodKind.Last7Days, Now.Date, Now.Date);
+        _search = Recherche ?? "";
         await Plant.LoadNamesAsync();
         await LoadAsync();
     }
@@ -80,7 +145,9 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => Load(ReadAsync);
+
+    private async Task ReadAsync()
     {
         if (!AuditTrailService.CanRead(Session.Actor))
             return;
