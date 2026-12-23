@@ -15,9 +15,12 @@ namespace Spiga.UI.Services;
 // - the postes a long stop runs into later get the cause it already has;
 // - a stop lying in a planned stop or maintenance of the calendar is
 //   qualified by itself ("Pas de production prévue" / "Maintenance préventive").
+// These last two write new causes under the name « Suivi automatique », when
+// the page is opened: they never change a cause already saved, except the end
+// of a stop still going on, and never overlap one.
 // Read and written through repositories limited to the account's machines;
-// a team-bound account sees its team's postes (a long stop still gets its
-// cause on every poste it covers).
+// an account limited to its team sees and qualifies its team's postes only
+// (its part of a long stop; the postes after it follow as above).
 public sealed class StopQualificationService(
     IDbConnectionFactory production, AppDbOptions appDb, AppSettings settings, TeamScheduleService teams, TimeProvider clock)
 {
@@ -27,6 +30,10 @@ public sealed class StopQualificationService(
     public const string AutoComment = "Auto (calendrier) : ";
 
     public static readonly IReadOnlyList<(int Days, string Label)> Periods = new[] { (1, "Aujourd'hui"), (7, "7 jours"), (30, "30 jours") };
+
+    // One opening of the page at a time gives the automatic causes: two at
+    // once would each write them.
+    private static readonly SemaphoreSlim AutoGate = new(1, 1);
 
     private DateTime Now => clock.GetLocalNow().DateTime;
 
@@ -47,13 +54,12 @@ public sealed class StopQualificationService(
     // Postes of the period: from 06:00 of its first production day to now.
     public (DateTime From, DateTime To) Range(int days)
     {
-        var now = Now;
-        var today = Postes.Of(now).ShiftDate;
-        return (today.AddDays(-(Math.Max(1, days) - 1)).AddHours(6), now);
+        return StopRules.Range(days, Now);
     }
 
     public async Task<QualBoard> LoadAsync(Actor actor, ChangeAuthor author, QualFilter filter, CancellationToken cancel = default)
     {
+        actor.Demand(Permission);
         var (from, to) = Range(filter.Days);
         var (productionRepo, planning) = Repositories(actor, author);
         var all = await MachinesAsync(actor);
@@ -82,40 +88,42 @@ public sealed class StopQualificationService(
         cancel.ThrowIfCancellationRequested();
 
         var ids = machines.Select(m => m.MachineId).ToHashSet();
-        var quals = (await planning.GetQualificationsAsync(from.AddHours(-1), to.AddHours(1))).Where(q => ids.Contains(q.MachineId)).ToList();
+        var breaks = BreakSchedule.DayWindows(settings.PlannedBreaks);
         var recent30 = await planning.GetQualificationsAsync(Now.AddDays(-30), Now.AddDays(1));
 
-        // Each detected stop with its cause (same machine, start within 3 min, each cause once).
-        var used = new HashSet<int>();
         var rows = new List<QualRow>();
-        foreach (var s in stops)
+        await AutoGate.WaitAsync(cancel);
+        try
         {
-            var match = quals.FirstOrDefault(q => !used.Contains(q.Id) && q.MachineId == s.MachineId && Math.Abs((q.StopStart - s.Start).TotalMinutes) <= 3);
-            if (match != null)
-                used.Add(match.Id);
-            rows.Add(new QualRow
+            // Wider than the period: a cause that starts before it can reach into it.
+            var saved = (await planning.GetQualificationsAsync(from.AddDays(-1), to.AddHours(1))).Where(q => ids.Contains(q.MachineId)).ToList();
+            var matched = StopMatching.Nearest(stops, saved);
+            var used = matched.Values.Select(q => q.Id).ToHashSet();
+            rows.AddRange(stops.Select(s => new QualRow
             {
                 MachineId = s.MachineId, MachineName = s.MachineName, Start = s.Start, End = s.End, RunStart = s.RunStart,
                 ShiftDate = s.ShiftDate, ShiftId = s.ShiftId, Team = s.Team, Minutes = s.NetMinutes,
-                IsNoData = s.IsMostlyNoData, IsLive = s.IsLive, Qualification = match,
-            });
+                IsNoData = s.IsMostlyNoData, IsLive = s.IsLive, Qualification = matched.GetValueOrDefault(s),
+            }));
+            // Not the reader's doing: the audit trail must not say so.
+            planning.Author = AutoAuthor;
+            await FollowLongStopsAsync(planning, rows, saved);
+            // Every team's stops get their calendar cause; the list shows the chosen team's.
+            var auto = await QualifyFromCalendarAsync(planning, rows, saved, from, to);
+            if (auto > 0)
+                AppLogger.Log($"Qualification des arrêts : {auto} arrêt(s) qualifié(s) par le calendrier");
+            // Pannes declared by hand (and causes whose stop the counter no longer shows).
+            foreach (var q in saved.Where(q => q.StopStart >= from && !used.Contains(q.Id) && rows.All(r => r.Qualification != q)).ToList())
+                rows.Add(RowOf(q, names.GetValueOrDefault(q.MachineId, q.MachineId), saved, breaks));
         }
-        await FollowLongStopsAsync(planning, rows);
-        // Pannes declared by hand (and causes whose stop the counter no longer shows).
-        foreach (var q in quals.Where(q => !used.Contains(q.Id)))
-            rows.Add(new QualRow
-            {
-                MachineId = q.MachineId, MachineName = names.GetValueOrDefault(q.MachineId, q.MachineId), Start = q.StopStart, End = q.StopEnd,
-                RunStart = q.StopStart, ShiftDate = q.ShiftDate, ShiftId = q.ShiftId, Team = q.Team, Minutes = q.Minutes, Qualification = q,
-            });
-        // Every team's stops get their calendar cause; the list shows the chosen team's.
-        var auto = await QualifyFromCalendarAsync(planning, rows, from, to);
-        if (auto > 0)
-            AppLogger.Log($"Qualification des arrêts : {auto} arrêt(s) qualifié(s) par le calendrier");
+        finally
+        {
+            AutoGate.Release();
+        }
 
         return new QualBoard
         {
-            From = from, To = to, Threshold = threshold, ProductionError = productionError,
+            Sees = team => StopRules.Sees(actor, Permission, team), From = from, To = to, Threshold = threshold, ProductionError = productionError,
             All = rows, Micro = micro, Recent30 = recent30,
             Components = (await planning.GetDistinctAsync("Component")).Concat(StopCauses.DefaultComponents)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToList(),
@@ -128,12 +136,16 @@ public sealed class StopQualificationService(
     // the same stop. Returns how many qualifications were written.
     public async Task<int> QualifyAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<QualRow> targets, QualForm form)
     {
-        var expected = Check(form);
+        actor.Demand(Permission);
         if (targets.Count == 0)
             throw new RuleViolationException("Choisissez un arrêt dans la liste.");
+        var expected = Check(form, targets.Max(t => t.Start));
+        var may = await OwnAsync(actor);
+        if (targets.FirstOrDefault(t => !may(t.MachineId, t.Team)) is { } foreign)
+            throw new AccessDeniedException(NotYours(foreign));
         var (_, planning) = Repositories(actor, author);
         var written = 0;
-        foreach (var row in targets.SelectMany(r => WithSiblings(board, r)).Distinct().ToList())
+        foreach (var row in targets.SelectMany(r => WithSiblings(board, r)).Distinct().Where(r => may(r.MachineId, r.Team)).ToList())
         {
             var q = QualificationOf(row);
             Apply(q, form, expected);
@@ -145,61 +157,163 @@ public sealed class StopQualificationService(
         return written;
     }
 
-    // A panne the counter did not see, declared by hand on one line.
-    public async Task<StopQualification> DeclareAsync(Actor actor, ChangeAuthor author, IReadOnlyList<Machine> machines, ManualStop stop, QualForm form)
+    // Start and end typed for a panne declared by hand. Before midnight and
+    // after is said (NextDay), never guessed: 10:00 to 09:00 typed by mistake
+    // was a panne of 23 hours.
+    public static (DateTime Start, DateTime End) Times(ManualStop stop)
+        => (stop.Date.Date + stop.From, stop.Date.Date.AddDays(stop.NextDay ? 1 : 0) + stop.To);
+
+    // Why these times are refused, null when they can be saved.
+    public string? TimesError(ManualStop stop)
     {
-        var expected = Check(form);
-        var machine = machines.FirstOrDefault(m => m.MachineId == stop.MachineId)
-                      ?? throw new RuleViolationException("Choisissez la ligne.");
-        var start = stop.Date.Date + stop.From;
-        var end = stop.Date.Date + stop.To;
-        if (end <= start)
-            end = end.AddDays(1);
-        if (start > Now)
-            throw new RuleViolationException("La panne ne peut pas commencer dans le futur.");
-        var poste = Postes.Of(start);
-        var team = teams.GetTeamForShift(poste.ShiftDate, poste.ShiftId) is { Length: > 0 } t ? t : TeamScheduleService.NoTeam;
-        // A team-bound account declares the pannes of its own postes only (it would not see the others').
-        if (actor.Team != null && !actor.IsOwnTeam(team))
-            throw new RuleViolationException($"Le poste {Spiga.Core.Plant.Shifts.Label(poste.ShiftId)} du {poste.ShiftDate:dd/MM} est tenu par {team} : "
-                                             + $"vous ne déclarez que les pannes des postes de {actor.Team}.");
-        var q = new StopQualification
-        {
-            MachineId = machine.MachineId, StopStart = start, StopEnd = end, ShiftDate = poste.ShiftDate, ShiftId = poste.ShiftId,
-            Team = team, IsManual = true,
-        };
-        Apply(q, form, expected);
-        var (_, planning) = Repositories(actor, author);
-        await planning.SaveQualificationAsync(q);
-        AppLogger.Log($"Panne déclarée par {author.Login} : {q.MachineId} {q.StopStart:g} {q.CauseCode}");
-        return q;
+        var (start, end) = Times(stop);
+        return start > Now ? "La panne ne peut pas commencer dans le futur."
+            : end <= start ? (stop.NextDay ? "La fin doit être après le début."
+                : "La fin doit être après le début. Si la panne a passé minuit, cochez « finie le lendemain ».")
+            : end > Now ? "La fin de la panne est dans le futur : déclarez-la jusqu'à maintenant."
+            : null;
     }
 
-    // A declared panne joins the board read before (no new read of the production database).
-    public static QualRow Add(QualBoard board, StopQualification q, string machineName)
+    // Length without the planned breaks, as in the list.
+    public double NetMinutes(DateTime start, DateTime end)
+        => Math.Max(0, (end - start).TotalMinutes - BreakSchedule.OverlapMinutes(BreakSchedule.DayWindows(settings.PlannedBreaks), start, end));
+
+    // A panne the counter did not see, declared by hand on one line: one
+    // cause per poste it covers, as a detected stop, so each team has its part.
+    public async Task<IReadOnlyList<StopQualification>> DeclareAsync(Actor actor, ChangeAuthor author, IReadOnlyList<Machine> machines, ManualStop stop,
+        QualForm form, QualBoard? board = null)
     {
-        var row = new QualRow
+        actor.Demand(Permission);
+        var pieces = await PiecesAsync(actor, machines, stop, form, board, Array.Empty<int>());
+        var (_, planning) = Repositories(actor, author);
+        foreach (var q in pieces)
+            await planning.SaveQualificationAsync(q);
+        AppLogger.Log($"Panne déclarée par {author.Login} : {pieces[0].MachineId} {pieces[0].StopStart:g} {pieces[0].CauseCode} ({pieces.Count} poste(s))");
+        return pieces;
+    }
+
+    // Other times (or line, or cause) for a panne declared by hand.
+    public async Task<IReadOnlyList<StopQualification>> ChangeDeclaredAsync(Actor actor, ChangeAuthor author, IReadOnlyList<Machine> machines, QualBoard board,
+        QualRow row, ManualStop stop, QualForm form)
+    {
+        actor.Demand(Permission);
+        if (!row.IsManual)
+            throw new RuleViolationException("Seules les heures d'une panne déclarée à la main se modifient.");
+        var may = await OwnAsync(actor);
+        var old = WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).OrderBy(r => r.Start).ToList();
+        if (old.FirstOrDefault(r => !may(r.MachineId, r.Team)) is { } foreign)
+            throw new AccessDeniedException(NotYours(foreign));
+        var pieces = await PiecesAsync(actor, machines, stop, form, board, old.Select(r => r.Qualification!.Id).ToList());
+        var (_, planning) = Repositories(actor, author);
+        // The new ones first: an interruption leaves a panne twice, never lost.
+        foreach (var q in pieces)
+            await planning.SaveQualificationAsync(q);
+        foreach (var r in old)
         {
-            MachineId = q.MachineId, MachineName = machineName, Start = q.StopStart, End = q.StopEnd, RunStart = q.StopStart,
-            ShiftDate = q.ShiftDate, ShiftId = q.ShiftId, Team = q.Team, Minutes = q.Minutes, Qualification = q,
+            await planning.DeleteQualificationAsync(r.Qualification!.Id);
+            board.All.Remove(r);
+        }
+        AppLogger.Log($"Panne déclarée modifiée par {author.Login} : {row.MachineId} {row.Start:g}");
+        return pieces;
+    }
+
+    // What a declared panne writes, checked: times, team, and nothing already
+    // counted at that time (replaced: the causes it takes the place of).
+    private async Task<List<StopQualification>> PiecesAsync(Actor actor, IReadOnlyList<Machine> machines, ManualStop stop, QualForm form, QualBoard? board,
+        IReadOnlyCollection<int> replaced)
+    {
+        var machine = machines.FirstOrDefault(m => m.MachineId == stop.MachineId)
+                      ?? throw new RuleViolationException("Choisissez la ligne.");
+        if (TimesError(stop) is { } error)
+            throw new RuleViolationException(error);
+        var (start, end) = Times(stop);
+        var expected = Check(form, start);
+        var may = await OwnAsync(actor);
+        var pieces = new List<StopQualification>();
+        for (var at = start; at < end;)
+        {
+            var poste = Postes.Of(at);
+            var until = poste.Start.AddHours(8) < end ? poste.Start.AddHours(8) : end;
+            var team = teams.GetTeamForShift(poste.ShiftDate, poste.ShiftId) is { Length: > 0 } t ? t : TeamScheduleService.NoTeam;
+            // An account limited to its team declares the pannes of its own postes only (it would not see the others').
+            if (!may(machine.MachineId, team))
+                throw new RuleViolationException($"Le poste {Spiga.Core.Plant.Shifts.Label(poste.ShiftId)} du {poste.ShiftDate:dd/MM} est tenu par {team} : "
+                                                 + "vous ne déclarez que les pannes des postes de votre équipe.");
+            var q = new StopQualification
+            {
+                MachineId = machine.MachineId, StopStart = at, StopEnd = until, ShiftDate = poste.ShiftDate, ShiftId = poste.ShiftId,
+                Team = team, IsManual = true,
+            };
+            Apply(q, form, expected);
+            pieces.Add(q);
+            at = until;
+        }
+        var (_, planning) = Repositories(actor, null);
+        var taken = (await planning.GetQualificationsAsync(start.AddDays(-2), end))
+            .FirstOrDefault(q => q.MachineId == machine.MachineId && !replaced.Contains(q.Id) && Overlap(q, start, end));
+        if (taken != null)
+            throw new RuleViolationException($"{machine.MachineName} a déjà un arrêt à ce moment : {When(taken.StopStart, taken.StopEnd)}, « {StopCauses.Label(taken.CauseCode)} ». "
+                                             + "Modifiez-le, ou corrigez les heures.");
+        if (board?.All.FirstOrDefault(r => r.MachineId == machine.MachineId && !r.IsManual && r.Start < end && r.End > start) is { } detected)
+            throw new RuleViolationException($"Le compteur a vu un arrêt de {machine.MachineName} à ce moment : {When(detected.Start, detected.End)}. "
+                                             + "Donnez-lui sa cause dans la liste, ou corrigez les heures.");
+        return pieces;
+    }
+
+    private static string When(DateTime start, DateTime end) => $"le {start:dd/MM} de {start:HH:mm} à {end:HH:mm}";
+
+    private static bool Overlap(StopQualification q, DateTime start, DateTime end) => q.StopStart < end && q.StopEnd > start;
+
+    // Declared pannes join the board read before (no new read of the production database).
+    public QualRow Add(QualBoard board, IReadOnlyList<StopQualification> pieces, string machineName)
+    {
+        var breaks = BreakSchedule.DayWindows(settings.PlannedBreaks);
+        var rows = pieces.Select(q => RowOf(q, machineName, pieces, breaks)).ToList();
+        board.All.AddRange(rows);
+        return rows[0];
+    }
+
+    // The row of a cause without a detected stop. The pieces of one declared
+    // panne (one per poste, end to start, same cause) share their RunStart, as
+    // those of a detected stop.
+    private static QualRow RowOf(StopQualification q, string machineName, IReadOnlyList<StopQualification> all, IReadOnlyList<(int Start, int End)> breaks)
+    {
+        var first = q;
+        while (first.IsManual && Postes.Of(first.StopStart).Start == first.StopStart
+               && all.FirstOrDefault(p => p.IsManual && p.MachineId == q.MachineId && p.StopEnd == first.StopStart && p.StopStart < first.StopStart
+                                          && p.CauseCode == q.CauseCode) is { } before)
+            first = before;
+        return new QualRow
+        {
+            MachineId = q.MachineId, MachineName = machineName, Start = q.StopStart, End = q.StopEnd, RunStart = first.StopStart,
+            ShiftDate = q.ShiftDate, ShiftId = q.ShiftId, Team = q.Team, Minutes = StopRules.NetMinutes(q, breaks), Qualification = q,
         };
-        board.All.Add(row);
-        return row;
     }
 
     // The cause taken off the whole stop (every poste it covers): left on
-    // one poste, the next load would give it back to the others.
+    // one poste, the next load would give it back to the others. For an
+    // account limited to its team: off its team's postes.
     public async Task<int> RemoveAsync(Actor actor, ChangeAuthor author, QualBoard board, QualRow row)
     {
+        actor.Demand(Permission);
         if (row.Qualification is not { Id: > 0 })
             return 0;
+        var may = await OwnAsync(actor);
+        if (!may(row.MachineId, row.Team))
+            throw new AccessDeniedException(NotYours(row));
+        var whole = WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).ToList();
+        var mine = whole.Where(r => may(r.MachineId, r.Team)).ToList();
+        if (!row.IsManual && whole.Except(mine).Any(r => r.Start < row.Start))
+            throw new RuleViolationException("Cet arrêt a commencé sur le poste d'une autre équipe, qui lui a donné cette cause. "
+                                             + "Donnez-lui une autre cause au lieu de la retirer.");
         var (_, planning) = Repositories(actor, author);
         var removed = 0;
-        foreach (var r in WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).ToList())
+        foreach (var r in mine)
         {
+            var manual = r.IsManual;
             await planning.DeleteQualificationAsync(r.Qualification!.Id);
             // A declared panne is only its cause: it leaves the list.
-            if (r.IsManual)
+            if (manual)
                 board.All.Remove(r);
             r.Qualification = null;
             removed++;
@@ -207,6 +321,41 @@ public sealed class StopQualificationService(
         AppLogger.Log($"Cause retirée par {author.Login} : {row.MachineId} {row.Start:g} ({removed} poste(s))");
         return removed;
     }
+
+    // The causes RemoveAsync would take off with this row, for « Annuler ».
+    public static IReadOnlyList<(QualRow Row, StopQualification Cause)> CausesOf(QualBoard board, QualRow row)
+        => WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).Select(r => (r, r.Qualification!)).ToList();
+
+    // « Annuler » after RemoveAsync: the causes it took off, written again.
+    public async Task RestoreAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<(QualRow Row, StopQualification Cause)> removed)
+    {
+        actor.Demand(Permission);
+        var may = await OwnAsync(actor);
+        var (_, planning) = Repositories(actor, author);
+        foreach (var (row, q) in removed.Where(x => x.Row.Qualification == null && may(x.Row.MachineId, x.Row.Team)))
+        {
+            if ((await planning.GetQualificationsAsync(q.StopStart.AddDays(-1), q.StopEnd)).Any(o => o.MachineId == q.MachineId && Overlap(o, q.StopStart, q.StopEnd)))
+                throw new RuleViolationException("Une autre cause a été donnée à ce moment : actualisez la page.");
+            q.Id = 0;
+            await planning.SaveQualificationAsync(q);
+            row.Qualification = q;
+            if (!board.All.Contains(row))
+                board.All.Add(row);
+        }
+    }
+
+    // May this account write the causes of a line and a team? The right, the
+    // machine and the team together, from one role: checked here for every
+    // write, whatever the page showed.
+    private async Task<Func<string, string, bool>> OwnAsync(Actor actor)
+    {
+        var (repository, _) = Repositories(actor, null);
+        var sectors = (await repository.GetMachinesAsync()).ToDictionary(m => m.MachineId, m => m.Sector);
+        return (machineId, team) => sectors.TryGetValue(machineId, out var sector) && actor.Allows(Permission, sector, machineId, team);
+    }
+
+    private static string NotYours(QualRow row)
+        => $"L'arrêt de {row.MachineName} du {row.Start:dd/MM HH:mm} est sur un poste de {row.Team} : vous qualifiez les arrêts de votre équipe seulement.";
 
     // Same component failing again on the same line in 30 days: a preventive is due.
     public static string RepeatWarning(QualBoard board, string? machineId, string machineName, string? causeCode, string component, int currentId)
@@ -220,10 +369,11 @@ public sealed class StopQualificationService(
             : "";
     }
 
-    // Expected return: none without a date, 06:00 without a time.
-    public static DateTime? ReadExpected(DateTime? date, string time)
+    // Expected return: none without a date nor a time, 06:00 without a time,
+    // today (when known) for a time alone.
+    public static DateTime? ReadExpected(DateTime? date, string time, DateTime? today = null)
     {
-        if (date is not { } day)
+        if (date == null && string.IsNullOrWhiteSpace(time) || (date ?? today) is not { } day)
             return null;
         if (string.IsNullOrWhiteSpace(time))
             return day.Date.AddHours(6);
@@ -232,11 +382,14 @@ public sealed class StopQualificationService(
         return day.Date + t;
     }
 
-    private static DateTime? Check(QualForm form)
+    private DateTime? Check(QualForm form, DateTime stopStart)
     {
         if (StopCauses.Find(form.CauseCode) == null)
             throw new RuleViolationException("Choisissez une cause.");
-        return ReadExpected(form.ExpectedDate, form.ExpectedTime);
+        var expected = ReadExpected(form.ExpectedDate, form.ExpectedTime, Now);
+        if (expected <= stopStart)
+            throw new RuleViolationException($"Le retour prévu ({expected:dd/MM HH:mm}) est avant le début de l'arrêt ({stopStart:dd/MM HH:mm}) : corrigez sa date.");
+        return expected;
     }
 
     private static void Apply(StopQualification q, QualForm form, DateTime? expected)
@@ -263,18 +416,20 @@ public sealed class StopQualificationService(
     // The row and the other postes of the same stop (every team's).
     private static IEnumerable<QualRow> WithSiblings(QualBoard board, QualRow row)
         => row.IsManual
-            ? new[] { row }
+            ? board.All.Where(r => r.MachineId == row.MachineId && r.RunStart == row.RunStart && r.IsManual).Append(row).Distinct()
             : board.All.Where(r => r.MachineId == row.MachineId && r.RunStart == row.RunStart && !r.IsManual).Append(row).Distinct();
 
     // A long stop qualified on one of its postes: the postes it ran into
     // since then get the same cause, and a stop still going on keeps its end
-    // up to date.
-    private static async Task FollowLongStopsAsync(PlanningRepository planning, List<QualRow> rows)
+    // up to date. Nothing else is touched: a finished stop keeps the end
+    // saved with its cause, and no cause may overlap another.
+    private static async Task FollowLongStopsAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved)
     {
-        foreach (var row in rows.Where(r => r.Qualification == null))
+        foreach (var row in rows.Where(r => r.Qualification == null).OrderBy(r => r.Start).ToList())
         {
-            var model = rows.FirstOrDefault(o => o.Qualification is { IsManual: false } && o.MachineId == row.MachineId && o.RunStart == row.RunStart)?.Qualification;
-            if (model == null)
+            var model = rows.Where(o => o.Qualification is { IsManual: false } && o.MachineId == row.MachineId && o.RunStart == row.RunStart && o.Start < row.Start)
+                .MaxBy(o => o.Start)?.Qualification;
+            if (model == null || !IsFree(saved, row))
                 continue;
             var q = new StopQualification
             {
@@ -283,19 +438,30 @@ public sealed class StopQualificationService(
                 Comment = model.Comment, ExpectedEnd = model.ExpectedEnd,
             };
             await planning.SaveQualificationAsync(q);
+            saved.Add(q);
             row.Qualification = q;
         }
-        foreach (var row in rows.Where(r => r.Qualification is { IsManual: false } q && r.End > q.StopEnd.AddMinutes(1)))
+        var running = rows.Where(r => r.IsLive).Select(r => (r.MachineId, r.RunStart)).ToHashSet();
+        foreach (var row in rows.Where(r => r.Qualification is { IsManual: false } && running.Contains((r.MachineId, r.RunStart))))
         {
-            row.Qualification!.StopEnd = row.End;
-            await planning.SaveQualificationAsync(row.Qualification);
+            var q = row.Qualification!;
+            var next = saved.Where(o => o != q && o.MachineId == q.MachineId && o.StopStart >= q.StopEnd).Select(o => o.StopStart).DefaultIfEmpty(DateTime.MaxValue).Min();
+            var end = Min(row.End, next);
+            if (end <= q.StopEnd.AddMinutes(1))
+                continue;
+            q.StopEnd = end;
+            await planning.SaveQualificationAsync(q);
         }
     }
+
+    private static bool IsFree(List<StopQualification> saved, QualRow row)
+        => !saved.Any(q => q.MachineId == row.MachineId && Overlap(q, row.Start, row.End));
 
     // A detected stop lying (80 % or more) inside a planned stop or a
     // maintenance of the calendar gets its cause by itself. Stops still
     // running wait for their end.
-    private static async Task<int> QualifyFromCalendarAsync(PlanningRepository planning, List<QualRow> rows, DateTime from, DateTime to)
+    private static async Task<int> QualifyFromCalendarAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved,
+        DateTime from, DateTime to)
     {
         var open = rows.Where(r => !r.HasCause && !r.IsLive && !r.IsManual).ToList();
         if (open.Count == 0)
@@ -307,7 +473,7 @@ public sealed class StopQualificationService(
             var length = (row.End - row.Start).TotalMinutes;
             var slot = slots.FirstOrDefault(e => e.MachineId == row.MachineId
                 && (Min(e.ActualEnd, row.End) - Max(e.PlannedStart, row.Start)).TotalMinutes >= 0.8 * length);
-            if (slot == null || length <= 0)
+            if (slot == null || length <= 0 || !IsFree(saved, row))
                 continue;
             var q = new StopQualification
             {
@@ -315,11 +481,14 @@ public sealed class StopQualificationService(
                 Team = row.Team, CauseCode = slot.IsStop ? "NOPLAN" : "PREV", Technician = slot.Technician, Comment = AutoComment + slot.Task,
             };
             await planning.SaveQualificationAsync(q);
+            saved.Add(q);
             row.Qualification = q;
             count++;
         }
         return count;
     }
+
+    private static ChangeAuthor AutoAuthor => ChangeAuthor.Account("automatique", "Suivi automatique des arrêts");
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
     private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
@@ -338,7 +507,7 @@ public sealed record QualFilter(int Days = 7, string? MachineId = null, string? 
 public sealed record QualForm(string? CauseCode, string Component = "", string Technician = "", string Comment = "",
     DateTime? ExpectedDate = null, string ExpectedTime = "");
 
-public sealed record ManualStop(string MachineId, DateTime Date, TimeSpan From, TimeSpan To);
+public sealed record ManualStop(string MachineId, DateTime Date, TimeSpan From, TimeSpan To, bool NextDay = false);
 
 // One stop of the list: detected from the counter, or a panne declared by hand.
 public sealed class QualRow
@@ -373,6 +542,8 @@ public sealed class QualBoard
     public DateTime To { get; init; }
     public int Threshold { get; init; }
     public string? ProductionError { get; init; }
+    // The teams whose stops the account may see; the others are only read to follow a long stop.
+    public Func<string, bool> Sees { get; init; } = _ => true;
     // Every row read (all teams): siblings of a long stop.
     public List<QualRow> All { get; init; } = new();
     public List<ProductionStop> Micro { get; init; } = new();
@@ -384,8 +555,8 @@ public sealed class QualBoard
     // computed again after each save, without reading the databases.
     public QualView View(string? team, bool onlyOpen)
     {
-        var mine = team == null ? All : All.Where(r => r.Team == team).ToList();
-        var micro = team == null ? Micro : Micro.Where(s => s.Team == team).ToList();
+        var mine = All.Where(r => Sees(r.Team) && (team == null || r.Team == team)).ToList();
+        var micro = Micro.Where(s => Sees(s.Team) && (team == null || s.Team == team)).ToList();
         var detected = mine.Where(r => !r.IsManual && !r.IsLive).ToList();
         var open = mine.Where(r => !r.HasCause).ToList();
         return new QualView(

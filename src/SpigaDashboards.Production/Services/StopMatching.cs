@@ -6,21 +6,43 @@ namespace SpigaDashboards.App.Services;
 // given in Qualification des arrêts.
 public static class StopMatching
 {
+    // A cause belongs to a stop of the same machine that starts within this
+    // many minutes of it (the start read again can move by a reading).
+    public const double ToleranceMinutes = 3;
+
+    // Each stop with its cause, each cause used once: the closest pairs first.
+    // Two causes can start within 3 min of one stop (the end of a poste and
+    // the start of the next): the first in the list would take the cause of
+    // the stop beside it.
+    public static Dictionary<ProductionStop, StopQualification> Nearest(IReadOnlyList<ProductionStop> stops, IReadOnlyList<StopQualification> quals)
+    {
+        var byMachine = quals.ToLookup(q => q.MachineId);
+        var pairs = stops
+            .SelectMany(s => byMachine[s.MachineId].Select(q => (Stop: s, Cause: q, Gap: Math.Abs((q.StopStart - s.Start).TotalMinutes))))
+            .Where(p => p.Gap <= ToleranceMinutes)
+            .OrderBy(p => p.Gap).ThenBy(p => p.Stop.Start).ThenBy(p => p.Cause.Id);
+        var used = new HashSet<StopQualification>(ReferenceEqualityComparer.Instance);
+        var matched = new Dictionary<ProductionStop, StopQualification>(ReferenceEqualityComparer.Instance);
+        foreach (var (stop, cause, _) in pairs)
+            if (!matched.ContainsKey(stop) && !used.Contains(cause))
+            {
+                matched[stop] = cause;
+                used.Add(cause);
+            }
+        return matched;
+    }
+
     // Each detected stop gets its cause, matched as in the qualification page
-    // (same machine, start within 3 min, each cause used once). Causes left
+    // (Nearest: same machine, start within 3 min, each cause used once). Causes left
     // over (pannes declared by hand) are listed as stops of their own when
     // they start in [from, to) (read the causes 1 h wider for the matching).
     public static List<ProductionStop> WithQualifications(List<ProductionStop> stops, IReadOnlyList<StopQualification> quals,
         IReadOnlyDictionary<string, string> names, DateTime from, DateTime to)
     {
-        var used = new HashSet<int>();
+        var matched = Nearest(stops, quals);
+        var used = matched.Values.Select(q => q.Id).ToHashSet();
         foreach (var stop in stops)
-        {
-            stop.Qualification = quals.FirstOrDefault(q => !used.Contains(q.Id) && q.MachineId == stop.MachineId
-                && Math.Abs((q.StopStart - stop.Start).TotalMinutes) <= 3);
-            if (stop.Qualification != null)
-                used.Add(stop.Qualification.Id);
-        }
+            stop.Qualification = matched.GetValueOrDefault(stop);
         // A long stop qualified on one of its postes: the others show the
         // same cause (the qualification page saves it for each of them).
         foreach (var stop in stops.Where(s => s.Qualification == null))

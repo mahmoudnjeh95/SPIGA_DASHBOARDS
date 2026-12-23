@@ -260,6 +260,8 @@ public sealed class PlanningBoardService(
 
     private (ProductionRepository Production, PlanningRepository Planning) Repositories(Actor actor, ChangeAuthor? author)
     {
+        // Qualifying stops is another right: it opens nothing here.
+        actor.Demand(Permission);
         var (productionRepo, planning) = ScopedData.For(actor, Permission, production, appDb, settings);
         planning.Author = author ?? ChangeAuthor.Account(actor.Login, actor.DisplayName);
         return (productionRepo, planning);
