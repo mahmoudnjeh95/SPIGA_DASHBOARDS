@@ -51,7 +51,7 @@ public sealed class PageBoundary : ErrorBoundaryBase, IDisposable
         builder.AddAttribute(4, "role", "alert");
         builder.AddMarkupContent(5, "<h2>Cette page s'est interrompue</h2>");
         builder.OpenElement(6, "p");
-        builder.AddContent(7, "Le détail est dans le journal de l'application : " + CurrentException.Message);
+        builder.AddContent(7, PlainError.Log);
         builder.CloseElement();
         builder.OpenElement(8, "p");
         builder.OpenElement(9, "button");

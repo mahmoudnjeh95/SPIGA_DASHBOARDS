@@ -53,7 +53,7 @@
                 {
                     <div class="dk-mstats">
                         <div>
-                            <span>TRS <i>cible @($"{t.TrsTarget:0}") %</i></span>
+                            <span>TRS <i>cible @Fmt.TargetPct(t.TrsTarget)</i></span>
                             <strong class="@Fmt.Css(f.TrsSeverity)">@Fmt.Pct(f.Kpis.TrsPercent)</strong>
                             <small>@Dpq(f)</small>
                         </div>

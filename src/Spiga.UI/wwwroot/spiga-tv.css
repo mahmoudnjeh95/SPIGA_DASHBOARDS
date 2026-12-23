@@ -348,6 +348,15 @@
 .tv-fit .dk-lines:has(> :nth-child(3)) > .card:not(:has(tbody tr:nth-child(2))) .t td { font-size: calc(36px * var(--k)); }
 .tv-fit .dk-lines:has(> :nth-child(3)) > .card:not(:has(tbody tr:nth-child(2))) .t :is(th, td small) { font-size: calc(28px * var(--k)); }
 .tv-fit .dk-lines:has(> :nth-child(3)) > .card:not(:has(tbody tr:nth-child(2))) .t :is(th, td):nth-child(4) { padding-right: 8px; }
+/* a machine being prepared: its name on one line, the chip under it */
+.tv-fit .dk-lines > .dk-planned .card-head { flex-wrap: wrap; }
+.tv-fit .dk-lines > .dk-planned h2 { white-space: nowrap; }
+/* three machines, several weights: without the average weight (its deviation
+   is beside it) nor the giveaway of the note, both bigger and on one line */
+.tv-fit .dk-lines:has(> :nth-child(3)) .dk-give { display: none; }
+.tv-fit .dk-lines:has(> :nth-child(3)) > .card:has(tbody tr:nth-child(2)) .t :is(th, td):nth-child(4) { display: none; }
+.tv-fit .dk-lines:has(> :nth-child(3)) > .card:has(tbody tr:nth-child(2)) .t :is(td, td .chip) { font-size: calc(34px * var(--k)); }
+.tv-fit .dk-lines:has(> :nth-child(3)) > .card:has(tbody tr:nth-child(2)) .t th { font-size: calc(28px * var(--k)); }
 /* the slide stays fully lit while the next one is read */
 .tv-fit .stats-body.stale { opacity: 1; }
 

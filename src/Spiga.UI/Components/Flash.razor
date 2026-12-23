@@ -25,7 +25,11 @@
 
     private PageFailure? Failure => Feedback.Failure is { } f && f.Text == Error ? f : null;
 
-    protected override void OnInitialized() => Feedback.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        Feedback.Changed += OnChanged;
+        Feedback.AddPlace();
+    }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
@@ -42,5 +46,9 @@
         }
     }
 
-    public void Dispose() => Feedback.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Feedback.Changed -= OnChanged;
+        Feedback.RemovePlace();
+    }
 }

@@ -92,7 +92,8 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
-            error = "Base de production injoignable : les pourcentages ne sont pas calculés. " + ex.Message;
+            SpigaDashboards.App.Services.AppLogger.Log("Déchets, base de production illisible : " + ex.Message);
+            error = "Base de production injoignable : les pourcentages ne sont pas calculés.";
         }
 
         var sectorOf = machines.ToDictionary(m => m.Id, m => m.Sector);

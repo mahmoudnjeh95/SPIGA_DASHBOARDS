@@ -1,3 +1,4 @@
+using Spiga.UI.Services;
 using System.Globalization;
 using System.IO;
 using ClosedXML.Excel;
@@ -47,7 +48,7 @@ public static class ExportService
         var by = "par " + PeriodRanges.GrainName(report.Grain);
         return new List<ChartImage>
         {
-            new($"TRS {by} (cible {report.TrsTarget:0} %)", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
+            new($"TRS {by} (cible {Fmt.TargetPct(report.TrsTarget)})", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
             new($"Production nette {by}, par poids", Render(DashboardCharts.ProductionByWeight(steps))),
             new($"Vitesse moyenne / max {by} (sacs/min)", Render(DashboardCharts.Speed(steps))),
             new($"Écart de poids {by} (% de la cible)", Render(DashboardCharts.Deviation(steps))),
@@ -215,7 +216,7 @@ public static class ExportService
     private static IEnumerable<(string Label, string Value)> KpiLines(ProductionReport report)
     {
         var k = report.Summary;
-        yield return ("TRS", Pct(k.TrsPercent) + $" (cible {report.TrsTarget:0} %)");
+        yield return ("TRS", Pct(k.TrsPercent) + $" (cible {Fmt.TargetPct(report.TrsTarget)})");
         yield return ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null));
         yield return ("Performance", Pct(k.PerformancePercent));
         yield return ("Qualité (conformité)", Pct(k.QualityPercent));
@@ -312,7 +313,7 @@ public static class ExportService
         var k = report.Summary;
         var boxes = new (string, string)[]
         {
-            ("TRS (cible " + report.TrsTarget.ToString("0", Numbers) + " %)", Pct(k.TrsPercent)),
+            ("TRS (cible " + Fmt.TargetPct(report.TrsTarget) + ")", Pct(k.TrsPercent)),
             ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null)),
             ("Performance", Pct(k.PerformancePercent)),
             ("Qualité", Pct(k.QualityPercent)),
@@ -336,7 +337,7 @@ public static class ExportService
             new double[] { 85, 55, 50, 40, 50, 50, 50, 50, 50, 65, 70, 55, 60 },
             report.Machines.Select(m => new[]
             {
-                m.MachineName, Machine.SectorLabel(m.Sector), Pct(m.Kpis.TrsPercent), m.TrsTarget.ToString("0", Numbers) + " %", Pct(m.Kpis.AvailabilityPercent),
+                m.MachineName, Machine.SectorLabel(m.Sector), Pct(m.Kpis.TrsPercent), Fmt.TargetPct(m.TrsTarget), Pct(m.Kpis.AvailabilityPercent),
                 Pct(m.Kpis.PerformancePercent), Pct(m.Kpis.QualityPercent), Speed(m.Kpis.SpeedBagsPerMinute),
                 Speed(m.Kpis.MaxSpeedBagsPerMinute), N0(m.Kpis.TotalBags), KpiCalculator.FormatMass(m.Kpis.ProductionKg),
                 Grams(m.Kpis.WeightDeviationGrams), m.Kpis.GiveawayKg is { } kg ? KpiCalculator.FormatMass(kg, signed: true) : "—",

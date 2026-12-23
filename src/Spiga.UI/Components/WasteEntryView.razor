@@ -497,8 +497,14 @@
         await LoadAsync();
         ResetForm();
         // A refused save stays said in the page: the reading above cleared it.
+        // A conflict has its own notice in the form, or its own message.
         if (!ok && error != null)
-            Error = error;
+        {
+            if (_conflict == null && _editing?.Id == editing?.Id)
+                Error = error;
+            else
+                Feedback.DismissError(error);
+        }
         if (added != null)
             Done($"{Fmt.KgExact(added.QuantityKg)} enregistrés : la saisie n°{added.Id} attend sa validation.", undo: async () =>
             {

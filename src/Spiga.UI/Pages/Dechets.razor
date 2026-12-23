@@ -116,18 +116,18 @@
         else
         {
         <div class="row">
-            <KpiTile Label="Déchet emballage" Value="@(_r.PackagingEntries == 0 ? "—" : Fmt.Kg(t.PackagingKg))" Css="@(_r.PackagingEntries == 0 ? "nd" : "")"
+            <KpiTile Label="Déchet emballage" Value="@(_r.PackagingEntries == 0 ? "—" : Fmt.MassAs(t.PackagingKg, t.TotalKg))" Css="@(_r.PackagingEntries == 0 ? "nd" : "")"
                      Sub="@(_r.PackagingEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.PackagingPercent)} · {Plural.Of(_r.PackagingEntries, "saisie")}")" />
-            <KpiTile Label="Déchet produit" Value="@(_r.ProductEntries == 0 ? "—" : Fmt.Kg(t.ProductKg))" Css="@(_r.ProductEntries == 0 ? "nd" : "")"
+            <KpiTile Label="Déchet produit" Value="@(_r.ProductEntries == 0 ? "—" : Fmt.MassAs(t.ProductKg, t.TotalKg))" Css="@(_r.ProductEntries == 0 ? "nd" : "")"
                      Sub="@(!_r.ProductInScope ? "hors de votre périmètre : il se saisit par secteur entier" : _r.ProductEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.ProductPercent)} · {Plural.Of(_r.ProductEntries, "saisie")}")" />
-            <KpiTile Label="Total déchets" Value="@(t.Entries == 0 ? "—" : Fmt.Mass(t.TotalKg))" Css="@(t.Entries == 0 ? "nd" : "")"
+            <KpiTile Label="Total déchets" Value="@(t.Entries == 0 ? "—" : Fmt.MassAs(t.TotalKg, t.TotalKg))" Css="@(t.Entries == 0 ? "nd" : "")"
                      Sub="@($"production conditionnée {(t.ProductionKg > 0 ? Fmt.Mass(t.ProductionKg) : Fmt.Missing)}")" />
             <KpiTile Label="Saisies" Value="@t.Entries.ToString()" Css="@(t.Open != null ? "warn" : t.Entries == 0 ? "nd" : "ok")"
                      Sub="@(t.Open is { } open ? "dont " + open : t.Entries == 0 ? "rien à valider" : "toutes validées")" />
             <KpiTile Label="Machine la plus touchée" Value="@(topMachine?.Label ?? "—")" Css="@(topMachine == null ? "nd" : "txt")"
-                     Sub="@(topMachine == null ? "aucun déchet emballage" : $"{Fmt.Kg(topMachine.PackagingKg)} · {PctOfProduction(topMachine.PackagingPercent)}")" />
+                     Sub="@(topMachine == null ? "aucun déchet emballage" : $"{Fmt.MassAs(topMachine.PackagingKg, t.TotalKg)} · {PctOfProduction(topMachine.PackagingPercent)}")" />
             <KpiTile Label="Motif principal" Value="@(topReason?.Label ?? "—")" Css="@(topReason == null ? "nd" : "txt")"
-                     Sub="@(topReason == null ? "" : $"{Fmt.Kg(topReason.TotalKg)} · {Fmt.Pct(Share(topReason.TotalKg), 0)} des déchets")" />
+                     Sub="@(topReason == null ? "" : $"{Fmt.MassAs(topReason.TotalKg, t.TotalKg)} · {Fmt.Pct(Share(topReason.TotalKg), 0)} des déchets")" />
         </div>
 
         <div class="row">

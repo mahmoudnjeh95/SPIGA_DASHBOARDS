@@ -120,7 +120,7 @@ public sealed class PresenceReport(
         {
             AppLogger.Log("Pointage : historique des machines illisible : " + ex.Message);
             history = History.Empty;
-            error = "La base de production est injoignable : l'impact sur les machines n'est pas calculé (" + ex.Message + ").";
+            error = "La base de production est injoignable : l'impact sur les machines n'est pas calculé.";
         }
 
         var events = PresenceAnalysis.Events(inPeriod, lines, history)

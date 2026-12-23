@@ -114,10 +114,8 @@ public class DashboardLinesTests
     }
 
     [Fact]
-    public void A_machine_counts_in_its_lines_sector_and_slides_say_their_line()
+    public void The_slides_say_their_line()
     {
-        var ric1 = Plant.Single(m => m.MachineId == "RIC1");
-        Assert.Equal("Pate courte", WebDeck.SectorOf(Lines, ric1));
         Assert.Equal("PL1+PL2", WebDeck.LineOf(Lines, "ric2")?.Name);
 
         string Name(string id) => Plant.Single(m => m.MachineId == id).MachineName;

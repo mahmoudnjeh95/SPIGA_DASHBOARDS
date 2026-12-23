@@ -213,7 +213,8 @@
         }
         catch (Exception ex)
         {
-            _error = "La base applicative est injoignable : " + ex.Message;
+            SpigaDashboards.App.Services.AppLogger.Log("Base applicative injoignable : " + ex);
+            _error = "La base applicative est injoignable. " + PlainError.Log;
         }
     }
 

@@ -36,7 +36,7 @@
                  title="@(OnOpen.HasDelegate ? $"Ouvrir {line.Name}" : null)" @onclick="() => OnOpen.HasDelegate ? OnOpen.InvokeAsync(line.SlideKey) : Task.CompletedTask">
             <span class="pre">@line.Sector</span>
             <h3>@line.Name</h3>
-            <span class="chip big @Fmt.Css(line.Figures.TrsSeverity)" title="@($"Cible {line.TrsTarget:0} %")">TRS @Fmt.Pct(line.Figures.Kpis.TrsPercent)</span>
+            <span class="chip big @Fmt.Css(line.Figures.TrsSeverity)" title="@($"Cible {Fmt.TargetPct(line.TrsTarget)}")">TRS @Fmt.Pct(line.Figures.Kpis.TrsPercent)</span>
             <p>@Fmt.Mass(line.Figures.ProductionKg)</p>
             <ul class="dk-pstates">
                 @foreach (var m in line.Machines)

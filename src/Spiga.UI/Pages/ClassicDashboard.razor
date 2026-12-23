@@ -373,7 +373,7 @@ else
     private static readonly (DashboardPeriod Period, string Label)[] Periods =
     {
         (DashboardPeriod.Day, "Aujourd'hui"), (DashboardPeriod.PreviousShift, "Poste préc."), (DashboardPeriod.Yesterday, "Hier"),
-        (DashboardPeriod.Week, "Semaine"), (DashboardPeriod.Month, "Mois"), (DashboardPeriod.ThreeMonths, "3 mois"), (DashboardPeriod.Custom, "Dates…"),
+        (DashboardPeriod.Week, "Cette semaine"), (DashboardPeriod.Month, "Mois"), (DashboardPeriod.ThreeMonths, "3 mois"), (DashboardPeriod.Custom, "Dates…"),
     };
 
     private DashboardPeriod _period = DashboardPeriod.Day;
@@ -497,17 +497,21 @@ else
     private CancellationTokenSource? _life;
     private DateTime _loadedAt;
 
-    // Sectors of the lines (a machine counts in its line's sector), then
-    // those of the machines in no line.
-    private IEnumerable<string> Sectors => _machines.Select(m => WebDeck.SectorOf(Deck.Lines, m)).Distinct()
+    // The sectors of the machines, as on every other screen (RIC1 is « Pâte »,
+    // though its line is one of Pâte courte).
+    private IEnumerable<string> Sectors => _machines.Select(m => m.Sector).Distinct()
         .OrderBy(s => Array.IndexOf(SlideDeck.SectorOrder, s) is var i && i < 0 ? int.MaxValue : i);
 
     private List<SpigaDashboards.App.Models.DashboardLine> SectorLines
-        => Deck.Lines.Where(l => (_sector == null || l.Sector == _sector)
-                                 && (l.PlannedMachines.Count > 0 && !_narrowed || _machines.Any(m => l.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))))
-            .ToList();
+        => Deck.Lines.Where(l =>
+            {
+                var own = _machines.Where(m => l.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase)).ToList();
+                // Without a connected machine yet: listed under the line's sector.
+                return own.Count == 0 ? l.PlannedMachines.Count > 0 && !_narrowed && (_sector == null || l.Sector == _sector)
+                    : _sector == null || own.Any(m => m.Sector == _sector);
+            }).ToList();
 
-    private IEnumerable<Machine> SectorMachines => _machines.Where(m => (_sector == null || WebDeck.SectorOf(Deck.Lines, m) == _sector)
+    private IEnumerable<Machine> SectorMachines => _machines.Where(m => (_sector == null || m.Sector == _sector)
                                                                        && (_line == null || WebDeck.LineOf(Deck.Lines, m.MachineId)?.Name == _line));
 
     // Sector, line and machine boxes narrow the machines: they go to the
@@ -985,8 +989,7 @@ else
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), choix des diapositives : " + ex);
-            _pickError = "Choix non enregistré : " + ex.Message;
+            _pickError = PlainError.Of(ex, "Choix non enregistré");
             return;
         }
         _picking = false;

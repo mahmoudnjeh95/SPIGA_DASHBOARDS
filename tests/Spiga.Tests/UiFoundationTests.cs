@@ -149,8 +149,75 @@ public class UiFoundationTests
         feedback.Clear();
         Assert.False(await page.Do(() => throw new SqliteException("injoignable", 14), "Enregistré."));
         Assert.Contains("Rien n'a été enregistré", page.Shown);
+        // The words of the database are for the log.
+        Assert.DoesNotContain("injoignable", page.Shown);
+        Assert.DoesNotContain("SQLite", page.Shown);
         Assert.Null(feedback.Failure);
         Assert.DoesNotContain(feedback.Toasts, t => t.Kind == ToastKind.Success);
+    }
+
+    [Fact]
+    public async Task A_failed_read_is_said_once_in_the_page_that_has_a_place_for_it()
+    {
+        var (app, session, feedback, page, _) = await OpenAsync();
+        using var _1 = app;
+        using var _2 = session;
+        feedback.AddPlace();
+        Assert.False(await page.Read(() => throw new SqliteException("no such table: produzione", 1)));
+        Assert.NotNull(page.Shown);
+        Assert.NotNull(feedback.Failure);
+        Assert.Empty(feedback.Toasts);
+        // A refused write has no place in the page: it is a message.
+        Assert.False(await page.Do(() => throw new SqliteException("disk I/O error", 10), "Enregistré."));
+        Assert.Single(feedback.Toasts);
+    }
+
+    [Fact]
+    public void A_success_removes_the_errors_of_the_tries_before_not_those_of_the_same_click()
+    {
+        var feedback = new Feedback();
+        feedback.BeginOperation();
+        feedback.Fail("Date fermée.");
+        feedback.BeginOperation();
+        feedback.Fail("n°5 refusée");
+        feedback.Success("3 saisies validées.");
+        Assert.Equal(new[] { "n°5 refusée", "3 saisies validées." }, feedback.Toasts.Select(t => t.Text));
+    }
+
+    [Fact]
+    public void A_failure_on_screen_keeps_the_rules_words_and_hides_those_of_the_system()
+    {
+        Assert.Equal("Choix non enregistré : Réservé à l'administrateur.",
+            PlainError.Of(new RuleViolationException("Réservé à l'administrateur."), "Choix non enregistré"));
+        Assert.Equal("Export impossible. " + PlainError.Log,
+            PlainError.Of(new UnauthorizedAccessException("Access to the path '/srv/spiga/x.pdf' is denied."), "Export impossible"));
+        var down = PlainError.Of(new InvalidOperationException("x", new SqliteException("no such table: produzione", 1)), "Pointages illisibles");
+        Assert.Equal("Pointages illisibles : la base de données ne répond pas. Réessayez dans un instant.", down);
+    }
+
+    // ---------- figures ----------
+
+    [Fact]
+    public void Masses_side_by_side_share_the_unit_of_the_largest()
+    {
+        Assert.Equal(new[] { "20,9 t", "20,3 t", "41,1 t" }, new[] { 20865.0, 20257, 41122 }.Select(kg => Fmt.MassAs(kg, 41122).Replace('\u00a0', ' ')));
+        Assert.Equal("0,045 t", Fmt.MassAs(45, 41122).Replace('\u00a0', ' '));
+        Assert.Equal(Fmt.Kg(269), Fmt.MassAs(269, 392));
+    }
+
+    [Fact]
+    public void After_the_poste_the_card_names_the_last_product_made_or_nothing()
+    {
+        var at = new DateTime(2026, 12, 23, 6, 0, 0);
+        var lots = new[]
+        {
+            new ProductionBucket { MachineId = "CC01", StartTime = at.AddHours(3), ProductName = "Couscous fin" },
+            new ProductionBucket { MachineId = "CC01", StartTime = at, ProductName = "Couscous moyen" },
+            new ProductionBucket { MachineId = "CC02", StartTime = at.AddHours(5), ProductName = "Couscous gros" },
+        };
+        Assert.Equal("Couscous fin", MachineLive.ProductOf("CC01", null, lots));
+        Assert.Equal("Orge", MachineLive.ProductOf("CC01", new MachineState(true, true, at, "Orge"), lots));
+        Assert.Null(MachineLive.ProductOf("CC03", null, lots));
     }
 
     [Fact]

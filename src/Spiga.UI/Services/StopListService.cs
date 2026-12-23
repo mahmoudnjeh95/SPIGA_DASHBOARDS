@@ -72,7 +72,7 @@ public sealed class StopListService(
         {
             AppLogger.Log("Arrêts : base de production illisible : " + ex.Message);
             detected = new();
-            error = "Base de production injoignable : seuls les arrêts saisis dans Qualification des arrêts sont listés. " + ex.Message;
+            error = "Base de production injoignable : seuls les arrêts saisis dans Qualification des arrêts sont listés.";
         }
         var stops = StopMatching.WithQualifications(detected, await QualificationsAsync(planning, names, from, to), names, from, to)
             .Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team))

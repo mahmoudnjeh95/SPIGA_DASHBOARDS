@@ -54,6 +54,11 @@ public static class Fmt
     // the WPF dashboard write them (one rule: KpiCalculator.FormatMass).
     public static string Mass(double kg) => SpigaDashboards.App.Services.KpiCalculator.FormatMass(kg).Replace(" ", Nbsp);
 
+    // Masses read side by side (the tiles of a row, the parts of a total):
+    // all in the unit of the largest, never "20 865 kg" beside "41,1 t".
+    public static string MassAs(double kg, double largestKg)
+        => largestKg < 10_000 ? Kg(kg) : (kg / 1000).ToString(kg is > 0 and < 100 ? "N3" : "N1", French) + Nbsp + "t";
+
     // Weight given away (positive) or missing (negative), in words: same
     // wording as the dashboard.
     public static string Giveaway(double kg) => kg < 0 ? "sous-poids " + Mass(-kg) : "surpoids " + Mass(kg);

@@ -17,7 +17,7 @@
             <span class="pre">Usine</span><h1>Vue d'ensemble</h1>
             <p>@_period.Label(Now)@Subtitle()@if (Actor.Team is { } team)
                 {
-                    <span class="chip acc" style="margin-left:8px" title="Les chiffres ne comptent que les postes de votre équipe">@TeamLabel(team)</span>
+                    <span class="chip acc" style="margin-left:8px" title="Les chiffres ne comptent que les postes de votre équipe">@team</span>
                 }@if (_snap?.Selection is { } chosen)
                 {
                     <span class="chip acc" style="margin-left:8px" title="Vos machines (Mes diapositives du tableau de bord) : les chiffres ne comptent qu'elles">Sélection : @Plural.Of(chosen, "machine")</span>
@@ -246,7 +246,6 @@
         return Enum.TryParse<PeriodKind>(KindParam, out var kind) && kind != PeriodKind.Custom && Kinds.Contains(kind) ? new Period(kind, default, default) : null;
     }
 
-    private static string TeamLabel(string team) => team.StartsWith("Equipe ") ? "Équipe " + team[7..] : team;
 
     private async Task LoadAsync()
     {
@@ -339,7 +338,7 @@
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
             _people = Array.Empty<PersonAlert>();
-            _peopleError = "Pointages illisibles : " + ex.Message;
+            _peopleError = PlainError.Of(ex, "Pointages illisibles");
         }
     }
 
@@ -385,8 +384,7 @@
         var packaging = Session.Can(Modules.Conditionnement, AppAction.Voir) ? "production/conditionnement" : null;
         // A stopped line: since when, and straight to giving it a cause when
         // this user may.
-        var qualify = Session.Can(NativePages.Permission(NativePage.StopQualification))
-            ? NativePages.Route(NativePage.StopQualification) : null;
+        var qualify = Session.Can(NativePages.Permission(NativePage.StopQualification));
         // A machine in a planned stop is neither stopped nor disconnected: it
         // is listed apart (PlannedNow).
         bool IsPlanned(MachineRow m) => MachineStatus.Of(m.State, ongoing.GetValueOrDefault(m.Machine.Id)).State == MachineRunState.Planned;
@@ -415,7 +413,7 @@
                     var cause = stop.IsUnqualified ? null : stop.CauseText;
                     alerts.Add(new("bad", $"{m.Machine.Name} à l'arrêt depuis {Fmt.Since(stop.Start, Now)}",
                         $"Depuis {stop.Start:HH:mm} · {cause ?? "cause à définir"} · {product}",
-                        cause == null && qualify != null ? qualify : packaging, cause == null && qualify != null ? "Qualifier" : "Voir"));
+                        cause == null && qualify ? NativePages.QualifyRoute(m.Machine.Id, stop.Start) : packaging, cause == null && qualify ? "Qualifier" : "Voir"));
                 }
                 else
                     alerts.Add(new("bad", $"{m.Machine.Name} à l'arrêt", $"Conditionnement · {product}", packaging, "Voir"));
