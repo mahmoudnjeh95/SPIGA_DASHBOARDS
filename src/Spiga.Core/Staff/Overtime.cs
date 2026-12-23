@@ -84,12 +84,13 @@ public static class Overtime
 
     public static DateTime MonthEnd(DateTime date) => MonthStart(date).AddMonths(1).AddDays(-1);
 
-    // "19 h 30", "20 h", "45 min"
+    // "19 h 30", "20 h", "45 min", "17 305 h 45"
     public static string Hours(int minutes)
     {
         if (minutes < 60)
             return $"{minutes} min";
-        return minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60:00}";
+        var hours = (minutes / 60).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
+        return minutes % 60 == 0 ? $"{hours} h" : $"{hours} h {minutes % 60:00}";
     }
 
     public static bool Worked(AttendanceLine l)

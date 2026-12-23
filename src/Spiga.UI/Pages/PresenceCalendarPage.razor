@@ -124,12 +124,12 @@
         <div class="row">
             <KpiTile Label="Personnes" Value="@rows.Count.ToString()" Sub="@(Plural.Of(shown.Count, "poste pointé", "postes pointés"))" />
             <KpiTile Label="Présences" Value="@shown.Count(e => e.Kinds.Contains(CalKind.Present)).ToString()"
-                     Sub="@($"{Fmt.Num(shown.Sum(e => e.WorkedHours), 1)} h travaillées")" />
+                     Sub="@($"{Hours(shown.Sum(e => e.WorkedHours) * 60)} travaillées")" />
             <KpiTile Label="Retards" Value="@shown.Count(e => e.Kinds.Contains(CalKind.Retard)).ToString()"
                      Sub="@($"{Fmt.Num(shown.Sum(e => e.LateMinutes))} min")" />
             <KpiTile Label="Absences" Value="@shown.Count(e => e.Line.Status == LineStatus.Absent).ToString()"
                      Sub="@string.Join(" · ", new[] { CalKind.A, CalKind.M, CalKind.AT, CalKind.C }.Select(k => $"{k} {shown.Count(e => e.Kinds.Contains(k))}"))" />
-            <KpiTile Label="Heures sup." Value="@Fmt.Num(shown.Sum(e => e.OvertimeMinutes) / 60, 1)" Sub="heures" />
+            <KpiTile Label="Heures sup." Value="@Hours(shown.Sum(e => e.OvertimeMinutes))" Sub="sur la période affichée" />
         </div>
 
         @if (_view == CalView.Mois)
@@ -336,7 +336,7 @@
                                         <td class="cal-sum">@r.Entries.Count(e => e.Kinds.Contains(CalKind.Retard))</td>
                                         <td class="cal-sum">@r.Entries.Count(e => e.Kinds.Contains(CalKind.A) || e.Kinds.Contains(CalKind.M) || e.Kinds.Contains(CalKind.AT))</td>
                                         <td class="cal-sum">@r.Entries.Count(e => e.Kinds.Contains(CalKind.C))</td>
-                                        <td class="cal-sum">@Fmt.Num(r.Entries.Sum(e => e.WorkedHours))</td>
+                                        <td class="cal-sum nowrap">@Hours(r.Entries.Sum(e => e.WorkedHours) * 60)</td>
                                     </tr>
                                     @if (_sel is { } sel && sel.Id == r.Id)
                                     {
@@ -406,6 +406,9 @@
         return parts.Length < 2 ? name : string.Join(' ', parts[..^1]) + " " + parts[^1][0] + ".";
     }
 
+    // "228 h 15": written as on Heures sup.
+    private static string Hours(double minutes) => Overtime.Hours((int)Math.Round(minutes));
+
     private string EventDetail(CalEntry e)
     {
         var l = e.Line;
@@ -414,7 +417,7 @@
         var bits = new List<string>();
         if (e.LateMinutes > 0) bits.Add($"arrivé {l.EntryAt:HH:mm}");
         if (e.EarlyMinutes > 0) bits.Add($"parti {l.ExitAt:HH:mm}");
-        if (e.OvertimeMinutes > 0) bits.Add($"+{e.OvertimeMinutes:0} min");
+        if (e.OvertimeMinutes > 0) bits.Add($"+{Hours(e.OvertimeMinutes)}");
         if (l.IsRenfort) bits.Add($"de {l.HomeTeam}");
         if (l.IsActing) bits.Add($"sur {(l.ActingMachineId is { } m ? Plant.NameOf(m) : "ligne")} pour {NameOf(l.ReplacesEmployeeId)}");
         if (bits.Count == 0) bits.Add($"{l.EntryAt:HH:mm}–{l.ExitAt:HH:mm}");
