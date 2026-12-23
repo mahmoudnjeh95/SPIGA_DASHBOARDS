@@ -2159,6 +2159,7 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .sheet-in .motif-chosen .motif-art { width: 44px !important; height: 44px !important; }
     .sheet-in .confirm-card { flex-direction: column; text-align: center; padding: 16px; }
     .sheet-in .confirm-actions .bar { flex: 1 1 100%; justify-content: center; }
+}
 
 /* --- teams (Pointage, Heures sup., Absences, Calendrier, Polyvalence, Règles) --- */
 /* Overtime per person: lying bars, the limit as a red line. */
