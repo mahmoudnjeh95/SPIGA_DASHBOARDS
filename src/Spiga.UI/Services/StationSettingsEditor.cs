@@ -51,6 +51,27 @@ public sealed class StationSettingsEditor(
     // The production day a changed rotation starts on: the days before keep
     // the one they were worked with.
     public DateTime RotationFrom { get; set; }
+    // The day the rotation saved last starts on, to be corrected; null = the
+    // only one known (nothing to correct).
+    public DateTime? SavedFrom
+    {
+        get => _savedFrom;
+        set
+        {
+            if (value == null)
+                return;
+            if (RotationFrom == _savedFrom)
+                RotationFrom = value.Value;
+            _savedFrom = value;
+        }
+    }
+    private DateTime? _savedFrom;
+    // The rotation saved last, not started yet, is taken back.
+    public bool RotationCancelled { get; private set; }
+    public bool CanCancelRotation => !RotationCancelled && SavedRotation.LastStart() > Today;
+    // The user's own change of the rotation could not be put back on what
+    // somebody else saved: said on the tab.
+    public string? RotationNotice { get; private set; }
     public TeamRotationSettings SavedRotation => _opened.Settings.TeamRotation;
     public List<RosterDay> Roster { get; } = new();
     // Rotation of the kiosk application (by sector) and of the web dashboard
@@ -128,12 +149,44 @@ public sealed class StationSettingsEditor(
                 MachineId = machine.MachineId, OriginalName = machine.MachineName, Name = machine.MachineName, Sector = machine.Sector,
                 Visible = !settings.HiddenMachineIds.Contains(machine.MachineId),
             });
-        RotationFrom = Today.AddDays(1);
+        RotationNotice = null;
+        ResetRotation();
         Fill(opened.Settings);
         MarkSaved();
     }
 
     private static DateTime Today => TeamScheduleService.GetShiftDate(DateTime.Now, KpiCalculator.CurrentShiftId(DateTime.Now));
+
+    private void ResetRotation()
+    {
+        RotationCancelled = false;
+        _savedFrom = SavedRotation.LastStart();
+        // A rotation to come: changing the planning changes that one.
+        RotationFrom = _savedFrom > Today ? _savedFrom.Value : Today.AddDays(1);
+    }
+
+    // The planning of the rotation before comes back in the form.
+    public void CancelRotation()
+    {
+        if (!CanCancelRotation)
+            return;
+        ResetRotation();
+        RotationCancelled = true;
+        RotationFrom = Today.AddDays(1);
+        LoadRotation(BaseRotation());
+    }
+
+    public void KeepRotation()
+    {
+        ResetRotation();
+        LoadRotation(SavedRotation);
+    }
+
+    private void LoadRotation(TeamRotationSettings r)
+    {
+        RotationStart = r.RotationStartDate;
+        LoadRoster(r.Pattern);
+    }
 
     private void MarkSaved()
     {
@@ -154,8 +207,7 @@ public sealed class StationSettingsEditor(
         ShowWebStopAlerts = s.ShowWebStopAlerts ?? true;
         for (var i = 0; i < 4; i++)
             TeamNames[i] = s.TeamRotation.TeamNames.ElementAtOrDefault(i) ?? "";
-        RotationStart = s.TeamRotation.RotationStartDate;
-        LoadRoster(s.TeamRotation.Pattern);
+        LoadRotation(s.TeamRotation);
 
         Rates.Clear();
         foreach (var entry in s.NominalRates.OrderBy(r => r.MachineId).ThenBy(r => r.WeightGrams))
@@ -199,26 +251,52 @@ public sealed class StationSettingsEditor(
     {
         var typed = Changes();
         var names = Renamed().ToDictionary(m => m.MachineId, m => m.Name);
-        var (hidden, from) = (Machines.Where(m => !m.Visible).Select(m => m.MachineId).ToHashSet(), RotationFrom);
+        var hidden = Machines.Where(m => !m.Visible).Select(m => m.MachineId).ToHashSet();
+        var rotation = TypedRotation();
         if (Validate() != null)
             throw new InvalidOperationException("corrigez d'abord les valeurs signalées, pour ne pas les perdre.");
         await OpenAsync(_opened);
-        Retype(typed, names, from);
+        Retype(typed, names, rotation);
         foreach (var m in Machines)
             m.Visible = Station == null ? m.Visible : !hidden.Contains(m.MachineId);
     }
 
     // The user's changes put back on top of the settings just opened.
-    private void Retype(IReadOnlyList<SharedChange> changes, IReadOnlyDictionary<string, string> names, DateTime rotationFrom)
+    private void Retype(IReadOnlyList<SharedChange> changes, IReadOnlyDictionary<string, string> names, RotationTyped rotation)
     {
         var merged = _opened.Settings.Clone();
         foreach (var change in changes)
             change.Apply(merged);
         Fill(merged);
-        RotationFrom = rotationFrom;
+        PutBack(rotation);
         foreach (var m in Machines)
             if (names.TryGetValue(m.MachineId, out var name))
                 m.Name = name;
+    }
+
+    // What is typed about the rotation, on top of the one it was typed for.
+    private sealed record RotationTyped(string Saved, DateTime From, DateTime? SavedFrom, bool Moved, bool Cancelled);
+
+    private RotationTyped TypedRotation() => new(Identity(SavedRotation), RotationFrom, SavedFrom, RotationMoved, RotationCancelled);
+
+    private static string Identity(TeamRotationSettings r)
+        => System.Text.Json.JsonSerializer.Serialize(new { r.RotationStartDate, r.Pattern, Earlier = r.Earlier ?? new() });
+
+    private void PutBack(RotationTyped typed)
+    {
+        if (typed.Saved == Identity(SavedRotation))
+        {
+            _savedFrom = typed.SavedFrom;
+            RotationCancelled = typed.Cancelled;
+        }
+        else if (typed.Moved || typed.Cancelled)
+        {
+            // It was about a rotation that is no longer the saved one.
+            KeepRotation();
+            RotationNotice = "La rotation a été changée par quelqu'un d'autre : votre correction de la rotation n'est pas remise. Vérifiez la rotation ci-dessous.";
+            return;
+        }
+        RotationFrom = typed.From;
     }
 
     public async Task LoadTargetsAsync()
@@ -474,10 +552,16 @@ public sealed class StationSettingsEditor(
                         + "pour échanger leurs noms, passez par un nom provisoire, en deux enregistrements.");
             }
         }
-        if (Roster.Count > 1 && Roster[^1] is { Matin: < 0, Soir: < 0, Nuit: < 0 } && RotationChanged)
+        if (Roster.Count > 1 && Roster[^1] is { Matin: < 0, Soir: < 0, Nuit: < 0 } && PlanningChanged)
             return Fails(SettingsTab.Equipes, $"Le jour {Roster.Count}, dernier du cycle, n'a aucune équipe : donnez-en une, ou retirez ce jour.");
-        if (RotationChanged && (RotationFrom.Year < 2020 || RotationFrom.Date > Today.AddYears(1)))
-            return Fails(SettingsTab.Equipes, "Date d'effet de la nouvelle rotation invalide.");
+        bool Valid(DateTime day) => day.Year >= 2020 && day.Date <= Today.AddYears(1);
+        if (PlanningChanged && !Valid(RotationFrom) || RotationMoved && !Valid(SavedFrom!.Value))
+            return Fails(SettingsTab.Equipes, "Date d'effet de la rotation invalide.");
+        // A wrong date must not erase a rotation that was really worked.
+        if (RotationMoved && SavedRotation.WithoutLast().LastStart() is { } before && SavedFrom!.Value.Date <= before)
+            return Fails(SettingsTab.Equipes, $"La rotation d'avant commence le {before:dd/MM/yyyy} : choisissez une date après, pour ne pas la perdre.");
+        if (PlanningChanged && BaseRotation().Earlier?.Where(e => e.Until.Date <= Today && e.Until.Date > RotationFrom.Date).Select(e => (DateTime?)e.Until).Max() is { } started)
+            return Fails(SettingsTab.Equipes, $"Une rotation a commencé le {started:dd/MM/yyyy} : la nouvelle ne peut pas commencer avant, elle l'effacerait.");
         return true;
     }
 
@@ -490,16 +574,44 @@ public sealed class StationSettingsEditor(
             .Select(x => new TeamRosterEntry { CycleDay = day.CycleDay, ShiftId = x.Item1, TeamIndex = x.Item2 }))
         .ToList();
 
-    public bool RotationChanged => !SavedRotation.SameRoster(RotationStart, RosterPattern());
+    // Three ways to change the rotation: another planning (a new rotation,
+    // from RotationFrom), another first day for the one saved, or taking it back.
+    public bool RotationChanged => PlanningChanged || RotationMoved || RotationCancelled;
+    public bool PlanningChanged => !BaseRotation().SameRoster(RotationStart, RosterPattern());
+    public bool RotationMoved => !RotationCancelled && SavedFrom is { } from && from.Date != SavedRotation.LastStart();
+
+    // The saved one, corrected: what another planning comes after.
+    private TeamRotationSettings BaseRotation()
+        => RotationCancelled ? SavedRotation.WithoutLast() : RotationMoved ? SavedRotation.LastStartingOn(SavedFrom!.Value) : SavedRotation;
 
     // The rotation as it will be saved.
-    public TeamRotationSettings NewRotation() => new()
+    public TeamRotationSettings NewRotation()
     {
-        TeamNames = TeamNames.Select(n => n.Trim()).ToArray(),
-        RotationStartDate = RotationStart.Date,
-        Pattern = RosterPattern(),
-        Earlier = RotationChanged ? SavedRotation.EarlierBefore(RotationFrom) : SavedRotation.Earlier,
-    };
+        var saved = BaseRotation();
+        return new()
+        {
+            TeamNames = TeamNames.Select(n => n.Trim()).ToArray(),
+            RotationStartDate = RotationStart.Date,
+            Pattern = RosterPattern(),
+            Earlier = PlanningChanged ? saved.EarlierBefore(RotationFrom) : saved.Earlier,
+        };
+    }
+
+    // The production days that change team, whatever the teams are called.
+    // GoesOn: and so on after the last one.
+    public (IReadOnlyList<DateTime> Days, bool GoesOn) DaysChanged()
+    {
+        var (old, now) = (SavedRotation, NewRotation());
+        now.TeamNames = old.TeamNames;
+        var bounds = (old.Earlier ?? new()).Concat(now.Earlier ?? new()).Select(e => e.Until.Date).ToList();
+        if (bounds.Count == 0)
+            return (Array.Empty<DateTime>(), false);
+        var last = bounds.Max();
+        // After the last change of rotation both only repeat their cycle.
+        var days = Enumerable.Range(0, (last - bounds.Min()).Days + 2 * Math.Max(8, Roster.Count)).Select(i => bounds.Min().AddDays(i))
+            .Where(d => Enumerable.Range(1, 3).Any(shift => old.TeamOn(d, shift) != now.TeamOn(d, shift))).ToList();
+        return (days, days.Any(d => d >= last));
+    }
 
     // The shared settings as the form says; a cell that cannot be read keeps
     // the value opened (Validate tells).
@@ -546,7 +658,7 @@ public sealed class StationSettingsEditor(
         SettingsTab.Affichage => new { SlideDurationSeconds, ShowWebStopAlerts, ShowStopAlerts, ResetStopAlertPosition, DataRefreshMinutes, PdfDocumentPath, Slides, WebSlides },
         SettingsTab.Cadences => Rates,
         SettingsTab.Pauses => new { StopThreshold, Breaks },
-        SettingsTab.Equipes => new { TeamNames, RotationStart, Roster },
+        SettingsTab.Equipes => new { TeamNames, RotationStart, Roster, SavedFrom, RotationCancelled },
         _ => new { Colors, Ticker },
     });
 
@@ -682,10 +794,10 @@ public sealed class StationSettingsEditor(
     // user's own is in the form (SettingsConflict.Both lists them).
     public async Task ReapplyAsync(SettingsConflict conflict)
     {
-        var (names, from) = (Renamed().ToDictionary(m => m.MachineId, m => m.Name), RotationFrom);
+        var (names, rotation) = (Renamed().ToDictionary(m => m.MachineId, m => m.Name), TypedRotation());
         var mine = Changes();
         await OpenAsync(conflict.Latest);
-        Retype(mine, names, from);
+        Retype(mine, names, rotation);
     }
 
     private Dictionary<string, double>? ParseTrsTargets()

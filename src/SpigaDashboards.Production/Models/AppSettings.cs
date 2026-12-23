@@ -116,6 +116,29 @@ public class TeamRotationSettings
         return kept;
     }
 
+    // The production day the rotation saved last starts on (it may be to
+    // come); null = the only one known.
+    public DateTime? LastStart() => Earlier is { Count: > 0 } ? Earlier.Max(e => e.Until).Date : null;
+
+    // As if the rotation saved last had never been: the one before goes on.
+    // Earlier is an empty list, not null, which would mean "not known".
+    public TeamRotationSettings WithoutLast()
+    {
+        if (Earlier?.MaxBy(e => e.Until) is not { } before)
+            return this;
+        return new TeamRotationSettings
+        {
+            TeamNames = TeamNames, RotationStartDate = before.RotationStartDate, Pattern = before.Pattern,
+            Earlier = Earlier.Where(e => e != before).OrderBy(e => e.Until).ToList(),
+        };
+    }
+
+    // The rotation saved last, starting on another day.
+    public TeamRotationSettings LastStartingOn(DateTime from) => new()
+    {
+        TeamNames = TeamNames, RotationStartDate = RotationStartDate, Pattern = Pattern, Earlier = WithoutLast().EarlierBefore(from),
+    };
+
     // The site's 8-day cycle: each team works 2 days on each poste (Matin,
     // then Après-midi, then Nuit), then rests 2 days. One row per cycle
     // day: team index (in TeamNames) on Matin, Après-midi, Nuit.

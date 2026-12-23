@@ -129,6 +129,18 @@ public sealed class StopQualificationService(
         };
     }
 
+    // A list read before a team was renamed would write the former name back:
+    // its rows take today's name of the team that worked the poste.
+    private void FollowTeamNames(QualBoard? board)
+    {
+        foreach (var row in board?.All.Where(r => r.Team != TeamScheduleService.NoTeam && !teams.TeamNames.Contains(r.Team)) ?? Array.Empty<QualRow>())
+        {
+            row.Team = teams.GetTeamForShift(row.ShiftDate, row.ShiftId);
+            if (row.Qualification != null)
+                row.Qualification.Team = row.Team;
+        }
+    }
+
     // The form's cause given to these stops, each with the other postes of
     // the same stop. Returns how many qualifications were written.
     public async Task<int> QualifyAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<QualRow> targets, QualForm form)
@@ -137,6 +149,7 @@ public sealed class StopQualificationService(
         if (targets.Count == 0)
             throw new RuleViolationException("Choisissez un arrêt dans la liste.");
         var expected = Check(form, targets.Max(t => t.Start));
+        FollowTeamNames(board);
         var may = await OwnAsync(actor);
         if (targets.FirstOrDefault(t => !may(t.MachineId, t.Team)) is { } foreign)
             throw new AccessDeniedException(NotYours(foreign));
@@ -196,6 +209,7 @@ public sealed class StopQualificationService(
         actor.Demand(Permission);
         if (!row.IsManual)
             throw new RuleViolationException("Seules les heures d'une panne déclarée à la main se modifient.");
+        FollowTeamNames(board);
         var may = await OwnAsync(actor);
         var old = WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).OrderBy(r => r.Start).ToList();
         if (old.FirstOrDefault(r => !may(r.MachineId, r.Team)) is { } foreign)
@@ -295,6 +309,7 @@ public sealed class StopQualificationService(
         actor.Demand(Permission);
         if (row.Qualification is not { Id: > 0 })
             return 0;
+        FollowTeamNames(board);
         var may = await OwnAsync(actor);
         if (!may(row.MachineId, row.Team))
             throw new AccessDeniedException(NotYours(row));
@@ -329,6 +344,12 @@ public sealed class StopQualificationService(
         actor.Demand(Permission);
         var may = await OwnAsync(actor);
         var (_, planning) = Repositories(actor, author);
+        FollowTeamNames(board);
+        foreach (var (row, q) in removed)
+        {
+            if (!teams.TeamNames.Contains(q.Team) && q.Team != TeamScheduleService.NoTeam)
+                q.Team = row.Team = teams.GetTeamForShift(row.ShiftDate, row.ShiftId);
+        }
         foreach (var (row, q) in removed.Where(x => x.Row.Qualification == null && may(x.Row.MachineId, x.Row.Team)))
         {
             if ((await planning.GetQualificationsAsync(q.StopStart.AddDays(-1), q.StopEnd)).Any(o => o.MachineId == q.MachineId && Overlap(o, q.StopStart, q.StopEnd)))
@@ -533,7 +554,7 @@ public sealed class QualRow
     public DateTime RunStart { get; init; }
     public DateTime ShiftDate { get; init; }
     public int ShiftId { get; init; }
-    public string Team { get; init; } = "";
+    public string Team { get; set; } = "";
     public double Minutes { get; init; }
     public bool IsNoData { get; init; }
     public bool IsLive { get; init; }

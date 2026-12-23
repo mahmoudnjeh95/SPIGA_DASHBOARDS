@@ -407,6 +407,8 @@
 
     private void OnSessionChanged() => _ = InvokeAsync(async () =>
     {
+        // The user's own team may have another name.
+        UpdateShiftLabel();
         StateHasChanged();
         await RefreshBackupAlertsAsync();
         await RefreshTargetsAsync();

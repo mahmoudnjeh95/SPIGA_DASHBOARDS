@@ -358,4 +358,24 @@ public class StopRulesTests
         Assert.Equal(100, stats.ByComponent[^1].Cumul!.Value, 3);
         Assert.StartsWith("Moteur, Capteur représentent 100 %", stats.ParetoCaption);
     }
+
+    // A list opened before Paramètres renamed the team: neither refused to
+    // the team, nor written back under the former name.
+    [Fact]
+    public async Task A_cause_given_from_a_list_read_before_a_rename_takes_the_new_name()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var admin = await app.SetupAdminAsync();
+        var settings = new AppSettings();
+        var service = Service(app, live, settings);
+        var poste = Day.AddHours(9);
+        var old = new TeamScheduleService(settings).GetTeamForShift(Day, 1);
+        var row = new QualRow { MachineId = "CC01", Start = poste, End = poste.AddHours(1), RunStart = poste, ShiftDate = Day, ShiftId = 1, Team = old };
+        var board = new QualBoard { All = new() { row } };
+        settings.TeamRotation.TeamNames = settings.TeamRotation.TeamNames.Select(n => n == old ? "Equipe Alpha" : n).ToArray();
+        var chef = await app.UserAsync(admin, "chef.alpha", "chef-equipe", DataScope.Of("Equipe Alpha", Array.Empty<Platform>()));
+        Assert.Equal(1, await service.QualifyAsync(chef, Author, board, new[] { row }, new QualForm("MECA")));
+        Assert.Equal("Equipe Alpha", Assert.Single(await new PlanningRepository(app.AppData, live.Factory).GetQualificationsAsync(Day, Day.AddDays(1))).Team);
+    }
 }

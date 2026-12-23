@@ -1,3 +1,4 @@
+using SpigaDashboards.App.Services;
 using System.Globalization;
 
 namespace SpigaDashboards.App.Models;
@@ -143,6 +144,14 @@ public static class SharedSettingsChanges
     private static string Number(double value) => value.ToString("0.##", French);
     private static string Percent(double value) => Number(value) + " %";
     private static string Day(DateTime day) => day.ToString("dd/MM/yyyy", French);
+
+    // « depuis le » a day already begun, « à partir du » a day to come.
+    public static string Since(DateTime day)
+    {
+        var now = DateTime.Now;
+        return (day.Date <= TeamScheduleService.GetShiftDate(now, KpiCalculator.CurrentShiftId(now)) ? "depuis le " : "à partir du ") + Day(day);
+    }
+
     private static string OnOff(bool? on) => on == false ? "masquée" : "affichée";
 
     private static string Band(WeightBand b)
@@ -157,7 +166,7 @@ public static class SharedSettingsChanges
         string One(DateTime start, List<TeamRosterEntry> pattern) => $"jour 1 le {Day(start)} · " + string.Join(", ",
             pattern.Select(p => p.CycleDay).Distinct().Order().Select(d => $"J{d + 1} {Team(pattern, d, 1)}/{Team(pattern, d, 2)}/{Team(pattern, d, 3)}"));
         var earlier = (r.Earlier ?? new()).OrderBy(e => e.Until).ToList();
-        return (earlier.Count > 0 ? $"depuis le {Day(earlier[^1].Until)} : " : "") + One(r.RotationStartDate, r.Pattern)
+        return (earlier.Count > 0 ? $"{Since(earlier[^1].Until)} : " : "") + One(r.RotationStartDate, r.Pattern)
                + string.Concat(earlier.AsEnumerable().Reverse().Select(e => $" ; avant le {Day(e.Until)} : {One(e.RotationStartDate, e.Pattern)}"));
     }
 
