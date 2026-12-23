@@ -60,4 +60,21 @@ public class DashboardStateTests
         Assert.Equal(MachineRunState.Planned, status.State);
         Assert.Equal("pause · jusqu'à 10:20", status.Detail(Now));
     }
+
+    [Fact]
+    public void No_data_is_no_availability()
+    {
+        Assert.Null(PlantData.Availability(null));
+        Assert.Null(PlantData.Availability(new KpiSummary()));
+        Assert.Equal(80, PlantData.Availability(new KpiSummary { TotalBags = 10, AvailabilityPercent = 80, QualityPercent = 99 }));
+    }
+
+    [Fact]
+    public void The_waste_tiles_count_what_is_to_validate_apart_from_what_was_returned()
+    {
+        var snap = new PlantSnapshot { PackagingPending = (7, 2), ProductPending = (0, 1) };
+        Assert.Equal(" · 7 à valider · 2 renvoyées", snap.PackagingOpen);
+        Assert.Equal(" · 1 renvoyée", snap.ProductOpen);
+        Assert.Equal("", new PlantSnapshot().PackagingOpen);
+    }
 }

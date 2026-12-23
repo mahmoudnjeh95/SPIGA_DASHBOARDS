@@ -187,6 +187,11 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
     public static KpiSummary Total(IReadOnlyCollection<ProductionBucket> lots)
         => KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots));
 
+    // Null without anything measured (shown N/D): 0 % would read as a
+    // machine stopped all along.
+    public static double? Availability(KpiSummary? k)
+        => k is null or { TotalBags: 0, AvailabilityPercent: 0, QualityPercent: null } ? null : k.AvailabilityPercent;
+
     public async Task<MachineState?> StateAsync(string machineId)
     {
         var status = await repository.GetLatestStatusAsync(machineId);

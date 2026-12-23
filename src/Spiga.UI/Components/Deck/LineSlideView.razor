@@ -146,7 +146,7 @@
     };
 
     private static string Dpq(PackCell c)
-        => $"D {Fmt.Pct(c.Kpis.AvailabilityPercent, 0)} · P {Fmt.Pct(c.Kpis.PerformancePercent, 0)} · Q {Fmt.Pct(c.Kpis.QualityPercent, 0)}";
+        => $"D {Fmt.Pct(PlantData.Availability(c.Kpis), 0)} · P {Fmt.Pct(c.Kpis.PerformancePercent, 0)} · Q {Fmt.Pct(c.Kpis.QualityPercent, 0)}";
 
     // Production, then the TRS of that machine / team.
     private static RenderFragment Cell(PackCell cell) => __builder =>

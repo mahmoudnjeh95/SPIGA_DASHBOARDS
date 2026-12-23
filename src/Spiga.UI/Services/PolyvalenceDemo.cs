@@ -165,6 +165,9 @@ public sealed class PolyvalenceDemo(
         await new Migrator(db).MigrateAsync();
 
         var employees = (await realStaff.ListEmployeesAsync()).Where(e => e.Postings.Count > 0).ToList();
+        // Sheets of nobody: an empty demonstration that says it succeeded.
+        if (employees.Count == 0)
+            throw new RuleViolationException("Aucun employé avec une affectation : saisissez d'abord le personnel (Personnel et lignes), puis importez.");
         var lines = await realStaff.ListLinesAsync();
         var machines = await plant.GetMachinesAsync();
         var toDate = Shifts.ProductionDate(now);

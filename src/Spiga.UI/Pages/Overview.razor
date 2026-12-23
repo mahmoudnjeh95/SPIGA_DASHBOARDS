@@ -15,7 +15,10 @@
     <div class="head">
         <div>
             <span class="pre">Usine</span><h1>Vue d'ensemble</h1>
-            <p>@_period.Label(Now)@Subtitle()@if (_snap?.Selection is { } chosen)
+            <p>@_period.Label(Now)@Subtitle()@if (Actor.Team is { } team)
+                {
+                    <span class="chip acc" style="margin-left:8px" title="Les chiffres ne comptent que les postes de votre équipe">@TeamLabel(team)</span>
+                }@if (_snap?.Selection is { } chosen)
                 {
                     <span class="chip acc" style="margin-left:8px" title="Vos machines (Mes diapositives du tableau de bord) : les chiffres ne comptent qu'elles">Sélection : @Plural.Of(chosen, "machine")</span>
                 }</p>
@@ -51,7 +54,7 @@
         <div class="row">
             <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(_snap.TrsTarget)}")" Value="@Fmt.Pct(total?.TrsPercent)"
                      Css="@Fmt.Css(TrsBand.ForTarget(_snap.TrsTarget).Severity(total?.TrsPercent))"
-                     Sub="@Fmt.Factors(total?.AvailabilityPercent, total?.PerformancePercent, total?.QualityPercent)" />
+                     Sub="@Fmt.Factors(PlantData.Availability(total), total?.PerformancePercent, total?.QualityPercent)" />
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(total?.WeightDeviationPercent)"
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "pas de pesée sur la période")" />
@@ -61,10 +64,10 @@
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))"
                      Css="@(_snap.PackagingWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période"
-                            : $"{(_snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "aucune production")}{(_snap.DraftEntries > 0 ? $" · {_snap.DraftEntries} non {Plural.Word(_snap.DraftEntries, "validée")}" : "")}")" />
+                            : $"{(_snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "aucune production")}{_snap.PackagingOpen}")" />
             <KpiTile Label="Déchet produit" Value="@(_snap.ProductEntries == 0 ? "—" : Fmt.Kg(_snap.ProductWasteKg))" Css="@(_snap.ProductWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.ProductEntries == 0 ? "aucune saisie sur la période"
-                            : string.Join(" · ", _snap.Sectors.Where(s => s.ProductWasteKg > 0).Select(s => $"{Sectors.Label(s.Sector)} {Fmt.Kg(s.ProductWasteKg)}")))" />
+                            : string.Join(" · ", _snap.Sectors.Where(s => s.ProductWasteKg > 0).Select(s => $"{Sectors.Label(s.Sector)} {Fmt.Kg(s.ProductWasteKg)}")) + _snap.ProductOpen)" />
         </div>
 
         <div class="row">
@@ -105,7 +108,11 @@
             {
                 <section class="card" style="flex:4 1 360px">
                     <div class="card-head">
-                        <h2>À traiter · Personnel <small>@(_people.Count == 0 ? "rien à signaler" : Plural.Of(_people.Count, "personne")) · pointages validés au @_peopleAt.ToString("dd/MM")</small></h2>
+                        <h2>À traiter · Personnel <small>@(_people.Count == 0 ? "rien à signaler" : Plural.Of(_people.Count, "personne")) · pointages validés au @_peopleAt.ToString("dd/MM")@if (_sheetsMissing > 0)
+                        {
+                            @* Not complete: said, never read as "nobody was away". *@
+                            <text> · <a class="link" href="saisie/pointage" title="Feuilles des derniers jours pas encore pointées ou pas validées">@Plural.Of(_sheetsMissing, "feuille manque", "feuilles manquent") sur @(_sheetsMissing + _sheetsDone) depuis le @_sheetsFrom.ToString("dd/MM")</a></text>
+                        }</small></h2>
                         @if (Session.Can(Perm.Regles))
                         {
                             <a class="link" href="admin/regles" title="Seuils et règles de ces alertes">Règles</a>
@@ -139,7 +146,10 @@
 
         <div class="row">
             <section class="card" style="flex:6 1 520px">
-                <div class="card-head"><h2>Par secteur <small>cliquer pour le détail par machine</small></h2></div>
+                <div class="card-head"><h2>Par secteur@if (Session.Can(Modules.Conditionnement, AppAction.Voir))
+                    {
+                        <small> cliquer pour le détail par machine</small>
+                    }</h2></div>
                 <div class="scroll">
                     <table class="t">
                         <thead><tr><th>Secteur</th><th>TRS</th><th>Production</th><th>Écart poids</th><th>Déchet emballage</th><th>Déchet produit</th></tr></thead>
@@ -177,6 +187,10 @@
     private static readonly PeriodKind[] Kinds = { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.Custom };
 
     [SupplyParameterFromQuery(Name = "date")] public string? DateParam { get; set; }
+    // The period shown, kept by a reload or a saved address.
+    [SupplyParameterFromQuery(Name = "periode")] public string? KindParam { get; set; }
+    [SupplyParameterFromQuery(Name = "du")] public string? FromParam { get; set; }
+    [SupplyParameterFromQuery(Name = "au")] public string? ToParam { get; set; }
 
     private Period _period = default!;
     private PlantSnapshot? _snap;
@@ -185,6 +199,8 @@
     private IReadOnlyList<PersonAlert>? _people;
     private DateTime _peopleAt;
     private string? _peopleError;
+    private DateTime _sheetsFrom;
+    private int _sheetsDone, _sheetsMissing;
 
     private sealed record Alert(string Css, string Title, string Detail, string? Href, string Action);
 
@@ -204,8 +220,8 @@
             return;
         }
         _period = DateTime.TryParse(DateParam, CultureInfo.InvariantCulture, out var d)
-            ? new Period(PeriodKind.Custom, d, d)
-            : Ui.OverviewPeriod ?? Period.Today(Now);
+            ? new Period(PeriodKind.Custom, d, d).WithTo(d, Now)
+            : FromAddress() ?? Ui.OverviewPeriod ?? Period.Today(Now);
         // Show the page and its loader first: the production queries can
         // take seconds and would otherwise keep the login screen frozen.
         await Task.Yield();
@@ -216,8 +232,25 @@
     {
         _period = period;
         Ui.OverviewPeriod = period;
+        var dates = period.Kind == PeriodKind.Custom;
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["date"] = null,
+            ["periode"] = period.Kind == PeriodKind.Today || dates ? null : period.Kind.ToString(),
+            ["du"] = dates ? period.CustomFrom.ToString("yyyy-MM-dd") : null,
+            ["au"] = dates ? period.CustomTo.ToString("yyyy-MM-dd") : null,
+        }), replace: true);
         await LoadAsync();
     }
+
+    private Period? FromAddress()
+    {
+        if (DateTime.TryParse(FromParam, CultureInfo.InvariantCulture, out var from) && from.Year >= 2000)
+            return new Period(PeriodKind.Custom, from, from).WithTo(DateTime.TryParse(ToParam, CultureInfo.InvariantCulture, out var to) && to >= from ? to : from, Now);
+        return Enum.TryParse<PeriodKind>(KindParam, out var kind) && kind != PeriodKind.Custom && Kinds.Contains(kind) ? new Period(kind, default, default) : null;
+    }
+
+    private static string TeamLabel(string team) => team.StartsWith("Equipe ") ? "Équipe " + team[7..] : team;
 
     private async Task LoadAsync()
     {
@@ -302,6 +335,11 @@
                 ? Array.Empty<AttendanceSheet>()
                 : await Attendance.ValidatedAsync(Actor, Perm.PointageVoir, _peopleAt.AddDays(-days + 1), _peopleAt);
             _people = PersonnelAnalysis.Alerts(sheets, rules, _peopleAt);
+            // Sheets not done or not validated, over the last week at most
+            // (what the Pointage page reminds of).
+            _sheetsFrom = _peopleAt.AddDays(-Math.Clamp(days, 1, 7) + 1);
+            _sheetsDone = sheets.Count(s => s.ProductionDate >= _sheetsFrom);
+            _sheetsMissing = (await Attendance.MissingAsync(Actor, _sheetsFrom)).Count(m => m.Date <= _peopleAt);
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
@@ -351,8 +389,8 @@
         var alerts = new List<Alert>();
         var packaging = Session.Can(Modules.Conditionnement, AppAction.Voir) ? "production/conditionnement" : null;
         // A stopped line: since when, and straight to giving it a cause when
-        // this user may (Windows application: the qualification page).
-        var qualify = Desktop.IsAvailable && Session.Can(NativePages.Permission(NativePage.StopQualification))
+        // this user may.
+        var qualify = Session.Can(NativePages.Permission(NativePage.StopQualification))
             ? NativePages.Route(NativePage.StopQualification) : null;
         // A machine in a planned stop is neither stopped nor disconnected: it
         // is listed apart (PlannedNow).

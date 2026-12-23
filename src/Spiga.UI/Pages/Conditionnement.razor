@@ -9,7 +9,7 @@
     <div class="head">
         <div>
             <span class="pre">Production</span><h1>Conditionnement</h1>
-            <p>@_period.Label(Now)@(_sector == null ? "" : " · " + Sectors.Label(_sector))@(_shift == null ? "" : " · poste " + Shifts.Label(_shift.Value))</p>
+            <p>@_period.Label(Now)@(_sector == null ? "" : " · " + Sectors.Label(_sector))@(_shift == null ? "" : " · poste " + Shifts.Label(_shift.Value))@DataSince</p>
             @if (_snap != null)
             {
                 <span class="page-live">
@@ -36,7 +36,7 @@
             <span>Secteur</span>
             <div class="segs" role="group" aria-label="Secteur">
                 <button type="button" class="seg @(_sector == null ? "on" : "")" @onclick="() => OnSectorAsync(null)">Tous</button>
-                @foreach (var s in Sectors.All.Where(s => Actor.Allows(View, s)))
+                @foreach (var s in Sectors.All.Where(s => Actor.Allows(View, s) && (_withMachines == null || _withMachines.Contains(s) || _sector == s)))
                 {
                     <button type="button" class="seg @(_sector == s ? "on" : "")" @onclick="() => OnSectorAsync(s)">@Sectors.Label(s)</button>
                 }
@@ -86,7 +86,7 @@
         <div class="row">
             <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(_snap.TrsTarget)}")" Value="@Fmt.Pct(total?.TrsPercent)"
                      Css="@Fmt.Css(TrsBand.ForTarget(_snap.TrsTarget).Severity(total?.TrsPercent))"
-                     Sub="@Fmt.Factors(total?.AvailabilityPercent, total?.PerformancePercent, total?.QualityPercent)" />
+                     Sub="@Fmt.Factors(PlantData.Availability(total), total?.PerformancePercent, total?.QualityPercent)" />
             <KpiTile Label="Vitesse moy." Hint="sacs/min" Value="@Fmt.Num(total?.SpeedBagsPerMinute, 1)"
                      Sub="@($"max atteinte {Fmt.Num(total?.MaxSpeedBagsPerMinute, 1)}")" />
             <KpiTile Label="Taux de conformité" Value="@Fmt.Pct(total?.QualityPercent)" Css="@(total?.QualityPercent >= 98 ? "ok" : total?.QualityPercent == null ? "nd" : "warn")"
@@ -127,7 +127,7 @@
                                         </td>
                                     }
                                     <td class="@Fmt.Css(m.Figures.TrsSeverity)">@Fmt.Pct(k.TrsPercent)@if (Math.Abs(m.Figures.TrsTarget - _snap.TrsTarget) > 0.05) { <small>cible @Fmt.TargetPct(m.Figures.TrsTarget)</small> }</td>
-                                    <td class="n nowrap">@Fmt.Pct(k.AvailabilityPercent, 0) · @Fmt.Pct(k.PerformancePercent, 0) · @Fmt.Pct(k.QualityPercent, 0)</td>
+                                    <td class="n nowrap">@Fmt.Pct(PlantData.Availability(k), 0) · @Fmt.Pct(k.PerformancePercent, 0) · @Fmt.Pct(k.QualityPercent, 0)</td>
                                     <td class="r">@(m.Figures.HasProduction ? Fmt.Mass(k.ProductionKg) : "—")<small>@Plural.Of(k.TotalBags, "sac")</small></td>
                                     <td class="r @Fmt.Css(m.Figures.WeightSeverity)">@Fmt.SignedGrams(k.WeightDeviationGrams)<small>@Fmt.SignedPct(k.WeightDeviationPercent)</small></td>
                                     <td class="r">@Fmt.Pct(k.QualityPercent)</td>
@@ -166,6 +166,12 @@
     private int? _shift;
     private string? _teamNote;
     private PlantSnapshot? _snap;
+    // Sectors that have machines (null until known): no button for the others.
+    private HashSet<string>? _withMachines;
+
+    // A period that starts before the data does.
+    private string DataSince => _period.Range(Now).From < Plant.Settings.DataStartDate
+        ? $" · données depuis le {Plant.Settings.DataStartDate:dd/MM/yyyy}" : "";
 
     private bool OwnShift(int shift)
     {
@@ -243,6 +249,8 @@
         // time (« Actualisation impossible »), rather than an emptied page.
         if (refresh && snap.ProductionError != null)
             throw new InvalidOperationException(snap.ProductionError);
+        if (snap.ProductionError == null && _withMachines == null)
+            _withMachines = (await Plant.GetMachinesAsync()).Select(m => m.Sector).ToHashSet();
         var stops = snap.IsLive ? await StopsAsync() : NoStops;
         if (load != _loads)
             return; // only the latest load (a filter clicked meanwhile)

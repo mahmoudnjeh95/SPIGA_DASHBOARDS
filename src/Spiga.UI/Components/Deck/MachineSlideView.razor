@@ -104,7 +104,7 @@
         }
         else
         {
-        <span title="Disponibilité">D <b class="@Fmt.Css(Bands.Availability(m.Kpis.AvailabilityPercent))">@Fmt.Pct(m.Kpis.AvailabilityPercent)</b></span>
+        <span title="Disponibilité">D <b class="@(PlantData.Availability(m.Kpis) is { } d ? Fmt.Css(Bands.Availability(d)) : "")">@Fmt.Pct(PlantData.Availability(m.Kpis))</b></span>
         <span title="Performance">· P <b class="@Fmt.Css(Bands.Performance(m.Kpis.PerformancePercent))">@Fmt.Pct(m.Kpis.PerformancePercent)</b></span>
         <span title="Qualité">· Q <b class="@Fmt.Css(Bands.Quality(m.Kpis.QualityPercent))">@Fmt.Pct(m.Kpis.QualityPercent)</b></span>
         }
