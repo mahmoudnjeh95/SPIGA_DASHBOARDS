@@ -34,6 +34,24 @@ public class RuleFieldTests
         Assert.Equal((2.5, null), AttentionRules.TrsPointsField.Parse("2.5"));
     }
 
+    [Fact]
+    public async Task An_emptied_overtime_limit_is_refused_and_a_typed_zero_means_no_limit()
+    {
+        Assert.Contains("« Limite d'heures sup. par personne et par mois » est vide", OvertimeService.LimitField.Parse("").Problem);
+        Assert.Equal((0d, null), OvertimeService.LimitField.Parse("0"));
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        await app.Overtime.SetLimitAsync(admin, 20);
+        foreach (var wrong in new int?[] { null, -1, 201 })
+        {
+            var e = await Assert.ThrowsAsync<RuleViolationException>(() => app.Overtime.SetLimitAsync(admin, wrong));
+            Assert.Contains("« Limite d'heures sup. par personne et par mois »", e.Message);
+            Assert.Equal(20, (await app.Overtime.RuleAsync()).MonthlyLimitHours);
+        }
+        await app.Overtime.SetLimitAsync(admin, 0);
+        Assert.Equal(0, (await app.Overtime.RuleAsync()).MonthlyLimitHours);
+    }
+
     public static TheoryData<string, Action<AttentionRules>> Wrong => new()
     {
         { "Machine déconnectée, durée sans donnée", r => r.Machines.OfflineMinutes = 0 },

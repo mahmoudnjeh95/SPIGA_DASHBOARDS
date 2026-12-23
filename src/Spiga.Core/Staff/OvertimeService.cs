@@ -19,6 +19,11 @@ public sealed class OvertimeService(
     IAuditLog audit, TimeProvider clock, ClientInfo client)
 {
     public const int MaxLimitHours = 200;
+
+    // 0 = no limit: only when typed. An emptied field is refused, else it
+    // would take the limit away from everybody.
+    public static readonly RuleField LimitField = new("Limite d'heures sup. par personne et par mois", 0, MaxLimitHours, "heures (0 = sans limite)");
+
     private const int MaxReason = 200;
 
     private DateTime Now => clock.GetLocalNow().DateTime;
@@ -74,11 +79,12 @@ public sealed class OvertimeService(
         return (await store.ListAsync()).OrderByDescending(d => d.CreatedAt).ToList();
     }
 
-    public async Task SetLimitAsync(Actor actor, int monthlyLimitHours)
+    public async Task SetLimitAsync(Actor actor, int? hours)
     {
         actor.Demand(Perm.HeuresSup);
-        if (monthlyLimitHours < 0 || monthlyLimitHours > MaxLimitHours)
-            throw new RuleViolationException($"La limite se donne en heures par mois, de 0 (sans limite) à {MaxLimitHours}.");
+        if (LimitField.Check(hours) is { } problem)
+            throw new RuleViolationException(problem);
+        var monthlyLimitHours = hours!.Value;
         var before = await RuleAsync();
         if (before.MonthlyLimitHours == monthlyLimitHours)
             return;

@@ -141,7 +141,8 @@
         var f = field();
         var typed = _typed.TryGetValue(f.Name, out var t);
         var text = typed ? t.Text : value?.ToString(CultureInfo.InvariantCulture) ?? "";
-        var problem = typed ? f.Parse(text).Problem : null;
+        // A stored value no longer accepted is outlined too, before any typing.
+        var problem = f.Parse(text).Problem;
         return @<input class="input rule-n" type="number" min="@f.Min" max="@f.Max" step="@step" placeholder="@(f.Optional ? "—" : null)"
                        aria-label="@($"{f.Name}{(f.Unit.Length > 0 ? $" ({f.Unit})" : "")}")" aria-invalid="@(problem != null ? "true" : null)" title="@problem"
                        value="@text" @onchange="e => OnNumber(f.Name, field, e, set)" />;
