@@ -106,7 +106,7 @@ public sealed class StopQualificationService(
                 IsNoData = s.IsMostlyNoData, IsLive = s.IsLive, Qualification = matched.GetValueOrDefault(s),
             }));
             // Every team's stops, the list shows the chosen team's.
-            var auto = await GiveAutomaticCausesAsync(planning, rows, saved, from, to);
+            var auto = await GiveAutomaticCausesAsync(planning, rows, saved, from, to, Now);
             if (auto > 0)
                 AppLogger.Log($"Qualification des arrêts : {auto} arrêt(s) qualifié(s) par le calendrier");
             // Pannes declared by hand (and causes whose stop the counter no longer shows).
@@ -419,12 +419,12 @@ public sealed class StopQualificationService(
     // What opening the page writes, and nothing else: the postes a long stop
     // ran into, the end of the stops still going on, the causes of the
     // calendar. saved: every cause of these lines around the period.
-    public static async Task<int> GiveAutomaticCausesAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved, DateTime from, DateTime to)
+    public static async Task<int> GiveAutomaticCausesAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved, DateTime from, DateTime to, DateTime now)
     {
         // Not the reader's doing: the audit trail must not say so.
         planning.Author = AutoAuthor;
         await FollowLongStopsAsync(planning, rows, saved);
-        return await QualifyFromCalendarAsync(planning, rows, saved, from, to);
+        return await QualifyFromCalendarAsync(planning, rows, saved, from, to, now);
     }
 
     // A long stop qualified on one of its postes: the postes it ran into
@@ -465,23 +465,29 @@ public sealed class StopQualificationService(
     private static bool IsFree(List<StopQualification> saved, QualRow row)
         => !saved.Any(q => q.MachineId == row.MachineId && Overlap(q, row.Start, row.End));
 
-    // A detected stop lying (80 % or more) inside a planned stop or a
-    // maintenance of the calendar gets its cause by itself. Stops still
-    // running wait for their end.
+    // A detected stop lying in a planned stop or a maintenance of the
+    // calendar (StopRules.SlotOf) gets its cause by itself. One still running
+    // shows the reason of its slot, and nothing is written, on none of its
+    // postes, before it ends.
     private static async Task<int> QualifyFromCalendarAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved,
-        DateTime from, DateTime to)
+        DateTime from, DateTime to, DateTime now)
     {
-        var open = rows.Where(r => !r.HasCause && !r.IsLive && !r.IsManual).ToList();
+        var open = rows.Where(r => !r.HasCause && !r.IsManual).ToList();
         if (open.Count == 0)
             return 0;
         var slots = await planning.GetEventsAsync(from, to);
+        var running = rows.Where(r => r.IsLive).Select(r => (r.MachineId, r.RunStart)).ToHashSet();
         var count = 0;
         foreach (var row in open)
         {
-            var length = (row.End - row.Start).TotalMinutes;
-            var slot = slots.FirstOrDefault(e => e.MachineId == row.MachineId
-                && (Min(e.ActualEnd, row.End) - Max(e.PlannedStart, row.Start)).TotalMinutes >= 0.8 * length);
-            if (slot == null || length <= 0 || !IsFree(saved, row))
+            if (StopRules.SlotOf(row.MachineId, row.Start, row.End, row.IsLive, slots, now) is not { } slot)
+                continue;
+            if (running.Contains((row.MachineId, row.RunStart)))
+            {
+                row.Slot = slot;
+                continue;
+            }
+            if (!IsFree(saved, row))
                 continue;
             var q = new StopQualification
             {
@@ -499,7 +505,6 @@ public sealed class StopQualificationService(
     private static ChangeAuthor AutoAuthor => ChangeAuthor.Account("automatique", "Suivi automatique des arrêts");
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
-    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
 
     private (ProductionRepository Production, PlanningRepository Planning) Repositories(Actor actor, ChangeAuthor? author)
     {
@@ -533,13 +538,21 @@ public sealed class QualRow
     public bool IsNoData { get; init; }
     public bool IsLive { get; init; }
     public StopQualification? Qualification { get; set; }
+    // Still running, in this slot of the Planification: explained, with no
+    // cause saved yet.
+    public MaintenanceEvent? Slot { get; set; }
 
     public string Key => $"{MachineId}|{Start:O}";
     public bool HasCause => Qualification != null;
+    // « Sans cause »: neither a cause nor a planned slot.
+    public bool NeedsCause => Qualification == null && Slot == null;
     public bool IsManual => Qualification?.IsManual == true;
     public bool IsAuto => Qualification?.Comment?.StartsWith(StopQualificationService.AutoComment, StringComparison.Ordinal) == true;
-    public CauseFamily? Family => Qualification?.Cause?.Family;
-    public string CauseLabel => Qualification == null ? (IsNoData ? "Sans données" : "Sans cause")
+    public CauseFamily? Family => Qualification != null ? Qualification.Cause?.Family : Slot != null ? CauseFamily.Planifie : null;
+    public string CauseLabel => Qualification == null && Slot != null
+        // The words of the other screens (MachineStatus, OngoingStop).
+        ? $"{MachineStatus.LabelOf(MachineRunState.Planned)} · {new OngoingStop { Slot = Slot }.CauseText}"
+        : Qualification == null ? (IsNoData ? "Sans données" : "Sans cause")
         : StopCauses.Label(Qualification.CauseCode) + (string.IsNullOrEmpty(Qualification.Component) ? "" : " · " + Qualification.Component)
           + (IsAuto ? " · auto" : "");
 }
@@ -566,12 +579,12 @@ public sealed class QualBoard
         var mine = All.Where(r => Sees(r.Team) && (team == null || r.Team == team)).ToList();
         var micro = Micro.Where(s => Sees(s.Team) && (team == null || s.Team == team)).ToList();
         var detected = mine.Where(r => !r.IsManual && !r.IsLive).ToList();
-        var open = mine.Where(r => !r.HasCause).ToList();
+        var open = mine.Where(r => r.NeedsCause).ToList();
         return new QualView(
-            mine.Where(r => !onlyOpen || !r.HasCause).OrderByDescending(r => r.Start).ToList(),
+            mine.Where(r => !onlyOpen || r.NeedsCause).OrderByDescending(r => r.Start).ToList(),
             mine.Where(r => r.HasCause).OrderByDescending(r => r.Qualification!.CreatedAt).Take(8).ToList(),
             open.Count, open.Sum(r => r.Minutes),
-            detected.Count == 0 ? 100 : Math.Round(100.0 * detected.Count(r => r.HasCause) / detected.Count),
+            detected.Count == 0 ? 100 : Math.Round(100.0 * detected.Count(r => !r.NeedsCause) / detected.Count),
             mine.Count(r => r.IsAuto), micro.Count, micro.Sum(s => s.NetMinutes));
     }
 }

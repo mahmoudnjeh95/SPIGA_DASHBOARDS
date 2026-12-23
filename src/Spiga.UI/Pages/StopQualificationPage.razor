@@ -127,7 +127,7 @@ else
                     <ul class="q-rows">
                         @foreach (var r in view.Rows)
                         {
-                            <li class="q-row @(r.Key == _selected && !_manual && _checked.Count == 0 ? "sel" : "") @(r.HasCause ? "" : r.IsNoData ? "nodata" : "open")">
+                            <li class="q-row @(r.Key == _selected && !_manual && _checked.Count == 0 ? "sel" : "") @(!r.NeedsCause ? "" : r.IsNoData ? "nodata" : "open")">
                                 <input type="checkbox" aria-label="Cocher l'arrêt de @r.MachineName du @r.Start.ToString("dd/MM HH:mm")"
                                        checked="@_checked.Contains(r.Key)" disabled="@r.IsLive" @key="@((r.Key, _filterKey))" @onchange="e => ToggleAsync(r, e.Value is true)" />
                                 <button type="button" class="q-pick" @onclick="() => PickAsync(r)">
@@ -404,7 +404,7 @@ else
     {
         if (_checked.Count == 0 && !await LeaveFormAsync())
             return;
-        foreach (var r in _view?.Rows.Where(r => !r.HasCause && !r.IsLive) ?? Enumerable.Empty<QualRow>())
+        foreach (var r in _view?.Rows.Where(r => r.NeedsCause && !r.IsLive) ?? Enumerable.Empty<QualRow>())
             _checked.Add(r.Key);
         _manual = false;
         LoadForm(null);
@@ -583,7 +583,7 @@ else
             return null;
         var rows = _view.Rows;
         var i = rows.IndexOf(row);
-        return rows.Skip(i + 1).FirstOrDefault(r => !r.HasCause && r != row) ?? rows.Take(Math.Max(0, i)).FirstOrDefault(r => !r.HasCause);
+        return rows.Skip(i + 1).FirstOrDefault(r => r.NeedsCause && r != row) ?? rows.Take(Math.Max(0, i)).FirstOrDefault(r => r.NeedsCause);
     }
 
     private void PlanPreventive()
@@ -740,6 +740,10 @@ else
             </div>
         }
 
+        @if (!_manual && !IsBulk && row is { HasCause: false, Slot: not null })
+        {
+            <p class="nd" style="margin-top:10px">@row.CauseLabel : rien à faire. La cause est enregistrée d'elle-même à la fin de l'arrêt.</p>
+        }
         @if (!_manual)
         {
             <p class="nd" style="margin-top:10px">@(Actor.Team == null ? "Donné à tout l'arrêt (chaque poste / équipe qu'il couvre)." : "Donné à la partie de l'arrêt qui est sur les postes de votre équipe.") Si la ligne repart avant, l'arrêt se termine à la reprise.</p>

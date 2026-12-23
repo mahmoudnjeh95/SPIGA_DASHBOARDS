@@ -43,6 +43,22 @@ public static class StopRules
             return count;
         });
 
+    // The slot of the Planification that explains a stop, null when a cause
+    // is needed. Still running: the slot the line is in right now, a planned
+    // stop before a maintenance, exactly as OngoingStopService: « Arrêt
+    // planifié » on the other screens is never « sans cause » here, and once
+    // the slot is over with the line still stopped, it is on both. Finished:
+    // a slot covering 80 % of it or more.
+    public static MaintenanceEvent? SlotOf(string machineId, DateTime start, DateTime end, bool isLive, IReadOnlyList<MaintenanceEvent> slots, DateTime now)
+    {
+        var line = slots.Where(e => e.MachineId == machineId);
+        if (isLive)
+            return line.Where(e => e.IsActiveAt(now)).MaxBy(e => e.Kind);
+        var length = (end - start).TotalMinutes;
+        return length <= 0 ? null : line.FirstOrDefault(e =>
+            ((e.ActualEnd < end ? e.ActualEnd : end) - (e.PlannedStart > start ? e.PlannedStart : start)).TotalMinutes >= 0.8 * length);
+    }
+
     // The postes of a team the account may see with this right: its own
     // team(s); every team without a limit.
     public static bool Sees(Actor actor, string permission, string team) => actor.AllowsTeam(permission, team);
