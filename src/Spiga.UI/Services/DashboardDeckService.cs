@@ -153,7 +153,7 @@ public sealed partial class DashboardDeckService(
             .OrderByDescending(t => t.Kpis.TrsPercent ?? -1).ThenByDescending(t => t.Kpis.TotalBags)
             .ToList();
         var grain = PeriodRanges.GrainFor(from, to);
-        var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now));
+        var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now, PeriodRanges.DayStartHour));
         var figures = new PosteFigures(label, "", "", false, kpis, trsBand.Target, KpiCalculator.TrsSeverity(kpis.TrsPercent, trsBand),
             KpiCalculator.WeightDeviationSeverity(kpis.WeightDeviationPercent, weightBand), null, null, null);
         return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots, web: true), filter.Describe(), figures,

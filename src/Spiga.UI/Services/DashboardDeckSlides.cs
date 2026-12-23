@@ -65,13 +65,12 @@ public sealed partial class DashboardDeckService
         filter = ForActor(actor, filter);
         var repository = Repository(actor);
         var now = Now;
-        var (from, to, label) = PeriodRanges.Synthesis(period, now);
+        var (from, to, label) = PeriodRanges.Synthesis(period, now, PeriodRanges.DayStartHour);
         (from, label) = FromDataStart(from, to, label);
-        // Day buckets are enough unless postes / teams are filtered.
-        var size = filter.FiltersByPosteOrTeam ? BucketSize.Hour : BucketSize.Day;
+        // Hour buckets: a day bucket is cut at midnight, a production day at 06:00.
         var ids = machines.Select(m => m.MachineId).ToList();
-        var all = await CachedAsync($"syn|{period}|{from:yyyyMMdd}|{size}|{string.Join(",", ids)}", SynthesisCache, now,
-            () => repository.GetLotsForMachinesAsync(ids, from, to, size));
+        var all = await CachedAsync($"syn|{period}|{from:yyyyMMddHH}|{to:yyyyMMddHH}|{string.Join(",", ids)}", SynthesisCache, now,
+            () => repository.GetLotsForMachinesAsync(ids, from, to));
         cancel.ThrowIfCancellationRequested();
         var lots = filter.Apply(all, teams);
         var byMachine = lots.ToLookup(l => l.MachineId);
@@ -97,7 +96,7 @@ public sealed partial class DashboardDeckService
         var deviationLines = new List<(string, double?[])>();
         foreach (var m in machines)
         {
-            var groups = PeriodRanges.Group(byMachine[m.MachineId], from, to, grain, now);
+            var groups = PeriodRanges.Group(byMachine[m.MachineId], from, to, grain, now, PeriodRanges.DayStartHour);
             if (labels.Count == 0)
                 labels = groups.Select(g => g.Label).ToList();
             var perStep = groups.Select(g => KpiCalculator.Summarize(g.Lots, KpiCalculator.AvailabilityPercent(g.Lots))).ToList();

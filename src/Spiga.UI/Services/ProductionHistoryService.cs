@@ -13,7 +13,7 @@ namespace Spiga.UI.Services;
 // Excel / PDF report (ExportService, the kiosk's). Read through repositories
 // limited to the account's machines; a team-bound account counts its team only.
 public sealed class ProductionHistoryService(
-    IDbConnectionFactory production, AppDbOptions appDb, AppSettings settings, TeamScheduleService teams)
+    IDbConnectionFactory production, AppDbOptions appDb, AppSettings settings, TeamScheduleService teams, TimeProvider clock)
 {
     // A year of hours over ten lines is ~90 000 rows: the screen keeps the
     // newest; the exports have them all.
@@ -33,14 +33,14 @@ public sealed class ProductionHistoryService(
             .OrderBy(m => Array.IndexOf(SlideDeck.SectorOrder, m.Sector)).ThenBy(m => m.MachineId)
             .ToList();
 
-    // from / to: whole days, to included.
+    // from / to: production days (06:00 to 06:00, as on every other screen),
+    // to included.
     public async Task<ProductionReport> SearchAsync(Actor actor, DateTime fromDay, DateTime toDay, DashboardFilter filter, CancellationToken cancel = default)
     {
         filter = DashboardDeckService.ForActor(actor, filter);
-        var from = fromDay.Date;
-        var to = toDay.Date.AddDays(1);
-        if (to <= from)
-            (from, to) = (to.AddDays(-1), from.AddDays(1));
+        if (toDay < fromDay)
+            (fromDay, toDay) = (toDay, fromDay);
+        var (from, to) = Period.RangeOf(fromDay, toDay);
         if ((to - from).TotalDays > MaxDays)
             throw new RuleViolationException($"Choisissez au plus {MaxDays} jours.");
         if (from < settings.DataStartDate && to > settings.DataStartDate)
@@ -86,7 +86,31 @@ public sealed class ProductionHistoryService(
                 };
             })
             .ToList();
-        return ProductionReport.Build(lots, machines, rows, teams, settings, from, to, filter.Describe());
+        return ProductionReport.Build(lots, machines, rows, teams, settings, from, to, filter.Describe(), PeriodRanges.DayStartHour);
+    }
+
+    // The same machines and filters over the period of the same length just
+    // before (cut at the same moment while the period is in progress). Null
+    // when the data does not go back that far, or over more than a quarter.
+    public async Task<(KpiSummary Kpis, string Text)?> BeforeAsync(Actor actor, DateTime firstDay, DateTime lastDay, DashboardFilter filter)
+    {
+        filter = DashboardDeckService.ForActor(actor, filter);
+        var days = (lastDay.Date - firstDay.Date).Days + 1;
+        var (from, to) = Period.RangeOf(firstDay.AddDays(-days), firstDay.AddDays(-1));
+        if (days > 93 || from < settings.DataStartDate)
+            return null;
+        var now = clock.GetLocalNow().DateTime;
+        if (now.AddDays(-days) < to)
+            to = now.AddDays(-days);
+        if (to <= from)
+            return null;
+        var machines = (await MachinesAsync(actor)).Where(filter.IncludesMachine).Select(m => m.MachineId).ToList();
+        var lots = filter.Apply(await Repository(actor).GetLotsForMachinesAsync(machines, from, to), teams);
+        if (lots.Count == 0)
+            return null;
+        var last = PeriodRanges.ProductionDay(to.AddTicks(-1));
+        return (KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots)),
+            last == from.Date ? $"{from:dd/MM/yyyy}" : $"du {from:dd/MM/yyyy} au {last:dd/MM/yyyy}");
     }
 
     // The report file, for an account with the export right only.

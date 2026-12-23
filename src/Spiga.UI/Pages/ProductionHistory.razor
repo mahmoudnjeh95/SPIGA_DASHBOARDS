@@ -20,10 +20,10 @@ else
     <div class="head">
         <div>
             <span class="pre">Production</span><h1>Historique de production</h1>
-            <p>@(_report == null ? "Choisissez la période et les filtres, puis Rechercher." : $"{_report.PeriodText}{(_report.FilterLabel.Length > 0 ? " · " + _report.FilterLabel : "")}")</p>
+            <p>@_period.Label(Now)@(_report is { FilterLabel.Length: > 0 } f ? " · " + f.FilterLabel : "") <span class="nd">· @Period.DayRule</span></p>
         </div>
         <div class="head-tools">
-            @if (!Session.IsScreen)
+            @if (!Session.IsScreen && !InKiosk)
             {
                 <a class="bar" href="production/tableau-de-bord">‹ Tableau de bord</a>
             }
@@ -36,17 +36,10 @@ else
     </div>
 
     <div class="filters">
-        <div class="f">
-            <label for="hi-from">Du</label>
-            <input id="hi-from" type="date" value="@_from.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, true)" />
-        </div>
-        <div class="f">
-            <label for="hi-to">Au</label>
-            <input id="hi-to" type="date" value="@_to.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, false)" />
-        </div>
+        <PeriodPicker Value="_period" ValueChanged="p => ChangeAsync(() => _period = p)" Kinds="Kinds" Id="hi" />
         <div class="f">
             <label for="hi-sector">Secteur</label>
-            <select id="hi-sector" value="@(_sector ?? "")" @onchange="e => { _sector = e.Value as string is { Length: > 0 } v ? v : null; _machine = null; }">
+            <select id="hi-sector" value="@(_sector ?? "")" @onchange="e => ChangeAsync(() => (_sector, _machine) = (Text(e), null))">
                 <option value="">Tous</option>
                 @foreach (var s in _machines.Select(m => m.Sector).Distinct())
                 {
@@ -56,7 +49,7 @@ else
         </div>
         <div class="f">
             <label for="hi-machine">Machine</label>
-            <select id="hi-machine" value="@(_machine ?? "")" @onchange="e => _machine = e.Value as string is { Length: > 0 } v ? v : null">
+            <select id="hi-machine" value="@(_machine ?? "")" @onchange="e => ChangeAsync(() => _machine = Text(e))">
                 <option value="">Toutes</option>
                 @if (_machineIds.Count > 1)
                 {
@@ -71,10 +64,10 @@ else
         <div class="f">
             <span>Poste</span>
             <div class="segs" role="group" aria-label="Poste">
-                <button type="button" class="seg @(_shift == null ? "on" : "")" aria-pressed="@(_shift == null)" @onclick="() => _shift = null">Tous</button>
+                <button type="button" class="seg @(_shift == null ? "on" : "")" aria-pressed="@(_shift == null)" @onclick="() => ChangeAsync(() => _shift = null)">Tous</button>
                 @foreach (var shift in Shifts.All)
                 {
-                    <button type="button" class="seg @(_shift == shift ? "on" : "")" aria-pressed="@(_shift == shift)" @onclick="() => _shift = shift">@Shifts.Label(shift)</button>
+                    <button type="button" class="seg @(_shift == shift ? "on" : "")" aria-pressed="@(_shift == shift)" @onclick="() => ChangeAsync(() => _shift = shift)">@Shifts.Label(shift)</button>
                 }
             </div>
         </div>
@@ -87,7 +80,7 @@ else
             else
             {
                 <label for="hi-team">Équipe</label>
-                <select id="hi-team" value="@(_team ?? "")" @onchange="e => _team = e.Value as string is { Length: > 0 } v ? v : null">
+                <select id="hi-team" value="@(_team ?? "")" @onchange="e => ChangeAsync(() => _team = Text(e))">
                     <option value="">Toutes</option>
                     @foreach (var t in History.Teams)
                     {
@@ -99,7 +92,7 @@ else
         <div class="f">
             <label for="hi-weight">Poids</label>
             <select id="hi-weight" value="@(_weight?.ToString(CultureInfo.InvariantCulture) ?? "")"
-                    @onchange="e => _weight = double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : null">
+                    @onchange="e => ChangeAsync(() => _weight = Number(e.Value?.ToString()))">
                 <option value="">Tous</option>
                 @foreach (var w in History.Weights)
                 {
@@ -108,10 +101,13 @@ else
             </select>
         </div>
         <span class="sp"></span>
-        <button type="button" class="bar acc" disabled="@_busy" @onclick="SearchAsync">Rechercher</button>
+        @if (_sector != null || _machine != null || _shift != null || _team != null || _weight != null)
+        {
+            <button type="button" class="link" @onclick="() => ChangeAsync(ClearFilters)">Réinitialiser les filtres</button>
+        }
     </div>
 
-    <Flash Error="@Error" Info="@Info" />
+    <Flash Error="@Error" />
 
     @if (_busy)
     {
@@ -120,30 +116,34 @@ else
     @if (_report is { } r)
     {
         var k = r.Summary;
-        <div class="row dk-kpis @(_busy ? "stale" : "")">
-            <KpiTile Label="TRS" Hint="@($"cible {r.TrsTarget:0} %")" Value="@Fmt.Pct(k.TrsPercent)" />
-            <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(k.ProductionKg)" Sub="@Plural.Of(k.TotalBags, "sac")" />
-            <KpiTile Label="Disponibilité" Value="@Fmt.Pct(k.AvailabilityPercent)" />
-            <KpiTile Label="Performance" Value="@Fmt.Pct(k.PerformancePercent)" />
-            <KpiTile Label="Qualité" Value="@Fmt.Pct(k.QualityPercent)" />
+        <div class="row dk-kpis">
+            <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(r.TrsTarget)}")" Value="@Fmt.Pct(k.TrsPercent)" Sub="@Against(k.TrsPercent, _before?.TrsPercent, " pt")" />
+            <KpiTile Label="Production" Value="@Fmt.Mass(k.ProductionKg)" Sub="@Plural.Of(k.TotalBags, "sac")" />
+            <KpiTile Label="Disponibilité" Value="@Fmt.Pct(r.HasData ? k.AvailabilityPercent : null)" Sub="@Against(k.AvailabilityPercent, _before?.AvailabilityPercent, " pt")" />
+            <KpiTile Label="Performance" Value="@Fmt.Pct(k.PerformancePercent)" Sub="@Against(k.PerformancePercent, _before?.PerformancePercent, " pt")" />
+            <KpiTile Label="Qualité" Value="@Fmt.Pct(k.QualityPercent)" Sub="@Against(k.QualityPercent, _before?.QualityPercent, " pt")" />
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(k.WeightDeviationPercent)" Sub="@k.GiveawayLabel" />
-            <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(k.SpeedBagsPerMinute, 1)" />
+            <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(k.SpeedBagsPerMinute, 1)" Sub="@Against(k.SpeedBagsPerMinute, _before?.SpeedBagsPerMinute, "")" />
         </div>
+        @if (_before is { } was)
+        {
+            <p class="nd">Comparé à la période précédente (@_beforeText) : @Fmt.Mass(was.ProductionKg), @Plural.Of(was.TotalBags, "sac"), TRS @Fmt.Pct(was.TrsPercent).</p>
+        }
 
         @if (r.Machines.Count > 0)
         {
             <section class="card">
                 <h2>Par machine</h2>
-                <div class="tbl-wrap">
+                <div class="scroll">
                     <table class="t">
                         <thead><tr><th>Machine</th><th class="r">TRS</th><th class="r">Production</th><th class="r">Sacs</th><th class="r">Écart de poids</th><th class="r">Vitesse moy.</th></tr></thead>
                         <tbody>
                             @foreach (var m in r.Machines)
                             {
                                 <tr>
-                                    <td>@m.MachineName</td>
+                                    <td>@m.MachineName <TargetFlag Kpis="m.Kpis" /></td>
                                     <td class="r">@Fmt.Pct(m.Kpis.TrsPercent)</td>
-                                    <td class="r">@KpiCalculator.FormatMass(m.Kpis.ProductionKg)</td>
+                                    <td class="r">@Fmt.Mass(m.Kpis.ProductionKg)</td>
                                     <td class="r">@Fmt.Num(m.Kpis.TotalBags)</td>
                                     <td class="r">@Fmt.SignedPct(m.Kpis.WeightDeviationPercent)</td>
                                     <td class="r">@Fmt.Num(m.Kpis.SpeedBagsPerMinute, 1)</td>
@@ -160,7 +160,7 @@ else
                 <h2>Détail heure par heure</h2>
                 <small class="nd">@(r.Detail.Count > ShownRows ? $"{Fmt.Num(r.Detail.Count)} lignes · les {ShownRows} plus récentes affichées, toutes dans les exports" : $"{Plural.Of(r.Detail.Count, "ligne")}, une par machine, heure et production")</small>
             </div>
-            <GridTable TItem="HistoryRow" Items="@(r.Detail.Take(ShownRows).ToList())" Columns="Columns" Empty="Aucune production sur ces dates et filtres." MaxHeight="70vh" />
+            <GridTable TItem="HistoryRow" Items="@_rows" Columns="Columns" Empty="Aucune production sur ces dates et filtres." MaxHeight="70vh" />
         </section>
     }
 }
@@ -177,8 +177,13 @@ else
     [SupplyParameterFromQuery(Name = "equipe")] public string? QTeam { get; set; }
     [SupplyParameterFromQuery(Name = "poids")] public string? QWeight { get; set; }
 
-    private DateTime _from;
-    private DateTime _to;
+    // Inside KioskScreen: its own bar leads back to the dashboard.
+    [Parameter] public bool InKiosk { get; set; }
+
+    private static readonly PeriodKind[] Kinds =
+        { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.LastMonth, PeriodKind.Last3Months, PeriodKind.Custom };
+
+    private Period _period = default!;
     private string? _sector;
     private string? _machine;
     private List<string> _machineIds = new();
@@ -186,7 +191,13 @@ else
     private string? _team;
     private double? _weight;
     private List<Machine> _machines = new();
+    // The report of the dates and filters on screen; null as soon as one of
+    // them changes, so that neither the page nor an export shows another search.
     private ProductionReport? _report;
+    private List<HistoryRow> _rows = new();
+    private KpiSummary? _before;
+    private string _beforeText = "";
+    private int _searches;
     private bool _busy;
     private bool _canExport;
 
@@ -199,10 +210,10 @@ else
         new GridColumn<HistoryRow>("Poste", r => r.ShiftName),
         new GridColumn<HistoryRow>("Équipe", r => r.Team),
         new GridColumn<HistoryRow>("Produit", r => r.ProductName),
-        new GridColumn<HistoryRow>("Poids cible", r => r.TargetNetWeight.ToString("0", Fr) + " g", r => r.TargetNetWeight, css: "r"),
+        new GridColumn<HistoryRow>("Poids cible", r => r.TargetNetWeight.ToString("0", Fr) + Fmt.Nbsp + "g", r => r.TargetNetWeight, css: "r"),
         new GridColumn<HistoryRow>("Poids moyen", r => Fmt.Grams(r.AvgWeight), r => r.AvgWeight, css: "r"),
-        new GridColumn<HistoryRow>("Écart", r => r.DeviationGrams is { } d ? d.ToString("+0.0;-0.0;0", Fr) + " g" : "—", r => r.DeviationGrams, css: "r"),
-        new GridColumn<HistoryRow>("Production", r => KpiCalculator.FormatMass(r.ProductionKg), r => r.ProductionKg, css: "r"),
+        new GridColumn<HistoryRow>("Écart", r => r.DeviationGrams is { } d ? d.ToString("+0.0;-0.0;0", Fr) + Fmt.Nbsp + "g" : "—", r => r.DeviationGrams, css: "r"),
+        new GridColumn<HistoryRow>("Production", r => Fmt.Mass(r.ProductionKg), r => r.ProductionKg, css: "r"),
         new GridColumn<HistoryRow>("Sacs", r => Fmt.Num(r.TotalBags), r => r.TotalBags, css: "r"),
         new GridColumn<HistoryRow>("Vitesse", r => Fmt.Num(r.SpeedBagsPerMinute, 1), r => r.SpeedBagsPerMinute, css: "r"),
         new GridColumn<HistoryRow>("TRS", r => Fmt.Pct(r.TrsPercent), r => r.TrsPercent, css: "r"),
@@ -214,32 +225,36 @@ else
         if (!NativePages.IsAllowed(Session.Actor, NativePage.Dashboard))
             return;
         _canExport = ProductionHistoryService.CanExport(Actor);
-        var today = Now.Date;
-        _from = Date(QFrom) ?? today.AddDays(-7);
-        _to = Date(QTo) ?? today;
+        _period = Date(QFrom) is { } first
+            ? new Period(PeriodKind.Custom, first, first).WithTo(Date(QTo) ?? first, Now)
+            : new Period(PeriodKind.Last7Days, default, default);
         _sector = string.IsNullOrEmpty(QSector) ? null : QSector;
         _machineIds = (QMachines ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
         _machine = _machineIds.Count == 1 ? _machineIds[0] : _machineIds.Count > 1 ? Selection : null;
         _shift = QShift is >= 1 and <= 3 ? QShift : null;
         _team = string.IsNullOrEmpty(QTeam) ? null : QTeam;
-        _weight = double.TryParse(QWeight, NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : null;
-        var actor = Actor;
-        if (await Run(async () => _machines = await Task.Run(() => History.MachinesAsync(actor))))
-            await SearchAsync();
+        _weight = Number(QWeight);
+        await SearchAsync();
     }
 
     private static DateTime? Date(string? text)
         => DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 
-    private void SetDate(ChangeEventArgs e, bool start)
+    private static string? Text(ChangeEventArgs e) => e.Value as string is { Length: > 0 } v ? v : null;
+
+    private static double? Number(string? text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    private Task ChangeAsync(Action change)
     {
-        if (Date(e.Value?.ToString()) is not { } d)
-            return;
-        if (start)
-            _from = d;
-        else
-            _to = d;
+        change();
+        return SearchAsync();
     }
+
+    private void ClearFilters() => (_sector, _machine, _shift, _team, _weight) = (null, null, null, null, null);
+
+    // « 82,1 % avant (+3,2 pt) », nothing without a period before.
+    private static string Against(double? now, double? before, string unit)
+        => now is { } n && before is { } b ? $"{(n - b).ToString("+0.0;-0.0;0", Fr)}{unit} sur la période précédente" : "";
 
     private string Plant(string machineId) => _machines.FirstOrDefault(m => m.MachineId == machineId)?.MachineName ?? machineId;
 
@@ -257,23 +272,48 @@ else
         };
     }
 
+    // Every change of a date or filter searches again. After a failure
+    // « Réessayer » (and the automatic retry) runs this same search.
     private async Task SearchAsync()
     {
+        var search = ++_searches;
         _busy = true;
-        var (actor, from, to, filter) = (Actor, _from, _to, Filter());
+        _report = null;
+        _before = null;
         try
         {
-            await Run(async () => _report = await Task.Run(() => History.SearchAsync(actor, from, to, filter)));
+            await Load(() => ReadAsync(search));
         }
-        catch (Exception ex)
+        catch (OperationCanceledException)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Historique (web) : " + ex);
-            Error = "Échec de la recherche : " + ex.Message;
         }
         finally
         {
-            _busy = false;
+            if (search == _searches)
+                _busy = false;
         }
+    }
+
+    private async Task ReadAsync(int search)
+    {
+        if (search != _searches)
+            return; // changed again since
+        var actor = Actor;
+        if (_machines.Count == 0)
+            _machines = await Task.Run(() => History.MachinesAsync(actor));
+        var filter = Filter();
+        var (first, last) = _period.Days(Now);
+        var report = await Task.Run(() => History.SearchAsync(actor, first, last, filter));
+        if (search != _searches)
+            return;
+        _report = report;
+        _rows = report.Detail.Take(ShownRows).ToList();
+        _busy = false;
+        StateHasChanged();
+        // The comparison comes after: the figures do not wait for it.
+        var before = await Task.Run(() => History.BeforeAsync(actor, first, last, filter));
+        if (search == _searches && before is { } b)
+            (_before, _beforeText) = (b.Kpis, b.Text);
     }
 
     private async Task ExportAsync(bool pdf)
@@ -289,11 +329,6 @@ else
                 var (name, mime, bytes) = await Task.Run(() => ProductionHistoryService.Export(actor, report, pdf));
                 await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
             }, pdf ? "Rapport PDF exporté." : "Classeur Excel exporté.");
-        }
-        catch (Exception ex)
-        {
-            SpigaDashboards.App.Services.AppLogger.Log("Historique (web), export : " + ex);
-            Error = "Échec de l'export : " + ex.Message;
         }
         finally
         {
