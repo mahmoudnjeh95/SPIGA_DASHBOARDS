@@ -42,10 +42,11 @@ public static class NativePages
     {
         NativePage.Dashboard => Perm.TableauDetaille,
         NativePage.Stops => Perm.View(Modules.Maintenance),
-        // Statistics only read. Qualifying stops writes, and the planning
-        // board has no read-only mode yet.
+        // Statistics only read. Qualifying stops and planning write, each
+        // with its right: a chef d'équipe qualifies, but does not plan.
         NativePage.StopStatistics => Perm.View(Modules.Maintenance),
-        NativePage.StopQualification or NativePage.StopPlanning => "maintenance:saisir",
+        NativePage.StopQualification => Perm.QualifierArrets,
+        NativePage.StopPlanning => Perm.PlanifierArrets,
         _ => Perm.ParametresPoste,
     };
 

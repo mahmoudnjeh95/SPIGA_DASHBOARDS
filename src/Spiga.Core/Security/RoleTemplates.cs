@@ -40,9 +40,9 @@ public static class RoleTemplates
                 Perm.View(Modules.RhNominatif), "rh-nominatif:exporter", "rh:exporter", Perm.Polyvalence,
             }).ToArray(),
             new[] { "chef-equipe", "operateur" }),
-        new("chef-equipe", "Chef d'équipe", "Chef de conditionnement : suivi de son équipe, pointage, saisie, validation et renvoi des déchets.",
-            Views(Modules.VueEnsemble, Modules.Conditionnement, Modules.Rendement, Modules.Silos, Modules.Dechets)
-            .Concat(new[] { Perm.TableauDetaille, "conditionnement:exporter", Perm.CibleChoisir, Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes,
+        new("chef-equipe", "Chef d'équipe", "Chef de conditionnement : suivi de son équipe, pointage, arrêts à qualifier, saisie, validation et renvoi des déchets.",
+            Views(Modules.VueEnsemble, Modules.Conditionnement, Modules.Rendement, Modules.Silos, Modules.Dechets, Modules.Maintenance)
+            .Concat(new[] { Perm.QualifierArrets, Perm.TableauDetaille, "conditionnement:exporter", Perm.CibleChoisir, Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes,
                 Perm.DechetsValider, Perm.DechetsAutrui, "saisie-quantites:saisir", Perm.PointageVoir, Perm.PointageSaisir, Perm.PointageCorriger })
             .ToArray(),
             Array.Empty<string>()),
@@ -55,7 +55,7 @@ public static class RoleTemplates
             Array.Empty<string>()),
         new("resp-maintenance", "Responsable maintenance", "Maintenance, arrêts et planification, objectifs maintenance.",
             Views(Modules.VueEnsemble, Modules.Conditionnement, Modules.Maintenance, Modules.Energie, Modules.Objectifs)
-            .Concat(new[] { Perm.EquipesMultiples, Perm.TableauDetaille, "maintenance:saisir", "maintenance:valider", "maintenance:exporter", "objectifs:saisir" }).ToArray(),
+            .Concat(new[] { Perm.EquipesMultiples, Perm.TableauDetaille, Perm.QualifierArrets, Perm.PlanifierArrets, "maintenance:valider", "maintenance:exporter", "objectifs:saisir" }).ToArray(),
             Array.Empty<string>()),
         new("resp-rh", "Responsable RH", "Absentéisme, y compris nominatif.",
             new[] { Perm.View(Modules.VueEnsemble), Perm.EquipesMultiples, Perm.View(Modules.Rh), "rh:exporter", Perm.View(Modules.RhNominatif), "rh-nominatif:exporter",
