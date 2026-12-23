@@ -128,15 +128,18 @@ else
             @if (Editor.RotationChanged)
             {
                 var next = Editor.NewRotation();
-                <h3 class="pe-sub">Nouvelle rotation à partir du @Editor.RotationFrom.ToString("dddd dd/MM/yyyy", Fmt.French), poste du Matin</h3>
-                <p>@RotationEffect()</p>
+                var (changed, goesOn) = Editor.DaysChanged();
+                @foreach (var title in RotationTitles())
+                {
+                    <h3 class="pe-sub">@title</h3>
+                }
+                <p><b>@DaysText(changed, goesOn)</b> @RotationEffect(changed)</p>
                 <div class="scroll">
                     <table class="t">
                         <thead><tr><th>Jour</th><th>Matin</th><th>Après-midi</th><th>Nuit</th></tr></thead>
                         <tbody>
-                            @for (var i = -1; i < 4; i++)
+                            @foreach (var day in changed.Take(1).Select(d => d.AddDays(-1)).Concat(changed.Take(ShownDays)))
                             {
-                                var day = Editor.RotationFrom.Date.AddDays(i);
                                 <tr>
                                     <td class="nowrap">@day.ToString("ddd dd/MM", Fmt.French)</td>
                                     @for (var shift = 1; shift <= 3; shift++)
@@ -149,6 +152,10 @@ else
                         </tbody>
                     </table>
                 </div>
+                @if (goesOn || changed.Count > ShownDays)
+                {
+                    <p class="nd">@(goesOn ? "Et ainsi de suite les jours suivants." : $"Et {Plural.Of(changed.Count - ShownDays, "autre jour", "autres jours")}, jusqu'au {changed[^1]:dd/MM/yyyy}.")</p>
+                }
             }
         </ChildContent>
         <Actions>
@@ -302,14 +309,40 @@ else
 
     private string RenamedTo(string team) => _renames.FirstOrDefault(r => r.Rename.From == team)?.Rename.To ?? team;
 
-    private string RotationEffect()
+    private const int ShownDays = 8;
+
+    private IEnumerable<string> RotationTitles()
     {
+        string Day(DateTime d) => d.ToString("dddd dd/MM/yyyy", Fmt.French);
+        var saved = Editor.SavedRotation.LastStart();
+        if (Editor.RotationCancelled)
+            yield return $"Rotation prévue le {Day(saved!.Value)} annulée : celle d'avant continue";
+        if (Editor.RotationMoved)
+            yield return $"La rotation du {saved:dd/MM/yyyy} commence le {Day(Editor.SavedFrom!.Value)}, poste du Matin";
+        if (Editor.PlanningChanged)
+        {
+            yield return $"Nouvelle rotation à partir du {Day(Editor.RotationFrom)}, poste du Matin";
+            if (!Editor.RotationCancelled && Editor.SavedFrom is { } other && other.Date >= Editor.RotationFrom.Date)
+                yield return $"Elle remplace celle du {other:dd/MM/yyyy}";
+        }
+    }
+
+    private static string DaysText(IReadOnlyList<DateTime> days, bool goesOn)
+        => days.Count == 0 ? "Aucun jour ne change d'équipe."
+            : goesOn ? $"Des jours changent d'équipe à partir du {days[0]:dd/MM/yyyy}."
+            : days.Count == 1 ? $"Un jour change d'équipe : le {days[0]:dd/MM/yyyy}."
+            : $"{days.Count} jours changent d'équipe, du {days[0]:dd/MM/yyyy} au {days[^1]:dd/MM/yyyy}.";
+
+    private string RotationEffect(IReadOnlyList<DateTime> changed)
+    {
+        if (changed.Count == 0)
+            return "";
         var today = Shifts.ProductionDate(Now);
-        return "Les jours d'avant gardent la rotation avec laquelle ils ont été travaillés."
-               + (Editor.RotationFrom.Date <= today
-                   ? " Attention, cette date est déjà commencée ou passée : depuis ce jour, les arrêts, la production et le TRS changent d'équipe sur tous les écrans. "
+        return "Les autres jours gardent leur rotation."
+               + (changed[0] <= today
+                   ? " Attention, certains de ces jours sont déjà commencés ou passés : pour eux, les arrêts, la production et le TRS changent d'équipe sur tous les écrans. "
                      + "Les pointages et les déchets déjà saisis gardent l'équipe sous laquelle ils l'ont été."
-                   : " Pointage, arrêts, production et déchets suivent la nouvelle à partir de ce jour.");
+                   : " Pointage, arrêts, production et déchets suivent les équipes ci-dessous.");
     }
 
     private async Task TestAsync()
@@ -723,19 +756,41 @@ else
                 <label for="se-rot">Jour 1 du cycle</label>
                 <input id="se-rot" type="date" @bind="Editor.RotationStart" />
             </div>
-            @if (Editor.RotationChanged)
+            @if (Editor.PlanningChanged)
             {
                 <div class="f">
-                    <label for="se-rot-from">Appliquer à partir du</label>
+                    <label for="se-rot-from">Nouveau planning à partir du</label>
                     <input id="se-rot-from" type="date" @bind="Editor.RotationFrom" />
                     <small>les jours d'avant gardent leur rotation</small>
                 </div>
             }
         </div>
         <p class="nd">Renommer une équipe renomme aussi ses comptes, son personnel, ses pointages et ses déchets : le détail est montré avant d'enregistrer.</p>
-        @if (Editor.SavedRotation.Earlier is { Count: > 0 } earlier)
+        @if (Editor.RotationNotice is { } notice)
         {
-            <p class="nd">Rotation en vigueur depuis le @earlier.Max(e => e.Until).ToString("dd/MM/yyyy"). Rotations précédentes gardées :
+            <p class="notice warn" role="status">@notice</p>
+        }
+        @if (Editor.SavedRotation.Earlier is { Count: > 0 } earlier && Editor.SavedRotation.LastStart() is { } last)
+        {
+            <div class="form">
+                @if (Editor.RotationCancelled)
+                {
+                    <p class="notice warn" role="status">La rotation prévue le @last.ToString("dd/MM/yyyy") sera annulée à l'enregistrement ; le planning ci-dessous est celui d'avant.</p>
+                    <button type="button" class="bar small" @onclick="Editor.KeepRotation">Garder cette rotation</button>
+                }
+                else
+                {
+                    <div class="f">
+                        <label for="se-rot-start">La dernière rotation commence le</label>
+                        <input id="se-rot-start" type="date" @bind="Editor.SavedFrom" />
+                    </div>
+                    @if (Editor.CanCancelRotation)
+                    {
+                        <button type="button" class="bar small" @onclick="Editor.CancelRotation">Annuler cette rotation</button>
+                    }
+                }
+            </div>
+            <p class="nd">Dernière rotation : @SpigaDashboards.App.Models.SharedSettingsChanges.Since(last). Une date fausse se corrige ici. Rotations précédentes gardées :
                 @string.Join(" · ", earlier.OrderByDescending(e => e.Until).Select(e => $"jusqu'au {e.Until.AddDays(-1):dd/MM/yyyy}")).</p>
         }
         <h3 class="pe-sub">Planning du cycle : équipe par jour et par poste</h3>

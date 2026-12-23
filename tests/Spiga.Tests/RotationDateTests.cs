@@ -94,7 +94,7 @@ public sealed class RotationDateTests
         Assert.Equal(before, Teams(day.AddDays(-1)));
         Assert.NotEqual(after, Teams(day.AddDays(1)));
         var audit = Assert.Single(await app.AuditAsync(), e => e.Target == "Rotation des équipes");
-        Assert.Contains($"depuis le {day:dd/MM/yyyy}", audit.NewValue);
+        Assert.Contains($"à partir du {day:dd/MM/yyyy}", audit.NewValue);
 
         // The desktop knows no date: from today, and says so.
         var today = day.AddDays(-1);
@@ -105,5 +105,142 @@ public sealed class RotationDateTests
         Assert.Contains($"à partir du {today:dd/MM/yyyy}", saved.Message);
         Assert.Equal(past, Teams(today.AddDays(-1)));
         Assert.Equal("Equipe D/Equipe B/Equipe C", Teams(today));
+    }
+
+    // ---- R6: the rotation saved last, corrected or taken back ----
+
+    private static readonly ChangeAuthor Amel = new("amel", "Amel", "PC");
+
+    private static string Nights(TeamRotationSettings r, DateTime from, int days)
+        => string.Join(" ", Enumerable.Range(0, days).Select(i => r.TeamOn(from.AddDays(i), 3)));
+
+    [Fact]
+    public async Task A_wrong_date_is_corrected_and_the_earlier_rotations_stay()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var site = new SharedSettingsTests.Site(app, live);
+        var today = (await site.OpenAsync()).RotationFrom.AddDays(-1).Date;
+        // A until J-60, B until J-30, C since: C saved with the wrong day.
+        var opened = await site.Sync.OpenAsync();
+        var wanted = opened.Settings.Clone();
+        wanted.TeamRotation = new()
+        {
+            TeamNames = new[] { "A", "B", "C", "D" }, RotationStartDate = From, Pattern = Always(2, 3, 0),
+            Earlier = new()
+            {
+                new() { Until = today.AddDays(-60), RotationStartDate = From, Pattern = Always(0, 1, 2) },
+                new() { Until = today.AddDays(-30), RotationStartDate = From, Pattern = Always(1, 2, 3) },
+            },
+        };
+        await site.Sync.SaveAsync(opened, wanted, Amel, Array.Empty<TeamRename>());
+        var editor = await site.OpenAsync();
+        Assert.Equal(today.AddDays(-30), editor.SavedFrom);
+        Assert.False(editor.HasChanges);
+        Assert.False(editor.CanCancelRotation);
+
+        // On or before the one before: it would be lost.
+        editor.SavedFrom = today.AddDays(-60);
+        Assert.Equal(SettingsTab.Equipes, editor.Validate());
+        editor.SavedFrom = today.AddDays(-28);
+        Assert.Null(editor.Validate());
+        Assert.True(editor.RotationChanged);
+        Assert.False(editor.PlanningChanged);
+        var (days, goesOn) = editor.DaysChanged();
+        Assert.Equal(new[] { today.AddDays(-30), today.AddDays(-29) }, days);
+        Assert.False(goesOn);
+        Assert.True((await editor.SaveAsync(Amel)).Ok);
+
+        var teams = site.Settings.TeamRotation;
+        Assert.Equal(new[] { today.AddDays(-60), today.AddDays(-28) }, teams.Earlier!.Select(e => e.Until));
+        // The Nuit of the last day before is still the old team at 05:59.
+        Assert.Equal("D D D A", Nights(teams, today.AddDays(-31), 4));
+        var schedule = new TeamScheduleService(site.Settings);
+        Assert.Equal("D", schedule.GetCurrentTeam(today.AddDays(-28).AddHours(5).AddMinutes(59)));
+        Assert.Equal("C", schedule.GetCurrentTeam(today.AddDays(-28).AddHours(6)));
+        Assert.Equal("C C", Nights(teams, today.AddDays(-62), 2));
+        Assert.Contains(await app.AuditAsync(), e => e.Target == "Rotation des équipes"
+            && e.OldValue!.StartsWith($"depuis le {today.AddDays(-30):dd/MM/yyyy}") && e.NewValue!.StartsWith($"depuis le {today.AddDays(-28):dd/MM/yyyy}"));
+
+        // A new planning cannot start before one already worked either.
+        editor.RotationStart = editor.RotationStart.AddDays(1);
+        editor.AddRosterDay();
+        editor.Roster[^1].Matin = 0;
+        editor.RotationFrom = today.AddDays(-40);
+        Assert.Equal(SettingsTab.Equipes, editor.Validate());
+    }
+
+    [Fact]
+    public async Task A_rotation_to_come_is_cancelled_for_good()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var site = new SharedSettingsTests.Site(app, live);
+        var editor = await site.OpenAsync();
+        var from = editor.RotationFrom.AddDays(9);
+        var expected = Nights(site.Settings.TeamRotation, from.AddDays(-2), 20);
+        Assert.False(editor.CanCancelRotation);
+        editor.RotationStart = editor.RotationStart.AddDays(2);
+        editor.RotationFrom = from;
+        Assert.True((await editor.SaveAsync(Amel)).Ok);
+        Assert.NotEqual(expected, Nights(site.Settings.TeamRotation, from.AddDays(-2), 20));
+
+        // Brought forward: from the new day on.
+        editor = await site.OpenAsync();
+        Assert.Equal((from, from), (editor.SavedFrom, editor.RotationFrom));
+        editor.SavedFrom = from.AddDays(-4);
+        Assert.Null(editor.Validate());
+        Assert.True((await editor.SaveAsync(Amel)).Ok);
+        Assert.Equal(from.AddDays(-4), site.Settings.TeamRotation.LastStart());
+
+        Assert.True(editor.CanCancelRotation);
+        editor.CancelRotation();
+        Assert.True(editor.HasChanges);
+        Assert.False(editor.PlanningChanged);
+        Assert.True(editor.DaysChanged().GoesOn);
+        editor.KeepRotation();
+        Assert.False(editor.HasChanges);
+        editor.CancelRotation();
+        Assert.True((await editor.SaveAsync(Amel)).Ok);
+        Assert.Equal(expected, Nights(site.Settings.TeamRotation, from.AddDays(-2), 20));
+        Assert.Null(site.Settings.TeamRotation.LastStart());
+        Assert.Equal(3, (await app.AuditAsync()).Count(e => e.Target == "Rotation des équipes"));
+
+        // Not brought back by the settings another process still holds.
+        var other = new SharedSettingsTests.Site(app, live);
+        other.Settings.TeamRotation.Earlier = other.Settings.TeamRotation.EarlierBefore(from);
+        await other.Sync.PullAsync();
+        Assert.Equal(expected, Nights(other.Settings.TeamRotation, from.AddDays(-2), 20));
+        Assert.False((await site.OpenAsync()).HasChanges);
+    }
+
+    [Fact]
+    public async Task A_correction_is_not_put_back_on_a_rotation_somebody_else_changed()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var site = new SharedSettingsTests.Site(app, live);
+        var first = await site.OpenAsync();
+        first.RotationStart = first.RotationStart.AddDays(2);
+        await first.SaveAsync(Amel);
+
+        var (mine, theirs) = (await site.OpenAsync(), await site.OpenAsync());
+        var day = theirs.SavedFrom!.Value;
+        mine.CancelRotation();
+        theirs.StopThreshold = "9";
+        await theirs.SaveAsync(Amel);
+        // Something else was saved: the cancellation holds.
+        var refused = await mine.SaveAsync(Amel);
+        await mine.ReapplyAsync(refused.Conflict!);
+        Assert.True(mine.RotationCancelled);
+        Assert.Null(mine.RotationNotice);
+
+        theirs.SavedFrom = day.AddDays(3);
+        await theirs.SaveAsync(Amel);
+        refused = await mine.SaveAsync(Amel);
+        await mine.ReapplyAsync(refused.Conflict!);
+        Assert.False(mine.RotationChanged);
+        Assert.NotNull(mine.RotationNotice);
+        Assert.Equal(day.AddDays(3), mine.SavedFrom);
     }
 }
