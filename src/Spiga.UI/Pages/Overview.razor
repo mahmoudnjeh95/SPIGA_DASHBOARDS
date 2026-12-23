@@ -108,16 +108,13 @@
             {
                 <section class="card" style="flex:4 1 360px">
                     <div class="card-head">
-                        <h2>À traiter · Personnel <small>@(_people.Count == 0 ? "rien à signaler" : Plural.Of(_people.Count, "personne")) · pointages validés au @_peopleAt.ToString("dd/MM")@if (_sheetsMissing > 0)
-                        {
-                            @* Not complete: said, never read as "nobody was away". *@
-                            <text> · <a class="link" href="saisie/pointage" title="Feuilles des derniers jours pas encore pointées ou pas validées">@Plural.Of(_sheetsMissing, "feuille manque", "feuilles manquent") sur @(_sheetsMissing + _sheetsDone) depuis le @_sheetsFrom.ToString("dd/MM")</a></text>
-                        }</small></h2>
+                        <h2>À traiter · Personnel <small>@(_people.Count == 0 ? "rien à signaler" : Plural.Of(_people.Count, "personne")) · pointages validés au @_peopleAt.ToString("dd/MM")</small></h2>
                         @if (Session.Can(Perm.Regles))
                         {
                             <a class="link" href="admin/regles" title="Seuils et règles de ces alertes">Règles</a>
                         }
                     </div>
+                    <SheetGapsNotice Gaps="_gaps" Effect="Ces postes ne sont pas comptés dans les alertes." />
                     @if (_peopleError != null)
                     {
                         <p class="empty">@_peopleError</p>
@@ -199,8 +196,7 @@
     private IReadOnlyList<PersonAlert>? _people;
     private DateTime _peopleAt;
     private string? _peopleError;
-    private DateTime _sheetsFrom;
-    private int _sheetsDone, _sheetsMissing;
+    private SheetGaps _gaps = SheetGaps.None;
 
     private sealed record Alert(string Css, string Title, string Detail, string? Href, string Action);
 
@@ -321,6 +317,7 @@
     private async Task LoadPeopleAsync(PersonnelRules rules)
     {
         _peopleError = null;
+        _gaps = SheetGaps.None;
         if (!Session.Can(Perm.PointageVoir))
         {
             _people = null;
@@ -335,11 +332,9 @@
                 ? Array.Empty<AttendanceSheet>()
                 : await Attendance.ValidatedAsync(Actor, Perm.PointageVoir, _peopleAt.AddDays(-days + 1), _peopleAt);
             _people = PersonnelAnalysis.Alerts(sheets, rules, _peopleAt);
-            // Sheets not done or not validated, over the last week at most
-            // (what the Pointage page reminds of).
-            _sheetsFrom = _peopleAt.AddDays(-Math.Clamp(days, 1, 7) + 1);
-            _sheetsDone = sheets.Count(s => s.ProductionDate >= _sheetsFrom);
-            _sheetsMissing = (await Attendance.MissingAsync(Actor, _sheetsFrom)).Count(m => m.Date <= _peopleAt);
+            // Sheets missing or not validated over the same days: said, never
+            // read as "nobody was away".
+            _gaps = days == 0 ? SheetGaps.None : await Attendance.GapsAsync(Actor, Perm.PointageVoir, _peopleAt.AddDays(-days + 1), _peopleAt);
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
