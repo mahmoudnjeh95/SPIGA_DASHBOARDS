@@ -79,7 +79,7 @@
             </div>
         </div>
 
-        <Flash Error="@Error" Info="@Info" />
+        <Flash Error="@Error" />
 
         @if (_r == null || _profiles == null)
         {
@@ -108,6 +108,11 @@
                 <KpiTile Label="Heures en remplacement" Value="@Fmt.Num(records.Sum(r => r.Hours), 1)" />
             </div>
 
+            @if (!_r.Promotion.CountSickLeave || !_r.Promotion.CountWorkAccident)
+            {
+                <p class="n">Présence et note : @_r.Promotion.Excluded (réglage dans Administration › Règles « À traiter »).</p>
+            }
+
             <section class="card">
                 <div class="card-head"><h2>Par personne <small>@Plural.Of(people.Count, "personne") · cliquez sur une ligne pour ouvrir sa fiche</small></h2></div>
                 <GridTable TItem="EmployeeProfile" Items="people" Columns="PersonColumns" MaxHeight="calc(100vh - 190px)"
@@ -133,8 +138,8 @@
             cell: p => _machinesPending ? Waiting : @<span class="chip @EmployeeScore.Band(_scores[p.EmployeeId].Overall)">@(_scores[p.EmployeeId].Overall is { } o ? o.ToString("0") : "—")</span>),
         new GridColumn<EmployeeProfile>("Poste supérieur", p => EmployeeScore.ReadinessLabel(_scores[p.EmployeeId].Readiness), p => (int)_scores[p.EmployeeId].Readiness,
             cell: p => _machinesPending ? Waiting : @<span class="chip @EmployeeScore.ReadinessCss(_scores[p.EmployeeId].Readiness)">@EmployeeScore.ReadinessLabel(_scores[p.EmployeeId].Readiness)</span>),
-        new GridColumn<EmployeeProfile>("Équipe", p => p.Team),
-        new GridColumn<EmployeeProfile>("Sa fonction", p => StaffFunctions.Label(p.Function), p => StaffFunctions.Rank(p.Function), css: "n"),
+        new GridColumn<EmployeeProfile>("Équipe", p => p.CurrentTeam),
+        new GridColumn<EmployeeProfile>("Sa fonction", p => StaffFunctions.Label(p.CurrentFunction), p => StaffFunctions.Rank(p.CurrentFunction), css: "n"),
         new GridColumn<EmployeeProfile>("Postes tenus", p => p.Skills.Count.ToString(), p => p.Skills.Count, css: "r"),
         new GridColumn<EmployeeProfile>("Remplacements", p => $"{Shown(p).Count}{(p.StepUps > 0 ? $" ({p.StepUps} sup.)" : "")}", p => Shown(p).Count, css: "r"),
         new GridColumn<EmployeeProfile>("Machines", p => string.Join(", ", p.Held.SelectMany(h => h.Machines).Distinct(StringComparer.OrdinalIgnoreCase).Select(Plant.NameOf)), css: "n"),
@@ -194,6 +199,8 @@
 
     private async Task RemoveDemoAsync()
     {
+        if (!await ConfirmAsync("Supprimer les données de démonstration ?", "L'écran revient aux données réelles, qui n'ont pas été modifiées."))
+            return;
         if (!await DemoActionAsync(() => Demo.RemoveAsync(Actor, Client.Workstation)))
             return;
         _demoInfo = null;

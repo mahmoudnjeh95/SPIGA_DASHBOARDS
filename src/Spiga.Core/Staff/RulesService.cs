@@ -5,7 +5,7 @@ using Spiga.Core.Security;
 
 namespace Spiga.Core.Staff;
 
-// The rules of « À traiter » and of the permutation, kept in the settings;
+// The rules of « À traiter », of the permutation and of the promotion mark, kept in the settings;
 // changed with the right « Paramétrer À traiter et la permutation », each
 // change written to the audit log (before / after).
 public sealed class RulesService(ISettingsStore settings, IAuditLog audit, TimeProvider clock, ClientInfo client)
@@ -43,6 +43,20 @@ public sealed class RulesService(ISettingsStore settings, IAuditLog audit, TimeP
         await settings.SetAsync(SettingKeys.PermutationRule, rule, actor.Login);
         await WriteAsync(actor, AuditActions.PermutationRuleChanged, "Règle de permutation",
             Describe(before), Describe(rule));
+    }
+
+    // Which absences lower the promotion mark (Polyvalence et performance).
+    public async Task<PromotionRule> PromotionAsync()
+        => await settings.GetAsync<PromotionRule>(SettingKeys.PromotionRule) ?? new PromotionRule();
+
+    public async Task SetPromotionAsync(Actor actor, PromotionRule rule)
+    {
+        actor.Demand(Perm.Regles);
+        var before = await PromotionAsync();
+        if (before.CountSickLeave == rule.CountSickLeave && before.CountWorkAccident == rule.CountWorkAccident)
+            return;
+        await settings.SetAsync(SettingKeys.PromotionRule, rule, actor.Login);
+        await WriteAsync(actor, AuditActions.PromotionRuleChanged, "Note de promotion : absences comptées", before.Describe(), rule.Describe());
     }
 
     private static string Describe(PermutationRule r) => r.SameFunction ? "même fonction obligatoire" : "toutes fonctions";

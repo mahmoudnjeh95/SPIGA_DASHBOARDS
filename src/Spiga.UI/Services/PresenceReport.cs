@@ -31,7 +31,7 @@ public sealed record ActingPerformance(double? Trs, double? UsualTrs, double? Sp
 // lateness / absence impact, machines without anyone, replacements.
 public sealed class PresenceReport(
     AttendanceService attendance, IStaffStore staff, ProductionRepository repository, AppSettings settings, TeamScheduleService teams,
-    PlantData plant, AppDbOptions appDb, IDbConnectionFactory production, TimeProvider clock)
+    PlantData plant, AppDbOptions appDb, IDbConnectionFactory production, TimeProvider clock, RulesService rules)
 {
     public sealed record Result(
         DateTime FromDate, DateTime ToDate,
@@ -48,6 +48,12 @@ public sealed class PresenceReport(
         // given to their stops (the employee profiles of Polyvalence).
         public IReadOnlyList<ProductionBucket> Lots { get; init; } = Array.Empty<ProductionBucket>();
         public IReadOnlyList<StopQualification> Qualifications { get; init; } = Array.Empty<StopQualification>();
+
+        // The absences that lower the promotion mark (Administration › Règles).
+        public PromotionRule Promotion { get; init; } = new();
+
+        // Today's team and function of each person (Personnel).
+        public IReadOnlyDictionary<int, EmployeePosting> Postings { get; init; } = new Dictionary<int, EmployeePosting>();
     }
 
     private DateTime Today => Shifts.ProductionDate(clock.GetLocalNow().DateTime);
@@ -63,7 +69,8 @@ public sealed class PresenceReport(
         var readFrom = new[] { fromDate, toDate.AddDays(-PresenceAnalysis.RepeatDays + 1) }.Min();
         var all = await attendance.ValidatedAsync(actor, permission, readFrom, toDate);
         var lines = (await staff.ListLinesAsync()).ToDictionary(l => l.Id);
-        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync);
+        var postings = (await staff.ListEmployeesAsync()).Select(e => e.Current(Today)).OfType<EmployeePosting>().ToDictionary(p => p.EmployeeId);
+        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync) with { Promotion = await rules.PromotionAsync(), Postings = postings };
     }
 
     // DEMO-TEMP (remove after the presentation): the same report from the demonstration data (Polyvalence et
@@ -86,7 +93,7 @@ public sealed class PresenceReport(
         {
             var (lots, qualifications) = await demo.MachinesAsync(from, to);
             return new History(new(), new(), qualifications, new(), lots, BreakSchedule.DayWindows(settings.PlannedBreaks), settings);
-        });
+        }) with { Promotion = await rules.PromotionAsync() };
     }
 
     private async Task<Result> BuildAsync(

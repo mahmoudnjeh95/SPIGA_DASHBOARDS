@@ -52,14 +52,23 @@ public sealed record CauseMinutes(string? Code, string Label, CauseFamily? Famil
 
 // The pointage lines of the period. Rate leaves the congés (C) out: they
 // are planned. Bradford = spells² x days (A and M only): many short
-// absences weigh more than one long one.
+// absences weigh more than one long one. Rule: M and AT may be left out of
+// both too (Administration › Règles); the counts stay as pointed.
 public sealed record AttendanceFigures(
     int Postes, int Present, int A, int M, int AT, int C, int Spells,
     int Lates, double LateMinutes, int Early, double EarlyMinutes, double OvertimeMinutes, double WorkedHours,
     IReadOnlyList<CalEntry> Entries)
 {
-    public double? Rate => Present + A + M + AT is var due and > 0 ? 100.0 * Present / due : null;
-    public int Bradford => Spells * Spells * (A + M);
+    public PromotionRule Rule { get; init; } = new();
+
+    private int CountedM => Rule.CountSickLeave ? M : 0;
+    private int CountedAT => Rule.CountWorkAccident ? AT : 0;
+
+    // M and AT postes the rule leaves out of the mark.
+    public int LeftOut => M + AT - CountedM - CountedAT;
+    public double? Rate => Present + A + CountedM + CountedAT is var due and > 0 ? 100.0 * Present / due : null;
+    public int BradfordDays => A + CountedM;
+    public int Bradford => Spells * Spells * BradfordDays;
 }
 
 // Everything the Polyvalence page shows about one person, in its four
@@ -72,6 +81,12 @@ public sealed class EmployeeProfile
     public StaffFunction Function { get; init; }
     public string Team { get; init; } = "";
 
+    // Function and Team are those of the sheets, on which the mark and the
+    // verdict are worked out; these are today's, after a transfer or a
+    // promotion not pointed yet: what the screens show.
+    public StaffFunction CurrentFunction { get; init; }
+    public string CurrentTeam { get; init; } = "";
+    public bool Moved => CurrentFunction != Function || CurrentTeam != Team;
     // 1. Polyvalence
     public IReadOnlyList<HeldPost> Held { get; init; } = Array.Empty<HeldPost>();
     public IReadOnlyList<ActingRecord> Acting { get; init; } = Array.Empty<ActingRecord>();
@@ -157,7 +172,9 @@ public static class EmployeeProfiles
                 WasteKg = wasteKg,
                 WastePerTonne = wastePerTonne,
                 UsualWastePerTonne = usualWaste,
-                Presence = Presence(mine),
+                Presence = Presence(mine, r.Promotion),
+                CurrentFunction = r.Postings.GetValueOrDefault(person.Key)?.Function ?? last.Function,
+                CurrentTeam = r.Postings.GetValueOrDefault(person.Key)?.Team ?? last.HomeTeam,
             });
         }
         return profiles;
@@ -321,15 +338,21 @@ public static class EmployeeProfiles
         return (kg, made > 0 ? kg / (made / 1000) : null, usualWeight > 0 ? usualSum / usualWeight : null);
     }
 
-    public static AttendanceFigures Presence(IReadOnlyList<CalEntry> entries)
+    public static AttendanceFigures Presence(IReadOnlyList<CalEntry> entries, PromotionRule? rule = null)
     {
+        rule ??= new PromotionRule();
         var ordered = entries.OrderBy(e => e.Sheet.Start).ToList();
         int Count(AbsenceCode c) => ordered.Count(e => e.Line.Status == LineStatus.Absent && e.Line.Absence == c);
-        // A spell: A or M postes with no other poste in between.
+        // A spell: A or M postes with no other poste in between. A poste the
+        // settings leave out (M, AT) is passed over: it neither starts nor
+        // cuts a spell, so leaving it out can never lower the mark. A congé
+        // cuts one, as before.
         var spells = 0;
         var inSpell = false;
         foreach (var e in ordered)
         {
+            if (e.Line.Status == LineStatus.Absent && e.Line.Absence is AbsenceCode.M or AbsenceCode.AT && rule.Ignores(e.Line.Absence))
+                continue;
             var away = e.Line.Status == LineStatus.Absent && e.Line.Absence is AbsenceCode.A or AbsenceCode.M;
             if (away && !inSpell)
                 spells++;
@@ -340,6 +363,6 @@ public static class EmployeeProfiles
             ordered.Count, present.Count, Count(AbsenceCode.A), Count(AbsenceCode.M), Count(AbsenceCode.AT), Count(AbsenceCode.C), spells,
             present.Count(e => e.LateMinutes > 0), present.Sum(e => e.LateMinutes),
             present.Count(e => e.EarlyMinutes > 0), present.Sum(e => e.EarlyMinutes),
-            ordered.Sum(e => e.OvertimeMinutes), present.Sum(e => e.WorkedHours), ordered);
+            ordered.Sum(e => e.OvertimeMinutes), present.Sum(e => e.WorkedHours), ordered) { Rule = rule };
     }
 }
