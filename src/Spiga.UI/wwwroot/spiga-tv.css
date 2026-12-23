@@ -380,3 +380,20 @@
 .tv-fit .tv-steps { display: inline-flex; gap: 8px; }
 .tv-fit .tv-steps .bar { font-size: 32px; font-weight: 800; min-width: 72px; min-height: 60px; justify-content: center; padding: 0 12px; }
 .tv-fit.kiosk .tv-bar .bar.small { font-size: 22px; min-height: 60px; }
+
+/* the bar holds the title, the age of the data, the shift and the clock: the
+   time left is a line of its own above them; the buttons are shown over the
+   bar when the mouse or the Tab key reaches it (a TV has neither) */
+.tv-fit .tv-bar { position: relative; flex-wrap: nowrap; gap: 16px; padding-top: 14px; }
+.tv-fit .tv-bar .dk-timer { position: absolute; top: 0; left: 0; right: 0; height: 10px; }
+.tv-fit .tv-bar .tv-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-fit .tv-bar .data-age { font-size: 26px; }
+.tv-fit .tv-bar .tv-paused { font-size: 26px; padding: 2px 14px; }
+.tv-fit .tv-tools { position: absolute; z-index: 5; right: 0; top: 10px; background: #FFFFFF; border-radius: 18px; padding: 4px 8px; box-shadow: var(--shadow); opacity: 0; }
+.tv-fit .tv-bar:hover .tv-tools, .tv-fit .tv-tools:focus-within { opacity: 1; }
+/* kiosk: always there, in the free part of the bar above */
+.tv-fit .kiosk-bar > :first-child > div { display: none; }
+.tv-fit.kiosk .tv-tools { opacity: 1; top: -68px; right: auto; left: 150px; background: none; box-shadow: none; padding: 0; }
+/* an account with more buttons up there (Écran TV, Application complète) */
+.tv-fit.kiosk:has(.kiosk-bar .bar:nth-of-type(5)) .tv-bar { flex-wrap: wrap; }
+.tv-fit.kiosk:has(.kiosk-bar .bar:nth-of-type(5)) .tv-tools { position: static; flex: 1 1 100%; justify-content: flex-end; }

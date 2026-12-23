@@ -2140,3 +2140,4 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .dk-dots { display: none; }
     .dk-goto { flex: 1 1 100%; max-width: none; order: 5; }
 }
+.tv-tools { display: flex; align-items: center; gap: 8px; }

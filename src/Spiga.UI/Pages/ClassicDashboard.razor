@@ -193,6 +193,7 @@ else
                 <span class="tv-shift @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges"><span class="dot"></span>@_shiftLabel</span>
             }
             <span class="tv-clock">@Deck.Now.ToString("dd/MM/yyyy  HH:mm")</span>
+            <div class="tv-tools">
             @if (InKiosk && ScreenKind == "kiosk")
             {
                 @* The kiosk has a mouse or a touch screen: the same as the remote control's keys. *@
@@ -216,6 +217,7 @@ else
             {
                 <a class="bar small" href="production/tableau-de-bord">Quitter l'écran TV</a>
             }
+            </div>
         </div>
     }
 
