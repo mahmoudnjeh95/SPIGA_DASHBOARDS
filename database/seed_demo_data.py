@@ -314,7 +314,11 @@ def build(out_path, now, seed):
                 ))
             state = (weight_sum, lot_bags, lot_sum)
             if t < now:                           # changeover between two runs
-                stops.append((t, t + timedelta(minutes=30), "FORMAT", {}))
+                # It takes the place of any stop drawn over it: a line has one
+                # cause at a time.
+                changeover = (t, t + timedelta(minutes=30))
+                stops = [s for s in stops if (s[1] or now) <= changeover[0] or s[0] >= changeover[1]]
+                stops.append((*changeover, "FORMAT", {}))
 
         ongoing = next((s for s in stops if s[1] is None), None)
         until = None
