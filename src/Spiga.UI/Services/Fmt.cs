@@ -50,8 +50,9 @@ public static class Fmt
     // A weight as it was entered, to the gram: "0,125 kg", "12,5 kg".
     public static string KgExact(double kg) => kg.ToString("#,0.###", French) + Nbsp + "kg";
 
-    // Totals: kg up to a tonne, then tonnes.
-    public static string Mass(double kg) => kg >= 1000 ? (kg / 1000).ToString("N1", French) + Nbsp + "t" : Kg(kg);
+    // Totals: kg up to 10 tonnes, then tonnes, as the slides, the exports and
+    // the WPF dashboard write them (one rule: KpiCalculator.FormatMass).
+    public static string Mass(double kg) => SpigaDashboards.App.Services.KpiCalculator.FormatMass(kg).Replace(" ", Nbsp);
 
     // Weight given away (positive) or missing (negative), in words: same
     // wording as the dashboard.
