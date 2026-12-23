@@ -2144,6 +2144,10 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 /* line colours as text: darker in light, lighter in dark, to be readable */
 .dk-pline .pre, .dk-sgroup-head h3 { color: color-mix(in srgb, var(--lc, var(--accent)) 80%, #000); }
 .spiga-root[data-theme="dark"] :is(.dk-pline .pre, .dk-sgroup-head h3) { color: color-mix(in srgb, var(--lc, var(--accent)) 50%, #fff); }
+/* the notice of missing sheets inside the half-width card */
+.card > .gaps { flex-wrap: wrap; }
+.card > .gaps > span { flex: 1 1 100%; }
+.card > .gaps .bar { white-space: nowrap; flex: none; }
 /* --- fin tableau de bord --- */
 /* --- dechets --- */
 /* Product waste beside packaging waste (blue): two hues, not two blues. */
