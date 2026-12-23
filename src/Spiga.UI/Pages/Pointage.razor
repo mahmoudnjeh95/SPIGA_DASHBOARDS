@@ -78,7 +78,7 @@
         </div>
     }
 
-    <Flash Error="@Error" Info="@Info" />
+    <Flash Error="@Error" />
 
     @if (_shift == 0)
     {
@@ -128,7 +128,7 @@
                     {
                         <span class="chip ok">Validée par @s.ValidatedBy, @Fmt.Date(s.ValidatedAt)</span>
                     }
-                    @if (_dirty)
+                    @if (Dirty)
                     {
                         <span class="chip bad">Changements non enregistrés</span>
                     }
@@ -227,7 +227,7 @@
                                                 }
                                                 else if (l.IsRenfort)
                                                 {
-                                                    <button type="button" class="link danger" @onclick="() => Remove(l)">Retirer</button>
+                                                    <button type="button" class="link danger" @onclick="() => RemoveAsync(l)">Retirer</button>
                                                 }
                                                 else if (l.PermutationId == null && !_correcting)
                                                 {
@@ -309,9 +309,9 @@
                                                     {
                                                         <small class="warn-t">parti @Hours((s.End - l.ExitAt.Value).TotalMinutes) avant la fin</small>
                                                     }
-                                                    else if (l.ExitAt > s.End)
+                                                    @if (OutsideMinutes(s, l) is > 0 and var extra)
                                                     {
-                                                        <small>@Hours((l.ExitAt.Value - s.End).TotalMinutes) en heures sup.</small>
+                                                        <small>@Hours(extra) en heures sup.</small>
                                                     }
                                                 }
                                             </td>
@@ -356,7 +356,7 @@
                 <div class="pt-add">
                     @* The other teams side by side, one column each: a plain select
                        can only stack them. *@
-                    <div class="f pt-pick">
+                    <div class="f pt-pick" @onkeydown="@(e => { if (e.Key == "Escape") _pickOpen = false; })">
                         <label for="pt-renfort">Ajouter un renfort (autre équipe)</label>
                         <button type="button" id="pt-renfort" class="pt-pick-btn @(_pickOpen ? "open" : "")" aria-expanded="@(_pickOpen ? "true" : "false")"
                                 @onclick="() => { _pickOpen = !_pickOpen; _pickFilter = string.Empty; }">
@@ -411,7 +411,7 @@
                     {
                         <div class="f" style="flex:1 1 320px">
                             <label for="pt-reason">Motif de la correction (obligatoire)</label>
-                            <input id="pt-reason" maxlength="300" placeholder="ex. retard oublié, mauvaise heure de sortie" @bind="_reason" @bind:event="oninput" />
+                            <input id="pt-reason" maxlength="300" placeholder="ex. retard oublié, mauvaise heure de sortie" @bind="_reason" @bind:event="oninput" @bind:after="() => Dirty = true" />
                         </div>
                     }
                     @if (editable && blocking.Count > 0)
@@ -454,7 +454,7 @@
                     }
                     else
                     {
-                        <button type="button" class="bar" disabled="@(!_dirty && !s.IsNew)" @onclick="() => SaveAsync(false)"
+                        <button type="button" class="bar" disabled="@(!Dirty && !s.IsNew)" @onclick="() => SaveAsync(false)"
                                 title="Garde la feuille en brouillon : vous la terminerez plus tard">Enregistrer</button>
                         <button type="button" class="bar acc" disabled="@(blocking.Count > 0 || !Attendance.CanValidateNow(s))" @onclick="() => _confirm = true">Valider le pointage</button>
                     }
@@ -489,7 +489,6 @@
     private DateTime _date;
     private int _shift;
     private AttendanceSheet? _sheet;
-    private bool _dirty;
     private bool _confirm;
     private bool _correcting;
     private string _reason = "";
@@ -580,12 +579,12 @@
             yield return (_date.ToString("dd/MM/yyyy"), _date);
     }
 
-    private void AskSwitch(DateTime date, int? shift)
+    private async Task AskSwitch(DateTime date, int? shift)
     {
-        if (_dirty)
+        if (Dirty)
             _switchTo = (date, shift);
         else
-            _ = SwitchAsync(date, shift);
+            await SwitchAsync(date, shift);
     }
 
     private async Task SaveThenSwitchAsync()
@@ -609,20 +608,19 @@
     private async Task OnDate(ChangeEventArgs e)
     {
         if (DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d))
-            AskSwitch(d, _shift);
-        await Task.CompletedTask;
+            await AskSwitch(d, _shift);
     }
 
     private async Task LoadAsync()
     {
         _sheet = null;
-        _dirty = _confirm = _correcting = false;
+        Dirty = _confirm = _correcting = false;
         _reason = "";
         _assignFor = null;
         _editTimes = null;
         _permFor = null;
         _swaps = Array.Empty<AttendancePermutation>();
-        await Run(async () =>
+        await Load(async () =>
         {
             _missing = await Attendance.MissingAsync(Actor, Attendance.ReminderFrom(Actor));
             _away = Array.Empty<(AttendanceSheet, AttendanceLine)>();
@@ -657,7 +655,7 @@
         _permFilter = string.Empty;
         _permRefusal = null;
         _permCandidates = Array.Empty<AttendanceService.PermutationCandidate>();
-        if (_dirty)
+        if (Dirty)
         {
             _permRefusal = "Enregistrez d'abord la feuille : la permutation est enregistrée tout de suite et recharge la feuille.";
             return;
@@ -672,12 +670,26 @@
             return;
         var message = $"Permutation enregistrée : {done!.Describe()}. {c.Employee.FullName} est ajouté en renfort, à confirmer.";
         await LoadAsync();
-        Info = message;
+        Done(message, () => CancelSwapNowAsync(done));
     }
 
     private async Task CancelSwapAsync(AttendancePermutation p)
     {
-        if (_dirty)
+        if (Dirty)
+        {
+            Error = "Enregistrez d'abord la feuille : l'annulation de la permutation recharge la feuille.";
+            return;
+        }
+        if (!await ConfirmAsync($"Annuler la permutation de {p.NameA} et {p.NameB} ?",
+                "Chacun revient sur son poste, à confirmer. Les deux feuilles changent tout de suite.", yes: "Supprimer la permutation"))
+            return;
+        await CancelSwapNowAsync(p);
+    }
+
+    private async Task CancelSwapNowAsync(AttendancePermutation p)
+    {
+        // Typed since the permutation: the cancellation would reload over it.
+        if (Dirty)
         {
             Error = "Enregistrez d'abord la feuille : l'annulation de la permutation recharge la feuille.";
             return;
@@ -772,11 +784,23 @@
     {
         foreach (var l in lines)
             SetPresent(l);
+        var sheet = _sheet;
+        // Only the rows still as this button left them: what was typed since stays.
+        Done($"{Plural.Of(lines.Count, "personne")} : présent aux heures du poste.", () =>
+        {
+            if (ReferenceEquals(sheet, _sheet))
+                foreach (var l in lines.Where(l => l.Status == LineStatus.Present && !l.IsActing && l.EntryAt == sheet!.Start && l.ExitAt == sheet.End))
+                {
+                    l.Status = LineStatus.AConfirmer;
+                    Changed();
+                }
+            return Task.CompletedTask;
+        });
     }
 
     private void Changed()
     {
-        _dirty = true;
+        Dirty = true;
         _confirm = false;
     }
 
@@ -834,13 +858,30 @@
         Changed();
     }
 
-    private void Remove(AttendanceLine l)
+    private async Task RemoveAsync(AttendanceLine l)
     {
-        _sheet!.Lines.Remove(l);
-        foreach (var x in _sheet.Lines.Where(x => x.ReplacesEmployeeId == l.EmployeeId).ToList())
-            ClearActing(x);
+        var sheet = _sheet!;
+        var covers = sheet.Lines.Where(x => x.ReplacesEmployeeId == l.EmployeeId)
+            .Select(x => (Line: x, x.ActingFunction, x.ActingMachineId, x.ActingLineId, x.ActingFrom)).ToList();
+        sheet.Lines.Remove(l);
+        foreach (var c in covers)
+            ClearActing(c.Line);
         Changed();
-        _ = RefreshCandidatesAsync();
+        await Run(RefreshCandidatesAsync);
+        Done($"{l.FullName} est retiré de la feuille.", async () =>
+        {
+            if (!ReferenceEquals(sheet, _sheet) || sheet.Lines.Any(x => x.EmployeeId == l.EmployeeId))
+                return;
+            sheet.Lines = AttendanceService.Order(sheet.Lines.Append(l));
+            foreach (var c in covers.Where(c => !c.Line.IsActing && c.Line.Status == LineStatus.Present))
+            {
+                c.Line.ReplacesEmployeeId = l.EmployeeId;
+                (c.Line.ActingFunction, c.Line.ActingMachineId) = (c.ActingFunction, c.ActingMachineId);
+                (c.Line.ActingLineId, c.Line.ActingFrom) = (c.ActingLineId, c.ActingFrom);
+            }
+            Changed();
+            await Run(RefreshCandidatesAsync);
+        });
     }
 
     private static void ClearActing(AttendanceLine l)
@@ -1061,6 +1102,9 @@
         => l.IsActing ? $"{StaffFunctions.Short(l.ActingFunction!.Value)} {Plant.NameOf(l.ActingMachineId)}".Trim()
             : l.MachineId is { } machine ? Plant.NameOf(machine) : StaffFunctions.Short(l.Function);
 
+    // Before the poste starts and after it ends.
+    private static int OutsideMinutes(AttendanceSheet s, AttendanceLine l) => Overtime.Split(s, l).Outside;
+
     private static string Hours(double minutes)
         => minutes >= 60 ? $"{(int)(minutes / 60)} h{(minutes % 60 == 0 ? "" : ((int)(minutes % 60)).ToString("00"))}" : $"{(int)minutes} min";
 
@@ -1072,25 +1116,32 @@
         _reason = "";
     }
 
-    private async Task CancelCorrectionAsync() => await LoadAsync();
+    private async Task CancelCorrectionAsync()
+    {
+        if (await ConfirmLeaveAsync())
+            await LoadAsync();
+    }
 
     private async Task<bool> SaveAsync(bool validate)
     {
         if (_sheet == null)
             return false;
         _confirm = false;
-        var ok = await Run(async () =>
+        var ok = await Run(() => Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null),
+            validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
+        if (ok)
         {
-            await Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null);
+            // Saved: what follows is only a read, its failure is not the save's.
+            Dirty = false;
             await LoadAsync();
-        }, validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
-        if (!ok && Error != null && Error.Contains("entre-temps"))
+        }
+        else if (Error != null && Error.Contains("entre-temps"))
         {
             var message = Error;
             await LoadAsync();
             Error = message;
         }
-        else if (!ok)
+        else
         {
             // The rules may have changed since the sheet opened (a ban, a
             // lower limit): reload them so the refused rows show in red.
