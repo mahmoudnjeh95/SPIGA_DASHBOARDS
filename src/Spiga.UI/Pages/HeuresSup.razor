@@ -28,14 +28,14 @@
             </div>
         </div>
 
-        <Flash Error="@Error" Info="@Info" />
+        <Flash Error="@Error" />
 
         <section class="card">
             <div class="card-head"><h2>Règle <small>pour toutes les personnes</small></h2></div>
             <div class="filters" style="margin:0">
                 <div class="f">
                     <label for="hs-limit">Limite d'heures sup. par personne et par mois</label>
-                    <input id="hs-limit" type="number" min="0" max="@OvertimeService.MaxLimitHours" step="1" style="width:110px" @bind="_limitInput" />
+                    <input id="hs-limit" type="number" min="0" max="@OvertimeService.MaxLimitHours" step="1" style="width:110px" @bind="_limitInput" @bind:after="Touched" />
                 </div>
                 <button type="button" class="bar acc" disabled="@(_limitInput == _limit)" @onclick="SaveLimitAsync">Enregistrer</button>
                 <p class="n" style="margin:0;align-self:center">
@@ -67,7 +67,8 @@
                 <div class="segs" role="group" aria-label="Afficher">
                     <button type="button" class="seg @(_show == 0 ? "on" : "")" @onclick="() => _show = 0">Tout le personnel</button>
                     <button type="button" class="seg @(_show == 1 ? "on" : "")" @onclick="() => _show = 1">Avec heures sup.</button>
-                    <button type="button" class="seg @(_show == 2 ? "on" : "")" @onclick="() => _show = 2">Interdits</button>
+                    <button type="button" class="seg @(_show == 2 ? "on" : "")" @onclick="() => _show = 2"
+                            title="Interdits par le chef de production, ou limite du mois atteinte">Interdits ou limite atteinte</button>
                 </div>
             </div>
         </div>
@@ -118,7 +119,7 @@
             {
                 <section class="card">
                     <div class="card-head"><h2>Interdictions et dérogations <small>historique</small></h2></div>
-                    <table class="t">
+                    <div class="scroll"><table class="t">
                         <thead><tr><th>Employé</th><th>Décision</th><th>Période</th><th>Motif</th><th>Par</th><th>État</th></tr></thead>
                         <tbody>
                             @foreach (var d in _decisions)
@@ -143,7 +144,7 @@
                                 </tr>
                             }
                         </tbody>
-                    </table>
+                    </table></div>
                 </section>
             }
         }
@@ -188,7 +189,8 @@
         if (!Session.Can(Perm.HeuresSup))
             return;
         _loading = true;
-        await Run(async () =>
+        Dirty = false;
+        await Load(async () =>
         {
             _limit = _limitInput = (await Overtimes.RuleAsync()).MonthlyLimitHours;
             var (_, rows) = await Overtimes.MonthAsync(Actor, _month);
@@ -206,7 +208,8 @@
 
     private async Task OnMonthAsync(ChangeEventArgs e)
     {
-        if (DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var m))
+        if (DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var m)
+            && await ConfirmLeaveAsync())
         {
             _month = m;
             _open = null;
@@ -214,15 +217,28 @@
         }
     }
 
-    private void Toggle(OvertimeRow r)
+    private void Touched() => Dirty = _limitInput != _limit || _reason.Trim().Length > 0 || _until != null;
+
+    private async Task Toggle(OvertimeRow r)
     {
+        // A reason being typed for someone.
+        if ((_reason.Trim().Length > 0 || _until != null) && !await ConfirmLeaveAsync())
+            return;
         _open = _open == r.Employee.Id ? null : r.Employee.Id;
         _reason = "";
         _until = null;
+        Touched();
     }
 
     private async Task SaveLimitAsync()
     {
+        // A lower limit forbids people at once: said before.
+        var over = _limitInput == 0 ? 0 : _rows.Count(r => r.State.Ban == null && r.State.Derogation == null && r.MonthMinutes >= _limitInput * 60);
+        var already = _rows.Count(r => r.State.Ban == null && r.State.LimitReached);
+        if (over > already && !await ConfirmAsync($"Limiter à {_limitInput} h par mois ?",
+                $"{Plural.Of(over, "personne")} {Plural.Word(over, "a", "ont")} déjà atteint cette limite en {_month:MM/yyyy} : plus d'heures sup. pour {Plural.Word(over, "elle", "elles")} jusqu'au mois suivant, sauf dérogation.",
+                yes: "Appliquer la limite", danger: false))
+            return;
         if (await Run(() => Overtimes.SetLimitAsync(Actor, _limitInput),
                 _limitInput == 0 ? "Limite supprimée : plus de limite mensuelle." : $"Limite enregistrée : {_limitInput} h par personne et par mois."))
             await LoadAsync();
@@ -230,12 +246,18 @@
 
     private async Task BanAsync(OvertimeRow r)
     {
-        if (await Run(() => Overtimes.BanAsync(Actor, r.Employee.Id, _reason, null, _until),
-                $"{r.Employee.FullName} est interdit d'heures supplémentaires."))
-        {
-            _reason = "";
-            await LoadAsync();
-        }
+        var end = _until is { } u ? $"et jusqu'au {u:dd/MM/yyyy}" : "et jusqu'à ce que vous leviez l'interdiction";
+        if (!await ConfirmAsync($"Interdire les heures sup. à {r.Employee.FullName} ?",
+                $"À partir d'aujourd'hui {end}, seules les heures de son poste peuvent être pointées. Motif : « {_reason.Trim()} ».",
+                yes: "Interdire"))
+            return;
+        OvertimeDecision? ban = null;
+        if (!await Run(async () => ban = await Overtimes.BanAsync(Actor, r.Employee.Id, _reason, null, _until)))
+            return;
+        _reason = "";
+        _until = null;
+        await LoadAsync();
+        Done($"{r.Employee.FullName} est interdit d'heures supplémentaires.", () => LiftNowAsync(ban!));
     }
 
     private async Task AllowAsync(OvertimeRow r)
@@ -249,6 +271,15 @@
     }
 
     private async Task LiftAsync(OvertimeDecision d)
+    {
+        var name = _names.GetValueOrDefault(d.EmployeeId) ?? "cette personne";
+        if (await ConfirmAsync(d.Kind == OvertimeDecisionKind.Interdiction ? $"Lever l'interdiction de {name} ?" : $"Retirer la dérogation de {name} ?",
+                d.Kind == OvertimeDecisionKind.Interdiction ? "Des heures supplémentaires pourront de nouveau être pointées." : "La limite du mois s'applique de nouveau.",
+                yes: d.Kind == OvertimeDecisionKind.Interdiction ? "Lever l'interdiction" : "Retirer la dérogation", danger: false))
+            await LiftNowAsync(d);
+    }
+
+    private async Task LiftNowAsync(OvertimeDecision d)
     {
         if (await Run(() => Overtimes.LiftAsync(Actor, d.Id), "Décision levée."))
             await LoadAsync();
@@ -302,15 +333,16 @@
                 else
                 {
                     <div class="f" style="flex:1 1 260px">
-                        <label for="hs-reason-@r.Employee.Id">Motif</label>
-                        <input id="hs-reason-@r.Employee.Id" maxlength="200" placeholder="ex. trop d'heures ce trimestre, santé, demande RH" @bind="_reason" @bind:event="oninput" />
+                        <label for="hs-reason-@r.Employee.Id">Motif (obligatoire)</label>
+                        <input id="hs-reason-@r.Employee.Id" maxlength="200" placeholder="ex. trop d'heures ce trimestre, santé, demande RH" @bind="_reason" @bind:event="oninput" @bind:after="Touched" />
                     </div>
                     <div class="f">
                         <label for="hs-until-@r.Employee.Id">Jusqu'au (facultatif)</label>
                         <input id="hs-until-@r.Employee.Id" type="date" value="@_until?.ToString("yyyy-MM-dd")"
-                               @onchange="e => _until = DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d) ? d : null" />
+                               @onchange="e => { _until = DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d) ? d : null; Touched(); }" />
                     </div>
-                    <button type="button" class="bar danger" @onclick="() => BanAsync(r)">Interdire d'heures sup.</button>
+                    <button type="button" class="bar danger" disabled="@string.IsNullOrWhiteSpace(_reason)" title="Avec un motif : le chef de conditionnement le lit sur sa feuille"
+                            @onclick="() => BanAsync(r)">Interdire d'heures sup.</button>
                     @if (st.LimitReached && st.Derogation == null && _month == Overtime.MonthStart(Shifts.ProductionDate(Now)))
                     {
                         <button type="button" class="bar" disabled="@string.IsNullOrWhiteSpace(_reason)" title="Avec un motif"
