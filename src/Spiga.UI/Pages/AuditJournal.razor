@@ -64,11 +64,14 @@
             {
                 var (before, after) = AuditText.Values(o, Plant);
                 <p>@o.At.ToString("dddd dd/MM/yyyy à HH:mm:ss", Fmt.French) · <b>@o.UserLogin</b> · poste @o.Workstation</p>
-                <p><b>@AuditText.Object(o, Plant)</b> @if (o.Details.Length > 0) { <span class="nd">@Plant.WithNames(o.Details)</span> }</p>
+                <p><b>@AuditText.Object(o, Plant)</b> @if (o.Details.Length > 0) { <span class="nd"> · @Plant.WithNames(o.Details)</span> }</p>
+                @if (before.Length + after.Length > 0)
+                {
                 <div class="audit-values">
                     <div><h3 class="pe-sub">Avant</h3><p>@(before.Length > 0 ? before : "—")</p></div>
                     <div><h3 class="pe-sub">Après</h3><p>@(after.Length > 0 ? after : "—")</p></div>
                 </div>
+                }
             }
         </ChildContent>
         <Actions>

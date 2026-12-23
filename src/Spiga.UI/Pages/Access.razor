@@ -248,13 +248,13 @@
                     }
                 </div>
                 <div class="scroll">
-                    <table class="t">
+                    <table class="t users-t">
                         <thead><tr><th>Compte</th><th>Rôles</th><th>Dernière connexion</th><th>État</th><th></th></tr></thead>
                         <tbody>
                             @foreach (var u in FilteredUsers())
                             {
                                 <tr>
-                                    <td>@u.Login<small>@u.DisplayName</small></td>
+                                    <td><button type="button" class="link" @onclick="() => EditUser(u)">@u.Login</button><small>@u.DisplayName</small></td>
                                     <td>
                                         @foreach (var a in u.Assignments)
                                         {
