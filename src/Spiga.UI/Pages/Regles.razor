@@ -3,8 +3,8 @@
 @inject RulesService Rules
 
 @* The rules of « À traiter » (Vue d'ensemble): which machine and personnel
-   alerts show and from which threshold, and the rule of the permutation of
-   the pointage. Kept in the settings, every change in the audit log. *@
+   alerts show and from which threshold, the rule of the permutation of the
+   pointage, and which absences lower the promotion mark. Kept in the settings, every change in the audit log. *@
 <RequireAccess Module="@Modules.VueEnsemble">
     @if (!Session.Can(Perm.Regles))
     {
@@ -13,7 +13,7 @@
             <p>Vos rôles (@Actor.RoleNames) ne donnent pas le droit « @PermissionCatalog.Label(Perm.Regles) ».</p>
         </div>
     }
-    else if (_rules != null && _perm != null)
+    else if (_rules != null && _perm != null && _promotion != null)
     {
         var m = _rules.Machines;
         var p = _rules.Personnel;
@@ -27,49 +27,49 @@
             </div>
         </div>
 
-        <Flash Error="@Error" Info="@Info" />
+        <Flash Error="@Error" />
 
         <section class="card">
             <div class="card-head"><h2>Machines <small>état en direct et indicateurs de la période</small></h2></div>
-            <table class="t">
+            <div class="scroll"><table class="t">
                 <thead><tr><th style="width:220px">Alerte</th><th>Seuil</th></tr></thead>
                 <tbody>
                     <tr>
-                        <td><label class="check"><input type="checkbox" @bind="m.Offline" /> Machine déconnectée</label></td>
-                        <td class="n">après <input type="number" min="0" max="@AttentionRules.MaxMinutes" style="width:80px" @bind="m.OfflineMinutes" /> min sans donnée</td>
+                        <td><label class="check"><input type="checkbox" @bind="m.Offline" @bind:after="Touch" /> Machine déconnectée</label></td>
+                        <td class="n">après <input type="number" min="0" max="@AttentionRules.MaxMinutes" style="width:80px" @bind="m.OfflineMinutes" @bind:after="Touch" /> min sans donnée</td>
                     </tr>
                     <tr>
-                        <td><label class="check"><input type="checkbox" @bind="m.Stops" /> Machine à l'arrêt</label></td>
-                        <td class="n">arrêt de plus de <input type="number" min="0" max="@AttentionRules.MaxMinutes" style="width:80px" @bind="m.StopMinutes" /> min (un arrêt dont le début est inconnu est toujours affiché)</td>
+                        <td><label class="check"><input type="checkbox" @bind="m.Stops" @bind:after="Touch" /> Machine à l'arrêt</label></td>
+                        <td class="n">arrêt de plus de <input type="number" min="0" max="@AttentionRules.MaxMinutes" style="width:80px" @bind="m.StopMinutes" @bind:after="Touch" /> min (un arrêt dont le début est inconnu est toujours affiché)</td>
                     </tr>
                     <tr>
-                        <td><label class="check"><input type="checkbox" @bind="m.LowTrs" /> TRS trop bas</label></td>
+                        <td><label class="check"><input type="checkbox" @bind="m.LowTrs" @bind:after="Touch" /> TRS trop bas</label></td>
                         <td class="n">
-                            plus de <input type="number" min="0" max="100" step="0.5" style="width:80px" placeholder="—" @bind="m.TrsPointsBelowTarget" /> points sous la cible de la machine
+                            plus de <input type="number" min="0" max="100" step="0.5" style="width:80px" placeholder="—" @bind="m.TrsPointsBelowTarget" @bind:after="Touch" /> points sous la cible de la machine
                             <small>vide = la zone rouge du tableau de bord (tolérance de la machine dans les Paramètres)</small>
-                            dès <input type="number" min="0" step="100" style="width:100px" @bind="m.TrsMinBags" /> sacs produits sur la période,
-                            au plus <input type="number" min="1" max="@AttentionRules.MaxListed" style="width:70px" @bind="m.TrsMaxListed" /> machines listées
+                            dès <input type="number" min="0" step="100" style="width:100px" @bind="m.TrsMinBags" @bind:after="Touch" /> sacs produits sur la période,
+                            au plus <input type="number" min="1" max="@AttentionRules.MaxListed" style="width:70px" @bind="m.TrsMaxListed" @bind:after="Touch" /> machines listées
                         </td>
                     </tr>
                     <tr>
-                        <td><label class="check"><input type="checkbox" @bind="m.WastePending" /> Déchets à valider</label></td>
+                        <td><label class="check"><input type="checkbox" @bind="m.WastePending" @bind:after="Touch" /> Déchets à valider</label></td>
                         <td class="n">saisies non validées de la période, dans le périmètre du compte</td>
                     </tr>
                     <tr>
-                        <td><label class="check"><input type="checkbox" @bind="m.WasteReturned" /> Saisies renvoyées</label></td>
+                        <td><label class="check"><input type="checkbox" @bind="m.WasteReturned" @bind:after="Touch" /> Saisies renvoyées</label></td>
                         <td class="n">les saisies du compte renvoyées par un validateur</td>
                     </tr>
                     <tr>
-                        <td><label class="check"><input type="checkbox" @bind="m.ProductWasteMissing" /> Déchet produit non saisi</label></td>
+                        <td><label class="check"><input type="checkbox" @bind="m.ProductWasteMissing" @bind:after="Touch" /> Déchet produit non saisi</label></td>
                         <td class="n">secteur sans saisie sur une période terminée</td>
                     </tr>
                 </tbody>
-            </table>
+            </table></div>
         </section>
 
         <section class="card">
             <div class="card-head"><h2>Personnel <small>d'après les feuilles de pointage validées, dans les équipes du compte</small></h2></div>
-            <table class="t">
+            <div class="scroll"><table class="t">
                 <thead><tr><th style="width:220px">Alerte</th><th>Niveau</th><th>Tolérance</th><th>Déclenchement</th></tr></thead>
                 <tbody>
                     @RuleRow("Retards répétés", p.Lateness, true)
@@ -88,7 +88,7 @@
                         </td>
                     </tr>
                 </tbody>
-            </table>
+            </table></div>
             <p class="n" style="margin:8px 0 0">
                 « Sur les N derniers postes » regarde les N derniers postes où la personne était attendue (présente ou absente) :
                 3 fois sur les 3 derniers postes = 3 d'affilée. « Sur N jours » regarde les N derniers jours de production.
@@ -98,12 +98,25 @@
 
         <section class="card">
             <div class="card-head"><h2>Permutation <small>pointage : deux personnes de deux équipes échangent leur poste pour une journée</small></h2></div>
-            <label class="check"><input type="checkbox" @bind="_perm.SameFunction" /> Seulement entre personnes de la même fonction (un conducteur avec un conducteur)</label>
+            <label class="check"><input type="checkbox" @bind="_perm.SameFunction" @bind:after="Touch" /> Seulement entre personnes de la même fonction (un conducteur avec un conducteur)</label>
+        </section>
+
+        <section class="card" id="note-promotion">
+            <div class="card-head"><h2>Note de promotion <small>Polyvalence et performance : la partie « Présence » de la note, sur 100</small></h2></div>
+            <div class="rule-switches">
+                <label class="check"><input type="checkbox" role="switch" @bind="_promotion.CountSickLeave" @bind:after="Touch" /> La maladie (M) baisse la note</label>
+                <label class="check"><input type="checkbox" role="switch" @bind="_promotion.CountWorkAccident" @bind:after="Touch" /> L'accident du travail (AT) baisse la note</label>
+            </div>
+            <p class="n" style="margin:8px 0 0">
+                Cochée : un poste manqué pour cette raison baisse le taux de présence, donc la note, comme une absence (A) ; la maladie compte aussi dans le facteur de Bradford.
+                Décochée : ces postes sont mis de côté dans la note, comme les congés (C). Dans les deux cas ils restent comptés dans Absences et retards, le calendrier et l'export paie.
+                Le changement vaut pour toutes les périodes affichées, passées comprises, et il est inscrit au journal d'audit.
+            </p>
         </section>
 
         <div class="savebar">
             <span class="sp"></span>
-            <button type="button" class="bar" @onclick="ResetAsync" title="Revenir aux règles enregistrées">Annuler</button>
+            <button type="button" class="bar" @onclick="CancelAsync" title="Revenir aux règles enregistrées">Annuler</button>
             <button type="button" class="bar" @onclick="Defaults" title="Les valeurs d'origine (à enregistrer ensuite)">Valeurs par défaut</button>
             <button type="button" class="bar acc" @onclick="SaveAsync">Enregistrer</button>
         </div>
@@ -113,6 +126,15 @@
 @code {
     private AttentionRules? _rules;
     private PermutationRule? _perm;
+    private PromotionRule? _promotion;
+
+    private void Touch() => Dirty = true;
+
+    private async Task CancelAsync()
+    {
+        if (await ConfirmLeaveAsync())
+            await ResetAsync();
+    }
 
     protected override async Task OnInitializedAsync() => await ResetAsync();
 
@@ -120,10 +142,12 @@
     {
         if (!Session.Can(Perm.Regles))
             return;
-        await Run(async () =>
+        await Load(async () =>
         {
             _rules = await Rules.AttentionAsync();
             _perm = await Rules.PermutationAsync();
+            _promotion = await Rules.PromotionAsync();
+            Dirty = false;
         });
     }
 
@@ -131,6 +155,8 @@
     {
         _rules = new AttentionRules();
         _perm = new PermutationRule();
+        _promotion = new PromotionRule();
+        Touch();
         Info = "Valeurs par défaut affichées : enregistrez pour les appliquer.";
     }
 
@@ -140,25 +166,27 @@
         list.Remove(code);
         if (e.Value is true)
             list.Add(code);
+        Touch();
     }
 
     private async Task SaveAsync()
     {
-        if (_rules == null || _perm == null)
+        if (_rules == null || _perm == null || _promotion == null)
             return;
         if (await Run(async () =>
             {
                 await Rules.SetAttentionAsync(Actor, _rules);
                 await Rules.SetPermutationAsync(Actor, _perm);
-            }, "Règles enregistrées : la Vue d'ensemble et le pointage les appliquent dès maintenant."))
+                await Rules.SetPromotionAsync(Actor, _promotion);
+            }, "Règles enregistrées : la Vue d'ensemble, le pointage et les notes les appliquent dès maintenant."))
             await ResetAsync();
     }
 
     private RenderFragment RuleRow(string label, RepeatRule r, bool tolerance) =>
         @<tr>
-            <td><label class="check"><input type="checkbox" @bind="r.Enabled" /> @label</label></td>
+            <td><label class="check"><input type="checkbox" @bind="r.Enabled" @bind:after="Touch" /> @label</label></td>
             <td>
-                <select @bind="r.Level" aria-label="Niveau">
+                <select @bind="r.Level" @bind:after="Touch" aria-label="Niveau">
                     <option value="@AlertLevel.Avertissement">Avertissement</option>
                     <option value="@AlertLevel.Critique">Critique</option>
                 </select>
@@ -166,7 +194,7 @@
             <td class="n">
                 @if (tolerance)
                 {
-                    <span>au-delà de <input type="number" min="0" max="480" style="width:70px" @bind="r.ToleranceMinutes" /> min</span>
+                    <span>au-delà de <input type="number" min="0" max="480" style="width:70px" @bind="r.ToleranceMinutes" @bind:after="Touch" /> min</span>
                 }
                 else
                 {
@@ -174,9 +202,9 @@
                 }
             </td>
             <td class="n">
-                <input type="number" min="1" max="@AttentionRules.MaxCount" style="width:70px" @bind="r.Count" /> fois ou plus sur les
-                <input type="number" min="1" max="@(r.Unit == WindowUnit.Postes ? AttentionRules.MaxWindowPostes : AttentionRules.MaxWindowDays)" style="width:70px" @bind="r.Window" />
-                <select @bind="r.Unit" aria-label="Unité">
+                <input type="number" min="1" max="@AttentionRules.MaxCount" style="width:70px" @bind="r.Count" @bind:after="Touch" /> fois ou plus sur les
+                <input type="number" min="1" max="@(r.Unit == WindowUnit.Postes ? AttentionRules.MaxWindowPostes : AttentionRules.MaxWindowDays)" style="width:70px" @bind="r.Window" @bind:after="Touch" />
+                <select @bind="r.Unit" @bind:after="Touch" aria-label="Unité">
                     <option value="@WindowUnit.Postes">derniers postes</option>
                     <option value="@WindowUnit.Jours">derniers jours</option>
                 </select>

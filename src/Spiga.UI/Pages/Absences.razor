@@ -1,6 +1,7 @@
 @page "/rh/absences"
 @inherits SpigaPage
 @inject PresenceReport Report
+@inject AttendanceService Attendance
 @inject IJSRuntime JS
 @inject UiState Ui
 @inject PlantData Plant
@@ -46,7 +47,7 @@
         </div>
     </div>
 
-    <Flash Error="@Error" Info="@Info" />
+    <Flash Error="@Error" />
 
     @if (_r == null)
     {
@@ -54,6 +55,7 @@
     }
     else
     {
+        <SheetGapsNotice Gaps="_gaps.For(_team)" Effect="Ces postes ne sont comptés ni ici ni dans l'export paie : les chiffres sont incomplets." />
         @if (_r.ProductionError != null)
         {
             <div class="notice warn">@_r.ProductionError</div>
@@ -68,7 +70,7 @@
 
         <div class="row">
             <KpiTile Label="Taux d'absence" Value="@(pointed == 0 ? "—" : Fmt.Pct(100.0 * absentLines / pointed))" Css="@(pointed == 0 ? "nd" : "")"
-                     Sub="@($"{Plural.Of(absentLines, "absence")} sur {Plural.Of(pointed, "personne-poste", "personnes-postes")}, {Plural.Of(sheets.Count, "feuille")}")" />
+                     Sub="@($"{Plural.Of(absentLines, "absence")} (congés compris) sur {Plural.Of(pointed, "personne-poste", "personnes-postes")}, {Plural.Of(sheets.Count, "feuille")}")" />
             <KpiTile Label="Retards" Value="@late.Count.ToString()" Css="@(late.Count == 0 ? "ok" : "")"
                      Sub="@($"{Fmt.Num(late.Sum(e => e.Minutes))} min au total")" />
             <KpiTile Label="Événements avec impact" Value="@impact.Count.ToString()" Css="@(impact.Count == 0 ? "ok" : "bad")"
@@ -127,7 +129,7 @@
 </RequireAccess>
 
 @code {
-    private static readonly PeriodKind[] Kinds = { PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.Custom };
+    private static readonly PeriodKind[] Kinds = { PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.LastMonth, PeriodKind.Custom };
 
     private Period _period = default!;
     private string? _team;
@@ -181,7 +183,10 @@
         new GridColumn<PresenceEvent>("Perdu (est.)", e => e.KgLost is { } kg ? Fmt.Mass(kg) : e.PacksLost is { } p ? $"{Fmt.Num(p)} paquets" : "", e => e.KgLost ?? 0, css: "r nowrap"),
         new GridColumn<PresenceEvent>("Impact", e => PresenceLabels.Impact(e.Impact) + (Named && e.CoveredBy != null ? " · " + e.CoveredBy : ""),
             cell: e => @<span><span class="chip @PresenceLabels.Css(e.Impact)">@PresenceLabels.Impact(e.Impact)</span>@if (Named && e.CoveredBy != null) {<small>remplacé par @e.CoveredBy</small>}</span>),
-    };    private PresenceReport.Result? _r;
+    };
+
+    private PresenceReport.Result? _r;
+    private SheetGaps _gaps = SheetGaps.None;
 
     private bool Named => Session.Can(Perm.View(Modules.RhNominatif));
 
@@ -207,7 +212,13 @@
         _r = null;
         _shownEvents = null;
         var (first, last) = _period.Days(Now);
-        await Run(async () => _r = await Report.LoadAsync(Actor, Perm.View(Modules.Rh), first, last));
+        await Load(async () =>
+        {
+            var gaps = await Attendance.GapsAsync(Actor, Perm.View(Modules.Rh), first, last);
+            var r = await Report.LoadAsync(Actor, Perm.View(Modules.Rh), first, last);
+            // Together: the notice and the figures speak of the same days.
+            (_gaps, _r) = (gaps, r);
+        });
     }
 
     private IEnumerable<string> Teams() => _r?.Sheets.Select(s => s.Team).Distinct().OrderBy(t => t) ?? Enumerable.Empty<string>();
@@ -246,8 +257,13 @@
     {
         if (_r == null)
             return;
-        var sheets = _r.Sheets.Where(s => _team == null || s.Team == _team).ToList();
-        var bytes = PresenceReport.PayrollCsv(sheets, _r.Events, _r.FromDate, _r.ToDate);
+        // The pay is worked out from this file: it must not leave incomplete unseen.
+        var gaps = _gaps.For(_team);
+        if (!gaps.Complete && !await ConfirmAsync("Exporter une paie incomplète ?",
+                $"Du {_r.FromDate:dd/MM/yyyy} au {_r.ToDate:dd/MM/yyyy} : {gaps.Describe()}. Les heures et les absences de ces postes ne sont pas dans le fichier.",
+                yes: "Exporter quand même"))
+            return;
+        var bytes = PresenceReport.PayrollCsv(_r.Sheets, _r.Events, Plant, _r.FromDate, _r.ToDate, _team);
         await JS.InvokeVoidAsync("spigaDownload", $"pointage-paie_{_r.FromDate:yyyyMMdd}-{_r.ToDate:yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(bytes));
     }
 }

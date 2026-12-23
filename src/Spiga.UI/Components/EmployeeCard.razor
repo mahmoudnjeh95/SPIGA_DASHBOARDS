@@ -12,7 +12,11 @@
             <div class="emp-avatar" aria-hidden="true">@Initials</div>
             <div class="emp-who">
                 <h2>@P.Name</h2>
-                <p>@StaffFunctions.Label(P.Function) · @P.Team · <span class="n">@PeriodText</span></p>
+                <p>@StaffFunctions.Label(P.CurrentFunction) · @P.CurrentTeam · <span class="n">@PeriodText</span></p>
+                @if (P.Moved)
+                {
+                    <p class="n">Pointé sur cette période comme @StaffFunctions.Label(P.Function).ToLowerInvariant(), @P.Team : la note et le verdict se rapportent à ce poste.</p>
+                }
             </div>
             <div class="emp-verdict @EmployeeScore.ReadinessCss(S.Readiness)">
                 <span class="emp-verdict-icon" aria-hidden="true">@VerdictIcon</span>
@@ -410,10 +414,15 @@
                 }
             </p>
         </section>
+        <p class="emp-hint">
+            Note de présence : @(P.Presence.Rule.CountSickLeave ? "les maladies (M) la baissent" : "les maladies (M) ne la baissent pas"),
+            @(P.Presence.Rule.CountWorkAccident ? "les accidents du travail (AT) la baissent" : "les accidents du travail (AT) ne la baissent pas").
+            Réglage dans Administration › Règles « À traiter ».
+        </p>
         <div class="row">
-            <KpiTile Label="Taux de présence" Value="@Fmt.Pct(a.Rate)" Css="@(a.Rate is { } r ? r >= 97 ? "ok" : r >= 90 ? "warn" : "bad" : "nd")" Sub="congés exclus" />
+            <KpiTile Label="Taux de présence" Value="@Fmt.Pct(a.Rate)" Css="@(a.Rate is { } r ? r >= 97 ? "ok" : r >= 90 ? "warn" : "bad" : "nd")" Sub="@a.Rule.Excluded" />
             <KpiTile Label="Facteur de Bradford" Value="@a.Bradford.ToString()" Css="@(a.Bradford < 50 ? "ok" : a.Bradford < 200 ? "warn" : "bad")"
-                     Sub="@($"{Plural.Of(a.Spells, "période")}² × {Plural.Of(a.A + a.M, "jour")} A/M · alerte dès 50")" />
+                     Sub="@($"{Plural.Of(a.Spells, "période")}² × {Plural.Of(a.BradfordDays, "jour")} {(a.Rule.CountSickLeave ? "A/M" : "A")} · alerte dès 50")" />
             <KpiTile Label="Retards" Value="@a.Lates.ToString()" Css="@(a.Lates == 0 ? "ok" : a.Lates < 3 ? "warn" : "bad")" Sub="@($"{Fmt.Num(a.LateMinutes)} min au total")" />
             <KpiTile Label="Départs anticipés" Value="@a.Early.ToString()" Css="@(a.Early == 0 ? "ok" : a.Early < 3 ? "warn" : "bad")" Sub="@($"{Fmt.Num(a.EarlyMinutes)} min au total")" />
             <KpiTile Label="Heures supplémentaires" Value="@Fmt.Num(a.OvertimeMinutes / 60, 1)" Sub="h, comme sur l'écran Heures sup." />

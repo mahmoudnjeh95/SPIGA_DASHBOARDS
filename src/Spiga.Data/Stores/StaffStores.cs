@@ -138,6 +138,16 @@ public sealed class AttendanceStore(AppDb db) : IAttendanceStore
         return sheets;
     }
 
+    public async Task<DateTime?> FirstDateAsync()
+    {
+        await OffUiThread.Switch();
+        using var c = await db.OpenAsync();
+        // ORDER BY rather than MIN: SQLite gives an aggregate back as text.
+        return (await c.QueryAsync<AttendanceSheet>(db.Provider != AppDbProvider.SqlServer
+            ? "SELECT ProductionDate FROM AttendanceSheets ORDER BY ProductionDate LIMIT 1"
+            : "SELECT TOP 1 ProductionDate FROM AttendanceSheets ORDER BY ProductionDate")).FirstOrDefault()?.ProductionDate.Date;
+    }
+
     public async Task<AttendanceSheet?> FindAsync(DateTime productionDate, int shiftId, string team)
     {
         await OffUiThread.Switch();

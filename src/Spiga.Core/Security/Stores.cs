@@ -46,6 +46,7 @@ public static class SettingKeys
     public const string OvertimeRule = "pointage.heures-sup";
     public const string AttentionRules = "vue-ensemble.a-traiter";
     public const string PermutationRule = "pointage.permutation";
+    public const string PromotionRule = "polyvalence.note-presence";
 
     // The PDF of the web dashboard and Écran TV document slide (base64 in the value).
     public const string ScreenDocument = "tableau-de-bord.document";

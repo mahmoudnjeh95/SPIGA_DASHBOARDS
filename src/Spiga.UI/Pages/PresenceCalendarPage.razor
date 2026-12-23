@@ -60,7 +60,14 @@
                 }
             </div>
         </div>
+        <div class="f">
+            <span>Raccourci</span>
+            <button type="button" class="seg @(_kinds.SetEquals(AbsenceKinds) ? "on" : "")" aria-pressed="@(_kinds.SetEquals(AbsenceKinds) ? "true" : "false")"
+                    @onclick="ToggleAbsences">Absences seulement</button>
+        </div>
     </div>
+    <details class="cal-more-filters">
+    <summary>Personne, fonction, événements@(MoreFilters > 0 ? $" ({Plural.Of(MoreFilters, "filtre actif", "filtres actifs")})" : "")</summary>
     <div class="filters">
         <div class="f">
             <label for="cal-person">Personne</label>
@@ -94,8 +101,9 @@
             </div>
         </div>
     </div>
+    </details>
 
-    <Flash Error="@Error" Info="@Info" />
+    <Flash Error="@Error" />
 
     @if (_entries == null)
     {
@@ -110,6 +118,8 @@
                           Function: g.OrderBy(e => e.Date).Last().Line.Function, Entries: g.ToList()))
             .OrderBy(r => r.Team).ThenBy(r => SortKey(r.Name, r.Function, r.Entries), SortComparer)
             .ToList();
+
+        <SheetGapsNotice Gaps="_gaps.For(_team)" Effect="Les feuilles non validées sont comptées ici (bord en pointillés), les manquantes non." />
 
         <div class="row">
             <KpiTile Label="Personnes" Value="@rows.Count.ToString()" Sub="@(Plural.Of(shown.Count, "poste pointé", "postes pointés"))" />
@@ -139,17 +149,23 @@
                         var day = d;
                         var inMonth = day >= _from && day <= _to;
                         var dayEntries = inMonth ? shown.Where(e => e.Date == day).ToList() : new List<CalEntry>();
-                        var events = dayEntries.Where(IsEvent).ToList();
+                        var events = PresenceCalendar.Sorted(dayEntries.Where(IsEvent)).ToList();
+                        var unpointed = inMonth ? Unpointed(day) : new();
                         var present = dayEntries.Count(e => e.Kinds.Contains(CalKind.Present));
                         <div class="cal-day @(inMonth ? "" : "out") @(day == Today ? "today" : "") @(_day == day ? "sel" : "") @(day.DayOfWeek == DayOfWeek.Sunday ? "sun" : "")"
-                             @onclick="() => _day = _day == day ? null : day">
+                             role="@(inMonth ? "button" : null)" tabindex="@(inMonth ? "0" : null)" data-sp-click="@(inMonth ? "" : null)"
+                             @onclick="() => { if (inMonth) _day = day; }">
                             <div class="cal-day-head">
-                                <b>@day.Day</b>
+                                <b><span class="cal-dayname">@day.ToString("dddd", Fmt.French) </span>@day.Day</b>
                                 @if (present > 0)
                                 {
                                     <span class="cal-present" title="Présents">✓ @present</span>
                                 }
                             </div>
+                            @foreach (var s in unpointed)
+                            {
+                                <div class="cal-gap" title="Poste terminé sans feuille de pointage">@Shifts.Label(s) : pas de feuille</div>
+                            }
                             @foreach (var e in events.Take(MonthMax))
                             {
                                 <div class="cal-ev @CalKinds.Css(PresenceCalendar.Main(new[] { e })) @(e.Sheet.Status == SheetStatus.Brouillon ? "draft" : "")"
@@ -191,7 +207,7 @@
                                     {
                                         var cell = shown.Where(e => e.Date == d && e.Sheet.ShiftId == shift).ToList();
                                         var teams = cell.Select(e => e.Sheet.Team).Distinct().ToList();
-                                        var events = cell.Where(IsEvent).OrderBy(e => PresenceCalendar.Main(new[] { e })).ThenBy(e => e.Line.FullName).ToList();
+                                        var events = PresenceCalendar.Sorted(cell.Where(IsEvent)).ToList();
                                         var present = cell.Count(e => e.Kinds.Contains(CalKind.Present));
                                         <td class="@(d == Today ? "today" : "") @(d.DayOfWeek == DayOfWeek.Sunday ? "sun" : "")">
                                             @if (cell.Count > 0)
@@ -210,6 +226,10 @@
                                                     }
                                                 </div>
                                             }
+                                            else if (Unpointed(d).Contains(shift))
+                                            {
+                                                <div class="cal-gap">pas de feuille</div>
+                                            }
                                         </td>
                                     }
                                 </tr>
@@ -223,31 +243,43 @@
         @if (_day is { } openDay && _view == CalView.Mois)
         {
             var dayEntries = shown.Where(e => e.Date == openDay).ToList();
-            <section class="card">
-                <div class="card-head">
-                    <h2>@openDay.ToString("dddd d MMMM", Fmt.French) <small>@Plural.Of(dayEntries.Count(e => e.Kinds.Contains(CalKind.Present)), "présent"), @Plural.Of(dayEntries.Count(IsEvent), "événement")</small></h2>
-                    <span class="sp"></span>
-                    <button type="button" class="link" @onclick="() => _day = null">Fermer</button>
-                </div>
+            <Dialog Open="true" Size="large" OnClose="() => _day = null"
+                    Title="@($"{Fmt.French.TextInfo.ToTitleCase(openDay.ToString("dddd", Fmt.French))} {openDay.ToString("d MMMM", Fmt.French)} : {Plural.Of(dayEntries.Count(e => e.Kinds.Contains(CalKind.Present)), "présent")}, {Plural.Of(dayEntries.Count(IsEvent), "événement")}")">
+                <ChildContent>
+                @foreach (var s in Unpointed(openDay))
+                {
+                    <div class="cal-dayline"><b>@Shifts.Label(s)</b><span class="cal-gap">pas de feuille de pointage</span></div>
+                }
+                @if (dayEntries.Count == 0)
+                {
+                    <p class="n">Personne n'est pointé ce jour-là avec ces filtres.</p>
+                }
                 @foreach (var g in dayEntries.GroupBy(e => (e.Sheet.ShiftId, e.Sheet.Team)).OrderBy(g => g.Key.ShiftId))
                 {
                     <div class="cal-dayline">
                         <b>@Shifts.Label(g.Key.ShiftId) · @g.Key.Team</b>
                         <span class="cal-present">✓ @g.Count(e => e.Kinds.Contains(CalKind.Present))</span>
-                        @foreach (var e in g.Where(IsEvent))
+                        @foreach (var e in PresenceCalendar.Sorted(g.Where(IsEvent)))
                         {
                             <span class="cal-ev @CalKinds.Css(PresenceCalendar.Main(new[] { e }))"><b>@CalKinds.Code(PresenceCalendar.Main(new[] { e }))</b> @e.Line.FullName <small>@EventDetail(e)</small></span>
                         }
                     </div>
                 }
-            </section>
+                </ChildContent>
+                <Actions>
+                    <button type="button" class="bar" @onclick="() => _day = null">Fermer</button>
+                </Actions>
+            </Dialog>
         }
 
         @if (_view == CalView.Tableau)
         {
         <section class="card">
             <div class="cal-legend">
-                <span>Codes : voir les boutons « Événements » ci-dessus.</span>
+                @foreach (var k in CalKinds.All)
+                {
+                    <span><span class="cal-code @CalKinds.Css(k)">@CalKinds.Code(k)</span> @CalKinds.Label(k)</span>
+                }
                 <span><span class="cal-code draft">✓</span> feuille en brouillon</span>
                 <span><span class="cal-code"></span> pas pointé (repos)</span>
             </div>
@@ -261,16 +293,16 @@
                     <table class="cal">
                         <thead>
                             <tr>
-                                <th class="cal-name sortable" @onclick="() => SortBy(0)">Nom@(Mark(0))</th>
+                                <th class="cal-name sortable" tabindex="0" data-sp-click @onclick="() => SortBy(0)">Nom@(Mark(0))</th>
                                 @foreach (var d in days)
                                 {
                                     <th class="@(d.DayOfWeek == DayOfWeek.Sunday ? "sun" : "")" title="@d.ToString("dddd d MMMM", Fmt.French)">@d.ToString("dd")<small>@d.ToString("ddd", Fmt.French)[..2]</small></th>
                                 }
-                                <th class="cal-sum sortable" title="Présences" @onclick="() => SortBy(1)">✓@(Mark(1))</th>
-                                <th class="cal-sum sortable" title="Retards" @onclick="() => SortBy(2)">R@(Mark(2))</th>
-                                <th class="cal-sum sortable" title="Absences (A, M, AT)" @onclick="() => SortBy(3)">Abs@(Mark(3))</th>
-                                <th class="cal-sum sortable" title="Congés" @onclick="() => SortBy(4)">C@(Mark(4))</th>
-                                <th class="cal-sum sortable" title="Heures travaillées" @onclick="() => SortBy(5)">h@(Mark(5))</th>
+                                <th class="cal-sum sortable" tabindex="0" data-sp-click title="Présences" @onclick="() => SortBy(1)">✓@(Mark(1))</th>
+                                <th class="cal-sum sortable" tabindex="0" data-sp-click title="Retards" @onclick="() => SortBy(2)">R@(Mark(2))</th>
+                                <th class="cal-sum sortable" tabindex="0" data-sp-click title="Absences (A, M, AT)" @onclick="() => SortBy(3)">Abs@(Mark(3))</th>
+                                <th class="cal-sum sortable" tabindex="0" data-sp-click title="Congés" @onclick="() => SortBy(4)">C@(Mark(4))</th>
+                                <th class="cal-sum sortable" tabindex="0" data-sp-click title="Heures travaillées" @onclick="() => SortBy(5)">h@(Mark(5))</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -389,6 +421,26 @@
         return string.Join(" · ", bits);
     }
 
+    private static readonly CalKind[] AbsenceKinds = { CalKind.A, CalKind.M, CalKind.AT, CalKind.C };
+
+    private void ToggleAbsences()
+    {
+        var on = _kinds.SetEquals(AbsenceKinds);
+        _kinds.Clear();
+        if (!on)
+            _kinds.UnionWith(AbsenceKinds);
+    }
+
+    // Set in the folded part: said on its title.
+    private int MoreFilters => (string.IsNullOrWhiteSpace(_person) ? 0 : 1) + (_function == "" ? 0 : 1) + (_kinds.Count == 0 ? 0 : 1);
+
+    private SheetGaps _gaps = SheetGaps.None;
+
+    // Postes of that day ended without any sheet (not a rest day).
+    private List<int> Unpointed(DateTime day) => _gaps.Postes
+        .Where(p => p.Date == day && p.Status == null && (_team == null || p.Team == _team) && (_shift == 0 || p.ShiftId == _shift))
+        .Select(p => p.ShiftId).Order().ToList();
+
     private string? _team;
     private int _shift;
     private string _person = "";
@@ -453,12 +505,13 @@
             (_from, _to) = (Monday(_anchor), Monday(_anchor).AddDays(6));
         else
             (_from, _to) = (new DateTime(_anchor.Year, _anchor.Month, 1), new DateTime(_anchor.Year, _anchor.Month, 1).AddMonths(1).AddDays(-1));
-        await Run(async () =>
+        await Load(async () =>
         {
             await Plant.LoadNamesAsync();
+            var gaps = await Attendance.GapsAsync(Actor, Perm.View(Modules.RhNominatif), _from, _to);
             var sheets = await Attendance.SheetsAsync(Actor, Perm.View(Modules.RhNominatif), _from, _to);
             _names = sheets.SelectMany(s => s.Lines).GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.First().FullName);
-            _entries = PresenceCalendar.Entries(sheets, Plant);
+            (_gaps, _entries) = (gaps, PresenceCalendar.Entries(sheets, Plant));
         });
     }
 

@@ -147,11 +147,22 @@ public static class PresenceCalendar
     public static CalKind Main(IEnumerable<CalEntry> day)
     {
         var kinds = day.SelectMany(e => e.Kinds).ToHashSet();
-        foreach (var k in new[] { CalKind.AT, CalKind.M, CalKind.A, CalKind.C, CalKind.Retard, CalKind.Depart, CalKind.AConfirmer, CalKind.Remplacement, CalKind.Renfort, CalKind.HeuresSup })
+        foreach (var k in ByWeight)
             if (kinds.Contains(k))
                 return k;
         return CalKind.Present;
     }
+
+    // From what matters most to the everyday: absences first.
+    private static readonly CalKind[] ByWeight =
+    {
+        CalKind.AT, CalKind.M, CalKind.A, CalKind.C, CalKind.Retard, CalKind.Depart, CalKind.AConfirmer, CalKind.Remplacement, CalKind.Renfort,
+        CalKind.HeuresSup, CalKind.Present,
+    };
+
+    // The order of a day's list, of which only the first ones may show.
+    public static IOrderedEnumerable<CalEntry> Sorted(IEnumerable<CalEntry> day)
+        => day.OrderBy(e => Array.IndexOf(ByWeight, Main(new[] { e }))).ThenBy(e => e.Line.FullName, StringComparer.CurrentCultureIgnoreCase);
 
     public static byte[] Csv(IEnumerable<CalEntry> entries, Func<int?, string?> nameOf, string title, Func<string?, string>? machineName = null)
     {

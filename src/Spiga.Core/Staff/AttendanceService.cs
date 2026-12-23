@@ -183,6 +183,8 @@ public sealed class AttendanceService(
         var sheet = await store.FindAsync(date, shiftId, team);
         var employees = await staff.ListEmployeesAsync();
         var elsewhere = await ElsewhereAsync(date, shiftId, team, sheet?.Id ?? 0);
+        if (sheet != null)
+            CurrentNames(new[] { sheet }, employees);
         if (sheet == null)
         {
             sheet = new AttendanceSheet { ProductionDate = date, ShiftId = shiftId, Team = team, Status = SheetStatus.Brouillon };
@@ -226,6 +228,8 @@ public sealed class AttendanceService(
     public static List<AttendanceLine> Order(IEnumerable<AttendanceLine> lines)
         => lines.OrderBy(l => l.IsRenfort)
             .ThenByDescending(l => StaffFunctions.Rank(l.Function))
+            // Cleaning and carton workers have the same rank: one after the other, not mixed.
+            .ThenBy(l => l.Function)
             .ThenBy(l => l.FullName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
@@ -282,28 +286,65 @@ public sealed class AttendanceService(
         if (!actor.Can(Perm.PointageVoir))
             return Array.Empty<(DateTime, int, string, SheetStatus?)>();
         var first = fromDate.Date < FirstDate(actor) ? FirstDate(actor) : fromDate.Date;
-        var sheets = await store.ListAsync(first, Today);
+        return (await PostesAsync(actor, Perm.PointageVoir, first, Today)).Where(p => p.Status != SheetStatus.Validee).ToList();
+    }
+
+    // The postes of the last days left without a validated sheet that the
+    // actor can no longer open (without « Pointer et corriger avant hier »):
+    // he has to ask his responsable, the reminder above no longer lists them.
+    public async Task<IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)>> OutOfReachAsync(Actor actor)
+    {
+        if (!actor.Can(Perm.PointageSaisir) || CanSeeOld(actor))
+            return Array.Empty<(DateTime, int, string, SheetStatus?)>();
+        return (await PostesAsync(actor, Perm.PointageSaisir, Today.AddDays(-6), FirstDate(actor).AddDays(-1)))
+            .Where(p => p.Status != SheetStatus.Validee).ToList();
+    }
+
+    // What the figures of a period lack: the postes ended, in the teams where
+    // the actor holds `permission`, whose sheet is still a draft or was never
+    // entered. Only counts and postes, no person: for the screens that add up
+    // validated sheets (Absences, Vue d'ensemble).
+    public async Task<SheetGaps> GapsAsync(Actor actor, string permission, DateTime fromDate, DateTime toDate)
+    {
+        actor.Demand(permission);
+        return new SheetGaps(await PostesAsync(actor, permission, fromDate.Date, toDate.Date < Today ? toDate.Date : Today));
+    }
+
+    // Every poste of [first, last] ended more than an hour ago, with the
+    // status of its sheet (null: none). Latest first.
+    private async Task<IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)>> PostesAsync(
+        Actor actor, string permission, DateTime first, DateTime last)
+    {
         // Not before the pointage was in use: the first sheet ever entered.
-        if ((await store.ListAsync(new DateTime(2020, 1, 1), first.AddDays(-1))).Count == 0)
-        {
-            if (sheets.Count == 0)
-                return Array.Empty<(DateTime, int, string, SheetStatus?)>();
-            first = sheets.Min(x => x.ProductionDate.Date);
-        }
+        if (await store.FirstDateAsync() is not { } start)
+            return Array.Empty<(DateTime, int, string, SheetStatus?)>();
+        if (first < start.Date)
+            first = start.Date;
         var list = new List<(DateTime, int, string, SheetStatus?)>();
-        for (var d = first; d <= Today; d = d.AddDays(1))
+        if (first > last)
+            return list;
+        var sheets = await store.ListAsync(first, last);
+        for (var d = first; d <= last; d = d.AddDays(1))
             foreach (var s in Shifts.All)
             {
                 if (Shifts.Start(d, s).AddHours(8).AddMinutes(ReminderMinutes) > Now)
                     continue;
                 var team = plant.TeamOnShift(d, s);
-                if (string.IsNullOrEmpty(team) || !actor.AllowsTeam(Perm.PointageVoir, team))
+                if (string.IsNullOrEmpty(team) || !actor.AllowsTeam(permission, team))
                     continue;
-                var sheet = sheets.FirstOrDefault(x => x.ProductionDate.Date == d && x.ShiftId == s && x.Team == team);
-                if (sheet?.Status != SheetStatus.Validee)
-                    list.Add((d, s, team, sheet?.Status));
+                list.Add((d, s, team, sheets.FirstOrDefault(x => x.ProductionDate.Date == d && x.ShiftId == s && x.Team == team)?.Status));
             }
         return list.OrderByDescending(x => x.Item1).ThenByDescending(x => x.Item2).ToList();
+    }
+
+    // A sheet keeps the name written when it was saved; a name corrected in
+    // Personnel is the same person: every screen shows the current one.
+    private static void CurrentNames(IEnumerable<AttendanceSheet> sheets, IReadOnlyList<Employee> employees)
+    {
+        var names = employees.ToDictionary(e => e.Id, e => e.FullName);
+        foreach (var l in sheets.SelectMany(s => s.Lines))
+            if (names.TryGetValue(l.EmployeeId, out var name))
+                l.FullName = name;
     }
 
     // Every sheet, drafts included, of the teams where the actor holds
@@ -311,10 +352,12 @@ public sealed class AttendanceService(
     public async Task<IReadOnlyList<AttendanceSheet>> SheetsAsync(Actor actor, string permission, DateTime fromDate, DateTime toDate)
     {
         actor.Demand(permission);
-        return (await store.ListAsync(fromDate.Date, toDate.Date))
+        var list = (await store.ListAsync(fromDate.Date, toDate.Date))
             .Where(s => actor.AllowsTeam(permission, s.Team))
             .OrderBy(s => s.ProductionDate).ThenBy(s => s.ShiftId)
             .ToList();
+        CurrentNames(list, await staff.ListEmployeesAsync());
+        return list;
     }
 
     // Validated sheets of the teams where the actor holds `permission`
@@ -322,22 +365,30 @@ public sealed class AttendanceService(
     public async Task<IReadOnlyList<AttendanceSheet>> ValidatedAsync(Actor actor, string permission, DateTime fromDate, DateTime toDate)
     {
         actor.Demand(permission);
-        return (await store.ListAsync(fromDate.Date, toDate.Date))
+        var list = (await store.ListAsync(fromDate.Date, toDate.Date))
             .Where(s => s.Status == SheetStatus.Validee && actor.AllowsTeam(permission, s.Team))
             .OrderBy(s => s.ProductionDate).ThenBy(s => s.ShiftId)
             .ToList();
+        CurrentNames(list, await staff.ListEmployeesAsync());
+        return list;
     }
 
     // The paper sheet of a day (the three postes side by side, as the
     // printed form): what was pointed when the actor may see it, else the
     // teams' members with blank hours (a sheet printed in advance, the
-    // fallback when a PC is down).
+    // fallback when a PC is down). Empty for a past day the actor may not
+    // see: blank forms would read as « nobody pointed ».
+    public bool PaperHidden(Actor actor, DateTime date) => date.Date < FirstDate(actor);
+
     public async Task<IReadOnlyList<(int ShiftId, string Team, AttendanceSheet Sheet, bool Filled)>> PaperAsync(Actor actor, DateTime date)
     {
         actor.Demand(Perm.PointageVoir);
         date = date.Date;
-        var employees = await staff.ListEmployeesAsync();
         var list = new List<(int, string, AttendanceSheet, bool)>();
+        if (PaperHidden(actor, date))
+            return list;
+        var employees = await staff.ListEmployeesAsync();
+        var swaps = await PermutationsOnAsync(date);
         foreach (var shift in Shifts.All)
         {
             var team = plant.TeamOnShift(date, shift);
@@ -346,6 +397,8 @@ public sealed class AttendanceService(
             var stored = InWindow(actor, date) ? await store.FindAsync(date, shift, team) : null;
             if (stored != null)
             {
+                CurrentNames(new[] { stored }, employees);
+                MarkPermutations(stored, swaps);
                 list.Add((shift, team, stored, true));
                 continue;
             }
@@ -356,6 +409,10 @@ public sealed class AttendanceService(
                 line.EntryAt = line.ExitAt = null;
                 blank.Lines.Add(line);
             }
+            // A permutation is kept on its own until the sheet is saved.
+            ApplyPermutations(blank, swaps, employees.ToDictionary(e => e.Id));
+            foreach (var line in blank.Lines)
+                line.EntryAt = line.ExitAt = null;
             blank.Lines = Order(blank.Lines);
             list.Add((shift, team, blank, false));
         }
