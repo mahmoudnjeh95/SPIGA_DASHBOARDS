@@ -173,6 +173,24 @@ public class StopRulesTests
         Assert.Equal(1, new QualBoard { All = rows }.View(null, true).OpenCount);
     }
 
+    // ---------- R3: the stop of a link ----------
+
+    [Fact]
+    public void A_stop_that_is_not_in_the_list_is_never_replaced_by_another()
+    {
+        var at = Day.AddHours(17);
+        var (mine, other) = (Row("CC01", at, at.AddMinutes(20)), Row("CC01", Day.AddHours(11), Day.AddHours(12)));
+        var rows = new[] { other, mine };
+        Assert.Same(mine, QualBoard.Find(rows, "CC01", at));
+        // Its start read again, a reading later.
+        Assert.Same(mine, QualBoard.Find(rows, "CC01", at.AddMinutes(-1)));
+        Assert.Null(QualBoard.Find(rows, "CC01", at.AddMinutes(10)));
+        Assert.Null(QualBoard.Find(rows, "CC02", at));
+        Assert.Null(QualBoard.Find(rows, "", default));
+        // The poste before: another team's stop, however close.
+        Assert.Null(QualBoard.Find(new[] { Row("CC01", Day.AddHours(14), Day.AddHours(15)) }, "CC01", Day.AddHours(13).AddMinutes(58)));
+    }
+
     // ---------- the own team only ----------
 
     private static StopQualificationService Service(TestApp app, LiveDb live, AppSettings settings)

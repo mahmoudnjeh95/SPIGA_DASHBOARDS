@@ -572,6 +572,18 @@ public sealed class QualBoard
     public List<string> Components { get; init; } = new();
     public List<string> Technicians { get; init; } = new();
 
+    // The stop shown under this line and start: the same one read again (its
+    // start can move by a reading, StopMatching) or none, never another.
+    public static QualRow? Find(IEnumerable<QualRow> rows, string? machineId, DateTime start)
+    {
+        if (string.IsNullOrEmpty(machineId) || start.Year < 2000)
+            return null; // a link typed or cut by hand
+        var (_, _, poste) = Postes.Of(start);
+        return rows.Where(r => r.MachineId == machineId && Postes.Of(r.Start).Start == poste
+                               && Math.Abs((r.Start - start).TotalMinutes) <= StopMatching.ToleranceMinutes)
+            .MinBy(r => Math.Abs((r.Start - start).TotalMinutes));
+    }
+
     // What the page shows for a team (null = all) and the "sans cause" box:
     // computed again after each save, without reading the databases.
     public QualView View(string? team, bool onlyOpen)

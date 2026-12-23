@@ -76,6 +76,10 @@ else
     </div>
 
     <Flash Error="@Error" Info="@Info" />
+    @if (_gone != null)
+    {
+        <div class="notice warn" role="status">@_gone</div>
+    }
 
     @if (_board == null || _view == null)
     {
@@ -178,6 +182,8 @@ else
     // From another screen: the line and the start of the stop to qualify.
     [SupplyParameterFromQuery(Name = "ligne")] public string? AskedMachine { get; set; }
     [SupplyParameterFromQuery(Name = "debut")] public string? AskedStart { get; set; }
+    // Until the first list is read.
+    private (string MachineId, DateTime Start)? _asked;
     private int _version;
     private CancellationTokenSource? _reading;
     private List<Machine> _machines = new();
@@ -206,6 +212,10 @@ else
     private bool _saving;
     private ElementReference _formTitle;
     private bool _showForm;
+    // The stop asked for, or the one in the form, is not in the list: said,
+    // and nothing is selected (never another stop in its place).
+    private string? _gone;
+    private const string NotFound = "Cet arrêt n'est pas dans votre périmètre ou n'existe plus. Choisissez un arrêt dans la liste.";
 
     private SpigaDashboards.App.Data.ChangeAuthor Author => new(Actor.Login, Actor.DisplayName, Client.Workstation);
     private string? Team => StopQualificationService.TeamFor(Actor, _team);
@@ -221,16 +231,16 @@ else
             return;
         if (Ui.Qualification is { } kept)
             (_days, _machine, _team, _onlyOpen) = (kept.Days, kept.MachineId, kept.Team, kept.OnlyOpen);
-        if (AskedMachine is { Length: > 0 } asked && DateTime.TryParse(AskedStart, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start))
+        if (AskedMachine is { Length: > 0 } asked && DateTime.TryParse(AskedStart, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) && start.Year >= 2000)
         {
             // Every stop, a cause or not: the one asked for must be in the list.
             var back = (Shifts.ProductionDate(Now) - Shifts.ProductionDate(start)).Days + 1;
             (_days, _machine, _onlyOpen, _team) = (back <= 1 ? 1 : back <= 7 ? 7 : 30, asked, false, null);
-            _selected = $"{asked}|{start:O}";
+            _asked = (asked, start);
         }
+        else if (AskedMachine != null || AskedStart != null)
+            _asked = ("", default); // half a link: no stop
         await LoadAsync();
-        if (Selected != null && AskedStart != null)
-            _showForm = true;
     }
 
     // Below the list on a narrow screen: brought into view, and the keyboard
@@ -277,9 +287,15 @@ else
         }
     }
 
-    private Task<bool> RefreshAsync() => Refresh(() => ReadAsync(++_version));
+    // Drawn again here: AutoRefresh only draws itself.
+    private Task<bool> RefreshAsync() => Refresh(async () =>
+    {
+        await ReadAsync(++_version, again: true);
+        StateHasChanged();
+    });
 
-    private async Task ReadAsync(int version)
+    // again: the same list read again, not another period or line.
+    private async Task ReadAsync(int version, bool again = false)
     {
         var filter = Filter;
         Ui.Qualification = filter;
@@ -296,13 +312,53 @@ else
         var board = await Task.Run(() => Qual.LoadAsync(actor, author, filter, cancel), cancel);
         if (version != _version)
             return;
+        var before = Selected;
+        var bulk = IsBulk;
         _board = board;
         _readAt = Now;
         Recount();
         _checked.RemoveWhere(k => board.All.All(r => r.Key != k));
-        // What is typed stays, on its stop.
-        if (!_manual && !IsBulk && !(Dirty && Selected != null))
-            Show(Selected is { } still && _view!.Rows.Contains(still) ? still : _view!.Rows.FirstOrDefault());
+        if (_asked is { } link)
+        {
+            _asked = null;
+            Show(QualBoard.Find(_view!.Rows, link.MachineId, link.Start));
+            if (Selected == null)
+                _gone = NotFound;
+            else
+                _showForm = true;
+        }
+        else if (!_manual && !IsBulk)
+            KeepForm(before, bulk, again);
+    }
+
+    // The form after a read: on its stop, with what was typed. Its stop gone,
+    // the form closes: what was typed for it, or for the ticked stops, must
+    // not end up on another one.
+    private void KeepForm(QualRow? before, bool bulk, bool again)
+    {
+        var typed = Dirty;
+        if (!bulk && before != null)
+        {
+            // Typed: kept even if a colleague gave a cause meanwhile (no longer « sans cause »).
+            var rows = typed ? _board!.View(null, false).Rows : _view!.Rows;
+            if (QualBoard.Find(rows, before.MachineId, before.Start) is { } still)
+            {
+                if (typed)
+                    _selected = still.Key;
+                else
+                    Show(still);
+                return;
+            }
+        }
+        if (typed || again && (bulk || before != null))
+        {
+            Show(null);
+            _gone = (bulk ? "Les arrêts cochés ne sont plus dans la liste." : $"L'arrêt de {before?.MachineName} du {before?.Start:dd/MM HH:mm} n'est plus dans la liste.")
+                    + (typed ? " Ce que vous aviez saisi n'a pas été enregistré." : "") + " Choisissez un arrêt.";
+        }
+        // Nothing was open and the reader closed nothing: the list alone.
+        else if (!(again && _gone != null))
+            Show(_view!.Rows.FirstOrDefault());
     }
 
     // The list, banner and rate again from what was read (after a save, or a new team / box).
@@ -377,6 +433,7 @@ else
 
     private void Show(QualRow? row)
     {
+        _gone = null;
         _manual = false;
         _editing = null;
         _checked.Clear();
@@ -394,6 +451,7 @@ else
         else
             _checked.Remove(row.Key);
         _manual = false;
+        _gone = null;
         if (_checked.Count == 1 && on)
             LoadForm(null);
         else if (_checked.Count == 0)
@@ -435,6 +493,7 @@ else
             return;
         _checked.Clear();
         _selected = null;
+        _gone = null;
         _manual = true;
         Error = Info = null;
         LoadForm(null);
