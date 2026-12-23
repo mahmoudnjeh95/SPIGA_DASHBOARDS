@@ -96,7 +96,7 @@
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "")" />
             <KpiTile Label="Production" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))" Sub="@(total == null ? Fmt.Missing + " sacs" : Plural.Of(total.TotalBags, "sac"))" />
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))" Css="@(_snap.PackagingWasteKg > 0 ? "" : "nd")"
-                     Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période" : _snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "")" />
+                     Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période" : (_snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "aucune production") + _snap.PackagingOpen)" />
         </div>
 
         <div class="row">

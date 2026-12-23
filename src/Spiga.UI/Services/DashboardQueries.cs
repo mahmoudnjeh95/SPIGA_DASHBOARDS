@@ -1,4 +1,3 @@
-using Spiga.Core;
 using Spiga.Core.Plant;
 using Spiga.Core.Security;
 using Spiga.Core.Waste;
@@ -52,7 +51,7 @@ public sealed class PlantSnapshot
 
     // " · 7 à valider · 2 renvoyées", nothing when all is validated.
     private static string Open((int ToValidate, int Returned) p)
-        => (p.ToValidate > 0 ? $" · {p.ToValidate} à valider" : "") + (p.Returned > 0 ? $" · {Plural.Of(p.Returned, "renvoyée")}" : "");
+        => WasteStatuses.Open(p.ToValidate, p.Returned) is { } open ? " · " + open : "";
 
     public double? PackagingWastePercent
         => Total is { ProductionKg: > 0 } t ? PackagingWasteKg / (t.ProductionKg + PackagingWasteKg) * 100 : null;

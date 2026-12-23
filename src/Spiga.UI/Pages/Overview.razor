@@ -453,12 +453,14 @@
             var returned = await Waste.ReturnedToAsync(Actor);
             if (returned.Count > 0)
                 alerts.Add(new("bad", $"{returned.Count} de vos saisies {Plural.Word(returned.Count, "renvoyée")} à corriger", "Saisie · un validateur vous demande une correction",
-                    returned[0].Kind == WasteKind.Emballage ? "production/dechets/emballage" : "production/dechets/produit", "Corriger"));
+                    WasteQuery.EntryLink(returned[0]), "Corriger"));
         }
 
-        if (rules.ProductWasteMissing && Session.Can(Perm.DechetsProduit) && to <= Now)
+        if (rules.ProductWasteMissing && to <= Now)
         {
-            foreach (var s in snap.Sectors.Where(s => s.ProductWasteKg == 0 && s.Machines > 0))
+            // Only the sectors whose product waste this account may enter.
+            var enters = Waste.SectorsFor(Actor);
+            foreach (var s in snap.Sectors.Where(s => s.ProductEntries == 0 && s.Machines > 0 && enters.Contains(s.Sector)))
                 alerts.Add(new("warn", $"Déchet produit non saisi : {Sectors.Label(s.Sector)}", "Saisie · aucune saisie sur la période",
                     "production/dechets/produit", "Saisir"));
         }
