@@ -2129,3 +2129,40 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .hs-gauge { display: inline-block; width: 80px; overflow: hidden; vertical-align: middle; }
 .rule-switches { display: flex; flex-direction: column; gap: 10px; }
 .rule-switches .check { font-size: 15px; font-weight: 600; min-height: 28px; }
+/* Pointage: the whole name of an absence, who covers it, why nobody can swap. */
+.pt .pt-abs { max-width: 210px; }
+.pt td small.pt-cover { white-space: normal; color: var(--accent-fg); font-weight: 600; }
+.pt-perm-sum { margin: 0; font-size: 13px; color: var(--fg2); }
+.pt-tools .pt-all { font-size: 14px; }
+/* Paper sheet: a team of 29 with its notice on one A4 page. */
+.paper-sign { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; font-size: 11px; }
+.paper-sign span { flex: 1 1 240px; min-height: 44px; padding: 4px 6px; border: 1px solid #333; }
+.paper-t th small.paper-status { font-weight: 700; color: #111; }
+@media print {
+    @page pointage { size: A4 landscape; margin: 6mm; }
+    .paper { page: pointage; }
+    .paper { padding: 0 1px 0 0; border-radius: 0; }
+    .paper-head { font-size: 12px; margin-bottom: 4px; }
+    .paper-t { font-size: 10px; line-height: 1.1; }
+    .paper-t th, .paper-t td { height: 14px; padding: 0 4px; }
+    .paper-t tr { break-inside: avoid; }
+    .paper-t small.paper-renfort { display: inline; font-size: 8.5px; margin-left: 4px; }
+    .paper-foot { font-size: 8.5px; margin: 4px 0 0; break-inside: avoid; }
+    .paper-foot br { display: none; }
+    .paper-sign { margin-top: 4px; font-size: 9px; break-inside: avoid; }
+    .paper-sign span { min-height: 30px; }
+}
+/* A phone on the floor: one card per person, buttons for a thumb. */
+@media (max-width: 700px) {
+    .pt, .pt tbody, .pt tr, .pt td { display: block; width: auto; }
+    .pt thead { display: none; }
+    .pt tr { border-top: 1px solid var(--line); padding: 8px 0; }
+    .pt td { border: 0; padding: 3px 8px; white-space: normal; }
+    .pt tr td:first-child { font-size: 16px; }
+    .pt td:empty { display: none; }
+    .pt td.nowrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pt tr.pt-group { position: static; padding: 0; margin-top: 10px; }
+    .pt .pt-ok, .pt .pt-abs, .pt-hours { min-height: 46px; flex: 1 1 130px; font-size: 15px; }
+    .pt .pt-abs { max-width: none; min-width: 0; }
+    .pt-pick-panel { max-width: calc(100vw - 48px); }
+}

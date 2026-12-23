@@ -78,6 +78,17 @@
         </div>
     }
 
+    @if (_outOfReach.Count > 0)
+    {
+        <div class="notice warn" role="status">
+            <span>
+                <b>À faire valider par votre responsable :</b>
+                @string.Join(", ", _outOfReach.Select(m => $"{Shifts.Label(m.ShiftId)} {m.Date:dd/MM} · {m.Team}{(m.Status == SheetStatus.Brouillon ? " (commencé)" : " (non pointé)")}")).
+                Vous ne pouvez plus ouvrir ces feuilles ; tant qu'elles ne sont pas validées, elles manquent dans les absences et la paie.
+            </span>
+        </div>
+    }
+
     <Flash Error="@Error" />
 
     @if (_shift == 0)
@@ -115,6 +126,11 @@
                         <button type="button" class="seg @(_show == 3 ? "on" : "")" @onclick="() => _show = 3"
                                 title="Absents, retards, départs, heures sup., renforts, remplacements">Exceptions (@counts.Exceptions)</button>
                     </div>
+                    @if (editable && s.Lines.Where(l => l.Status == LineStatus.AConfirmer && Touch(l)).ToList() is { Count: > 0 } allPending)
+                    {
+                        <button type="button" class="pt-ok pt-all" title="Toute la feuille, aux heures du poste : corrigez ensuite les absents et les retards"
+                                @onclick="() => ConfirmGroup(allPending)">✓ Tous présents (@allPending.Count)</button>
+                    }
                     <span class="sp"></span>
                     @if (s.IsNew)
                     {
@@ -276,6 +292,10 @@
                                         else
                                         {
                                             <td class="nowrap">
+                                                @if (l.Status == LineStatus.Absent && s.Lines.FirstOrDefault(x => x.ReplacesEmployeeId == l.EmployeeId) is { } cover)
+                                                {
+                                                    <small class="pt-cover">Remplacé par <b>@cover.FullName</b> dès @cover.ActingFrom?.ToString("HH:mm")</small>
+                                                }
                                                 @if (l.Status is LineStatus.Present or LineStatus.AConfirmer)
                                                 {
                                                     @if (rowEditable && _editTimes == l.EmployeeId)
@@ -507,6 +527,8 @@
     private IReadOnlyDictionary<int, AttendanceSheet> _accidents = new Dictionary<int, AttendanceSheet>();
     private IReadOnlyList<(AttendanceSheet Sheet, AttendanceLine Line)> _away = Array.Empty<(AttendanceSheet, AttendanceLine)>();
     private IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)> _missing = Array.Empty<(DateTime, int, string, SheetStatus?)>();
+    // Older postes of his team never validated, that he can no longer open.
+    private IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)> _outOfReach = Array.Empty<(DateTime, int, string, SheetStatus?)>();
     private Dictionary<int, ProductionLine> _lines = new();
     // Which rows this account changes (its plateformes); the others are read only.
     private AttendanceService.RowRule? _rows;
@@ -521,6 +543,15 @@
     private int? _permFor;
     private string? _permRefusal;
     private string _permFilter = string.Empty;
+    private bool _permAll;
+
+    // "autre fonction (Conducteur)" and "autre fonction (Nettoyage)" are one reason.
+    private static string ReasonGroup(string refusal)
+        => refusal.StartsWith("autre fonction") ? "d'une autre fonction"
+            : refusal.StartsWith("déjà permuté") ? "déjà permutées"
+            : refusal.StartsWith("la feuille de son poste") ? "dont la feuille est validée"
+            : refusal.StartsWith("déjà pointé présent") ? "déjà pointées à leur poste"
+            : "déjà pointées à ces heures";
     private IReadOnlyList<AttendanceService.PermutationCandidate> _permCandidates = Array.Empty<AttendanceService.PermutationCandidate>();
     private IReadOnlyList<AttendancePermutation> _swaps = Array.Empty<AttendancePermutation>();
 
@@ -623,6 +654,7 @@
         await Load(async () =>
         {
             _missing = await Attendance.MissingAsync(Actor, Attendance.ReminderFrom(Actor));
+            _outOfReach = await Attendance.OutOfReachAsync(Actor);
             _away = Array.Empty<(AttendanceSheet, AttendanceLine)>();
             if (_shift == 0)
                 return;
@@ -653,6 +685,7 @@
         }
         _permFor = l.EmployeeId;
         _permFilter = string.Empty;
+        _permAll = false;
         _permRefusal = null;
         _permCandidates = Array.Empty<AttendanceService.PermutationCandidate>();
         if (Dirty)
@@ -717,12 +750,21 @@
             }
             else
             {
+                var refused = _permCandidates.Where(c => c.Refusal != null).ToList();
+                @if (refused.Count > 0)
+                {
+                    <p class="pt-perm-sum">
+                        <b>@Plural.Of(_permCandidates.Count - refused.Count, "personne possible", "personnes possibles").</b>
+                        Impossibles : @string.Join(", ", refused.GroupBy(c => ReasonGroup(c.Refusal!)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}")).
+                        <button type="button" class="link" @onclick="() => _permAll = !_permAll">@(_permAll ? "Masquer les impossibles" : $"Voir aussi les {refused.Count} impossibles")</button>
+                    </p>
+                }
                 <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom"
                        @bind="_permFilter" @bind:event="oninput" />
                 <div class="pt-pick-cols">
                     @foreach (var team in _permCandidates.GroupBy(c => c.Posting.Team).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
                     {
-                        var people = team.Where(c => _permFilter.Length == 0 || c.Employee.FullName.Contains(_permFilter, StringComparison.CurrentCultureIgnoreCase))
+                        var people = team.Where(c => _permAll || c.Refusal == null).Where(c => _permFilter.Length == 0 || c.Employee.FullName.Contains(_permFilter, StringComparison.CurrentCultureIgnoreCase))
                                          .OrderBy(c => c.Refusal != null).ThenBy(c => (int)c.Posting.Function)
                                          .ThenBy(c => c.Employee.FullName, StringComparer.CurrentCultureIgnoreCase).ToList();
                         <section class="pt-pick-col">

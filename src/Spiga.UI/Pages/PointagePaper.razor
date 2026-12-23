@@ -25,9 +25,23 @@
     {
         <Loader Text="Préparation de la feuille…" />
     }
+    else if (Attendance.PaperHidden(Actor, _date))
+    {
+        <div class="notice warn" role="status">
+            <span>
+                <b>Feuille du @_date.ToString("dd/MM/yyyy") non affichée.</b>
+                Vous ne voyez que les feuilles d'hier, d'aujourd'hui et des jours à venir. Pour un jour plus ancien, demandez à votre responsable
+                (droit « @PermissionCatalog.Label(Perm.PointageAnciens) »).
+            </span>
+        </div>
+    }
+    else if (_sheets.Count == 0)
+    {
+        <div class="card"><p class="empty">Aucun poste de votre équipe ce jour-là.</p></div>
+    }
     else
     {
-        <div class="paper">
+        <div class="paper @(_sheets.Count == 1 ? "paper-one" : "")">
             <div class="paper-head">
                 <b>CDS - Service Conditionnement</b>
                 <b>Pointage</b>
@@ -39,7 +53,7 @@
                 {
                     <table class="paper-t">
                         <thead>
-                            <tr><th>Nom &amp; prénom <small>@team · @Shifts.Label(shift) @Shifts.Hours(shift)</small></th><th>Entrée</th><th>Sortie</th></tr>
+                            <tr><th>Nom &amp; prénom <small>@team · @Shifts.Label(shift) @Shifts.Hours(shift)</small><small class="paper-status">@StatusOf(sheet, filled)</small></th><th>Entrée</th><th>Sortie</th></tr>
                         </thead>
                         <tbody>
                             @{ StaffFunction? previous = null; }
@@ -50,11 +64,15 @@
                                         @l.FullName
                                         @if (l.IsRenfort)
                                         {
-                                            <small class="paper-renfort">Renfort · @l.HomeTeam</small>
+                                            <small class="paper-renfort">Renfort · @l.HomeTeam@(l.PermutedWith != null ? $", à la place de {l.PermutedWith}" : "")</small>
                                         }
                                         @if (l.IsActing && l.ActingFunction is { } af)
                                         {
                                             <small class="paper-renfort">↳ @StaffFunctions.Short(af) sur @(l.ActingMachineId is { } am ? Plant.NameOf(am) : "sa ligne") à la place de @(sheet.Lines.FirstOrDefault(x => x.EmployeeId == l.ReplacesEmployeeId)?.FullName ?? "?") dès @l.ActingFrom?.ToString("HH:mm")</small>
+                                        }
+                                        else if (l.Status == LineStatus.Ailleurs && l.PermutedWith != null)
+                                        {
+                                            <small class="paper-renfort">Permuté avec @l.PermutedWith</small>
                                         }
                                         else if (l.Status == LineStatus.Ailleurs && Away(team, l) is { } away)
                                         {
@@ -63,7 +81,7 @@
                                     </td>
                                     @if (l.Status == LineStatus.Ailleurs)
                                     {
-                                        <td colspan="2" class="paper-away">renfort</td>
+                                        <td colspan="2" class="paper-away">@(l.PermutedWith != null ? "permuté" : "renfort")</td>
                                     }
                                     else
                                     {
@@ -86,6 +104,12 @@
                 A indiquer le pointage de tout employé présent à l'équipe en partie de l'horaire ; aussi l'équipe de nettoyage ou l'employé
                 affecté à l'emballage ou quelqu'un en horaire supplémentaire. Absences : A absent, M maladie, AT accident de travail, C congé.
             </p>
+            <div class="paper-sign">
+                @foreach (var (shift, team, _, _) in _sheets)
+                {
+                    <span>Signature du chef de conditionnement · @team, @Shifts.Label(shift) :</span>
+                }
+            </div>
         </div>
     }
 </RequireAccess>
@@ -108,7 +132,7 @@
         if (!Session.Can(Perm.PointageVoir))
             return;
         _sheets = null;
-        await Run(async () =>
+        await Load(async () =>
         {
             await Plant.LoadNamesAsync();
             _sheets = await Attendance.PaperAsync(Actor, _date);
@@ -135,6 +159,12 @@
             .Where(a => a.Line.EmployeeId == l.EmployeeId && a.Line.EntryAt < poste.End && a.Line.ExitAt > poste.Start)
             .Select(a => ((AttendanceSheet, AttendanceLine)?)a).FirstOrDefault();
     }
+
+    // Said in words on the paper: a draft must not pass for a validated sheet.
+    private string StatusOf(AttendanceSheet s, bool filled)
+        => !filled ? (_date > Attendance.Today || Shifts.Start(s.ProductionDate, s.ShiftId) > Now ? "À remplir" : "Pas encore pointé")
+            : s.Status == SheetStatus.Validee ? $"Validée par {s.ValidatedBy}, {Fmt.Date(s.ValidatedAt)}"
+            : "BROUILLON, non validée";
 
     private string PostOf(AttendanceLine l) => Plant.NameOf(l.IsActing ? l.ActingMachineId : l.MachineId);
 
