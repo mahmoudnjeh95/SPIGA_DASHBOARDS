@@ -1,0 +1,14 @@
+@* The state of a machine, in the words and colours of MachineStatus. Now
+   given: with its cause and since when, under it. *@
+<span class="state" title="@(Now is { } t ? null : Status.LastData is { } l ? "Dernière donnée " + Fmt.Date(l) : null)">
+    <span class="dot @Status.Css"></span>@Status.Label
+</span>
+@if (Now is { } now && Status.Detail(now) is { } detail)
+{
+    <small class="state-why">@detail</small>
+}
+
+@code {
+    [Parameter, EditorRequired] public MachineStatus Status { get; set; } = default!;
+    [Parameter] public DateTime? Now { get; set; }
+}
