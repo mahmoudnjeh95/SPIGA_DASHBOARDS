@@ -35,7 +35,7 @@
         {
             <div class="f">
                 <label for="pt-date">Autre date</label>
-                <input id="pt-date" type="date" value="@_date.ToString("yyyy-MM-dd")" max="@Attendance.Today.ToString("yyyy-MM-dd")" @onchange="OnDate" />
+                <input id="pt-date" @key="_dateKey" type="date" value="@_date.ToString("yyyy-MM-dd")" max="@Attendance.Today.ToString("yyyy-MM-dd")" @onchange="OnDate" />
             </div>
         }
         <div class="f">
@@ -50,16 +50,6 @@
             </div>
         </div>
     </div>
-
-    @if (_switchTo is { } sw)
-    {
-        <div class="notice warn" role="alert">
-            Vous avez des changements non enregistrés sur cette feuille.
-            <button type="button" class="bar small acc" @onclick="SaveThenSwitchAsync">Enregistrer puis changer</button>
-            <button type="button" class="bar small" @onclick="() => SwitchAsync(sw.Date, sw.Shift)">Abandonner les changements</button>
-            <button type="button" class="link" @onclick="() => _switchTo = null">Rester ici</button>
-        </div>
-    }
 
     @if (_missing.Count > 0)
     {
@@ -515,7 +505,6 @@
     private int _renfort;
     private bool _pickOpen;
     private string _pickFilter = string.Empty;
-    private (DateTime Date, int? Shift)? _switchTo;
     private IReadOnlyList<(Employee Employee, EmployeePosting Posting)> _candidates = Array.Empty<(Employee, EmployeePosting)>();
     private IReadOnlyList<AttendanceRevision> _history = Array.Empty<AttendanceRevision>();
     // Overtime: bans, the monthly limit, the hours already made (without
@@ -610,25 +599,21 @@
             yield return (_date.ToString("dd/MM/yyyy"), _date);
     }
 
+    // The date field is drawn again when the user stays: it goes back to the
+    // day of the sheet shown.
+    private int _dateKey;
+
     private async Task AskSwitch(DateTime date, int? shift)
     {
-        if (Dirty)
-            _switchTo = (date, shift);
-        else
+        // The same question as every other way out of the sheet.
+        if (await ConfirmLeaveAsync())
             await SwitchAsync(date, shift);
-    }
-
-    private async Task SaveThenSwitchAsync()
-    {
-        var target = _switchTo;
-        _switchTo = null;
-        if (await SaveAsync(false) && target is { } t)
-            await SwitchAsync(t.Date, t.Shift);
+        else
+            _dateKey++;
     }
 
     private async Task SwitchAsync(DateTime date, int? shift)
     {
-        _switchTo = null;
         _date = date.Date;
         var postes = Attendance.PostesOn(Actor, _date);
         _shift = shift is { } s && postes.Any(p => p.ShiftId == s) ? s : postes.Count > 0 ? postes[^1].ShiftId : 0;

@@ -31,24 +31,24 @@
 
         <section class="card">
             <div class="card-head"><h2>Machines <small>état en direct et indicateurs de la période</small></h2></div>
-            <div class="scroll"><table class="t">
+            <div class="scroll"><table class="t settings-t">
                 <thead><tr><th style="width:220px">Alerte</th><th>Seuil</th></tr></thead>
                 <tbody>
                     <tr>
                         <td><label class="check"><input type="checkbox" @bind="m.Offline" @bind:after="Touch" /> Machine déconnectée</label></td>
-                        <td class="n">après <input type="number" min="0" max="@AttentionRules.MaxMinutes" style="width:80px" @bind="m.OfflineMinutes" @bind:after="Touch" /> min sans donnée</td>
+                        <td class="n">après @Number(() => AttentionRules.OfflineField, m.OfflineMinutes, v => m.OfflineMinutes = (int)v!.Value) min sans donnée</td>
                     </tr>
                     <tr>
                         <td><label class="check"><input type="checkbox" @bind="m.Stops" @bind:after="Touch" /> Machine à l'arrêt</label></td>
-                        <td class="n">arrêt de plus de <input type="number" min="0" max="@AttentionRules.MaxMinutes" style="width:80px" @bind="m.StopMinutes" @bind:after="Touch" /> min (un arrêt dont le début est inconnu est toujours affiché)</td>
+                        <td class="n">arrêt de plus de @Number(() => AttentionRules.StopField, m.StopMinutes, v => m.StopMinutes = (int)v!.Value) min (un arrêt dont le début est inconnu est toujours affiché)</td>
                     </tr>
                     <tr>
                         <td><label class="check"><input type="checkbox" @bind="m.LowTrs" @bind:after="Touch" /> TRS trop bas</label></td>
                         <td class="n">
-                            plus de <input type="number" min="0" max="100" step="0.5" style="width:80px" placeholder="—" @bind="m.TrsPointsBelowTarget" @bind:after="Touch" /> points sous la cible de la machine
+                            plus de @Number(() => AttentionRules.TrsPointsField, m.TrsPointsBelowTarget, v => m.TrsPointsBelowTarget = v, "0.5") points sous la cible de la machine
                             <small>vide = la zone rouge du tableau de bord (tolérance de la machine dans les Paramètres)</small>
-                            dès <input type="number" min="0" step="100" style="width:100px" @bind="m.TrsMinBags" @bind:after="Touch" /> sacs produits sur la période,
-                            au plus <input type="number" min="1" max="@AttentionRules.MaxListed" style="width:70px" @bind="m.TrsMaxListed" @bind:after="Touch" /> machines listées
+                            dès @Number(() => AttentionRules.TrsBagsField, m.TrsMinBags, v => m.TrsMinBags = (long)v!.Value, "100") sacs produits sur la période,
+                            au plus @Number(() => AttentionRules.TrsListedField, m.TrsMaxListed, v => m.TrsMaxListed = (int)v!.Value) machines listées
                         </td>
                     </tr>
                     <tr>
@@ -69,12 +69,13 @@
 
         <section class="card">
             <div class="card-head"><h2>Personnel <small>d'après les feuilles de pointage validées, dans les équipes du compte</small></h2></div>
-            <div class="scroll"><table class="t">
+            <div class="scroll"><table class="t settings-t">
                 <thead><tr><th style="width:220px">Alerte</th><th>Niveau</th><th>Tolérance</th><th>Déclenchement</th></tr></thead>
                 <tbody>
-                    @RuleRow("Retards répétés", p.Lateness, true)
-                    @RuleRow("Absences répétées", p.Absence, false)
-                    @RuleRow("Départs avant la fin du poste", p.EarlyLeave, true)
+                    @foreach (var (name, rule) in p.All())
+                    {
+                        @RuleRow(name, rule, rule != p.Absence)
+                    }
                     <tr>
                         <td class="n">Codes d'absence comptés</td>
                         <td colspan="3" class="n">
@@ -130,6 +131,51 @@
 
     private void Touch() => Dirty = true;
 
+    // What was typed in the number fields since the last reading, by field: a
+    // value refused stays on screen as typed and never reaches the rules
+    // (bound to a number, an emptied field was read as 0).
+    private readonly Dictionary<string, (Func<RuleField> Field, string Text, Action<double?> Set)> _typed = new();
+
+    private RenderFragment Number(Func<RuleField> field, double? value, Action<double?> set, string step = "1")
+    {
+        var f = field();
+        var typed = _typed.TryGetValue(f.Name, out var t);
+        var text = typed ? t.Text : value?.ToString(CultureInfo.InvariantCulture) ?? "";
+        // A stored value no longer accepted is outlined too, before any typing.
+        var problem = f.Parse(text).Problem;
+        return @<input class="input rule-n" type="number" min="@f.Min" max="@f.Max" step="@step" placeholder="@(f.Optional ? "—" : null)"
+                       aria-label="@($"{f.Name}{(f.Unit.Length > 0 ? $" ({f.Unit})" : "")}")" aria-invalid="@(problem != null ? "true" : null)" title="@problem"
+                       value="@text" @onchange="e => OnNumber(f.Name, field, e, set)" />;
+    }
+
+    private void OnNumber(string name, Func<RuleField> field, ChangeEventArgs e, Action<double?> set)
+    {
+        var text = e.Value?.ToString() ?? "";
+        _typed[name] = (field, text, set);
+        var (value, problem) = field().Parse(text);
+        if (problem == null)
+            set(value);
+        Touch();
+    }
+
+    // Every field typed, read again (the limit of a period depends on its
+    // unit, chosen after it perhaps). False: said on screen, nothing saved.
+    private bool TypedIsValid()
+    {
+        var problems = new List<string>();
+        foreach (var (field, text, set) in _typed.Values)
+        {
+            var (value, problem) = field().Parse(text);
+            if (problem == null)
+                set(value);
+            else
+                problems.Add(problem);
+        }
+        if (problems.Count > 0)
+            Error = "Rien n'est enregistré. " + string.Join(" ", problems);
+        return problems.Count == 0;
+    }
+
     private async Task CancelAsync()
     {
         if (await ConfirmLeaveAsync())
@@ -147,6 +193,7 @@
             _rules = await Rules.AttentionAsync();
             _perm = await Rules.PermutationAsync();
             _promotion = await Rules.PromotionAsync();
+            _typed.Clear();
             Dirty = false;
         });
     }
@@ -156,6 +203,7 @@
         _rules = new AttentionRules();
         _perm = new PermutationRule();
         _promotion = new PromotionRule();
+        _typed.Clear();
         Touch();
         Info = "Valeurs par défaut affichées : enregistrez pour les appliquer.";
     }
@@ -171,7 +219,7 @@
 
     private async Task SaveAsync()
     {
-        if (_rules == null || _perm == null || _promotion == null)
+        if (_rules == null || _perm == null || _promotion == null || !TypedIsValid())
             return;
         if (await Run(async () =>
             {
@@ -186,7 +234,7 @@
         @<tr>
             <td><label class="check"><input type="checkbox" @bind="r.Enabled" @bind:after="Touch" /> @label</label></td>
             <td>
-                <select @bind="r.Level" @bind:after="Touch" aria-label="Niveau">
+                <select @bind="r.Level" @bind:after="Touch" class="input" aria-label="@($"{label}, niveau")">
                     <option value="@AlertLevel.Avertissement">Avertissement</option>
                     <option value="@AlertLevel.Critique">Critique</option>
                 </select>
@@ -194,7 +242,7 @@
             <td class="n">
                 @if (tolerance)
                 {
-                    <span>au-delà de <input type="number" min="0" max="480" style="width:70px" @bind="r.ToleranceMinutes" @bind:after="Touch" /> min</span>
+                    <span>au-delà de @Number(() => AttentionRules.ToleranceField(label), r.ToleranceMinutes, v => r.ToleranceMinutes = (int)v!.Value) min</span>
                 }
                 else
                 {
@@ -202,9 +250,9 @@
                 }
             </td>
             <td class="n">
-                <input type="number" min="1" max="@AttentionRules.MaxCount" style="width:70px" @bind="r.Count" @bind:after="Touch" /> fois ou plus sur les
-                <input type="number" min="1" max="@(r.Unit == WindowUnit.Postes ? AttentionRules.MaxWindowPostes : AttentionRules.MaxWindowDays)" style="width:70px" @bind="r.Window" @bind:after="Touch" />
-                <select @bind="r.Unit" @bind:after="Touch" aria-label="Unité">
+                @Number(() => AttentionRules.CountField(label), r.Count, v => r.Count = (int)v!.Value) fois ou plus sur les
+                @Number(() => AttentionRules.WindowField(label, r.Unit), r.Window, v => r.Window = (int)v!.Value)
+                <select @bind="r.Unit" @bind:after="Touch" class="input" aria-label="@($"{label}, unité de la période")">
                     <option value="@WindowUnit.Postes">derniers postes</option>
                     <option value="@WindowUnit.Jours">derniers jours</option>
                 </select>

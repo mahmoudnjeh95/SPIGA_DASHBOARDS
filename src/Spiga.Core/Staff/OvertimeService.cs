@@ -6,7 +6,9 @@ namespace Spiga.Core.Staff;
 
 // One person's overtime over a month (the chef de production's screen).
 public sealed record OvertimeRow(
-    Employee Employee, EmployeePosting? Posting, int MonthMinutes, IReadOnlyDictionary<DateTime, int> Days, OvertimeState State);
+    Employee Employee, EmployeePosting? Posting, int MonthMinutes, IReadOnlyDictionary<DateTime, int> Days, OvertimeState State,
+    // Of MonthMinutes: from sheets not validated yet.
+    int UnvalidatedMinutes = 0);
 
 // The rules of the heures supplémentaires, kept by the chef de production
 // (right « Gérer les heures supplémentaires »): who may not do any, the
@@ -17,6 +19,11 @@ public sealed class OvertimeService(
     IAuditLog audit, TimeProvider clock, ClientInfo client)
 {
     public const int MaxLimitHours = 200;
+
+    // 0 = no limit: only when typed. An emptied field is refused, else it
+    // would take the limit away from everybody.
+    public static readonly RuleField LimitField = new("Limite d'heures sup. par personne et par mois", 0, MaxLimitHours, "heures (0 = sans limite)");
+
     private const int MaxReason = 200;
 
     private DateTime Now => clock.GetLocalNow().DateTime;
@@ -44,6 +51,7 @@ public sealed class OvertimeService(
         month = Overtime.MonthStart(month);
         var book = await BookAsync(month);
         var byDay = book.ByDay();
+        var unvalidated = book.UnvalidatedMinutes();
         // Status as of today in the current month, else at the month's end.
         var today = Shifts.ProductionDate(Now);
         var at = today >= month && today <= Overtime.MonthEnd(month) ? today : Overtime.MonthEnd(month);
@@ -57,7 +65,7 @@ public sealed class OvertimeService(
             var state = book.State(e.Id, at);
             if (!e.IsActive && days.Count == 0 && state.Ban == null)
                 continue;
-            rows.Add(new OvertimeRow(e, posting, days.Values.Sum(), days, state));
+            rows.Add(new OvertimeRow(e, posting, days.Values.Sum(), days, state, unvalidated.GetValueOrDefault(e.Id)));
         }
         return (book, rows
             .OrderByDescending(r => r.MonthMinutes)
@@ -71,11 +79,12 @@ public sealed class OvertimeService(
         return (await store.ListAsync()).OrderByDescending(d => d.CreatedAt).ToList();
     }
 
-    public async Task SetLimitAsync(Actor actor, int monthlyLimitHours)
+    public async Task SetLimitAsync(Actor actor, int? hours)
     {
         actor.Demand(Perm.HeuresSup);
-        if (monthlyLimitHours < 0 || monthlyLimitHours > MaxLimitHours)
-            throw new RuleViolationException($"La limite se donne en heures par mois, de 0 (sans limite) à {MaxLimitHours}.");
+        if (LimitField.Check(hours) is { } problem)
+            throw new RuleViolationException(problem);
+        var monthlyLimitHours = hours!.Value;
         var before = await RuleAsync();
         if (before.MonthlyLimitHours == monthlyLimitHours)
             return;
