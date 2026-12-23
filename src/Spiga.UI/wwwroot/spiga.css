@@ -2166,3 +2166,27 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .pt .pt-abs { max-width: none; min-width: 0; }
     .pt-pick-panel { max-width: calc(100vw - 48px); }
 }
+.notice.gaps { flex-wrap: wrap; align-items: center; }
+.notice.gaps > span { flex: 1 1 320px; }
+.notice.gaps details { flex: 1 1 100%; }
+.notice.gaps summary { cursor: pointer; font-weight: 700; min-height: 28px; }
+.notice.gaps p { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; max-height: 160px; overflow: auto; }
+/* Calendar: folded filters, days without a sheet, list by day on a phone. */
+.cal-more-filters { margin-bottom: 14px; }
+.cal-more-filters > summary { cursor: pointer; font-weight: 700; color: var(--accent-fg); min-height: 32px; padding: 6px 4px; }
+.cal-more-filters > .filters { margin-top: 6px; }
+.cal-dow { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-day:focus-visible, .cal th.sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cal-dayname { display: none; }
+.cal-gap { font-size: 11px; font-weight: 700; color: var(--warn); border: 1px dashed var(--warn); border-radius: 5px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlg .cal-dayline .cal-ev, .dlg .cal-gap { font-size: 13px; padding: 3px 8px; white-space: normal; }
+.cal-ev small { color: var(--fg2); }
+@media (max-width: 700px) {
+    .cal-month { overflow-x: visible; }
+    .cal-dow, .cal-day.out { display: none; }
+    .cal-weeks { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+    .cal-day { min-height: 44px; padding: 8px 10px; }
+    .cal-dayname { display: inline-block; margin-right: 5px; text-transform: capitalize; }
+    .cal-day-head b { font-size: 15px; }
+    .cal-ev, .cal-more, .cal-gap { font-size: 13px; padding: 3px 8px; }
+}
