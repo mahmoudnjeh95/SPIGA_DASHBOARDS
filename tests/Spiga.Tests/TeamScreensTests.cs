@@ -24,6 +24,32 @@ public class TeamScreensTests
         Assert.Equal(new[] { "Yankee", "Xavier", "Zoulou", "Bravo", "Alpha" }, PresenceCalendar.Sorted(entries).Select(e => e.Line.FullName));
     }
 
+    [Theory]
+    [InlineData(45, "45 min")]
+    [InlineData(13695, "228 h 15")]
+    [InlineData(17305 * 60 + 48, "17\u202F305 h 48")]
+    public void Hours_are_written_one_way(int minutes, string text)
+        => Assert.Equal(text, Overtime.Hours(minutes));
+
+    // The gap between the screen (every sheet) and the payroll file
+    // (validated sheets).
+    [Fact]
+    public void The_overtime_of_sheets_not_validated_is_known()
+    {
+        AttendanceSheet Sheet(int day, SheetStatus status, int extra)
+        {
+            var s = new AttendanceSheet { Id = day, ProductionDate = Day.AddDays(day), ShiftId = 1, Team = "Equipe B", Status = status };
+            s.Lines.Add(new AttendanceLine { EmployeeId = 1, FullName = "TRIKI Faez", HomeTeam = "Equipe B", Status = LineStatus.Present, EntryAt = s.Start, ExitAt = s.End.AddMinutes(extra) });
+            return s;
+        }
+        var sheets = new[] { Sheet(1, SheetStatus.Validee, 60), Sheet(2, SheetStatus.Brouillon, 205) };
+        var book = new OvertimeBook(Day, sheets, Array.Empty<OvertimeDecision>(), 0, new FakePlant());
+        Assert.Equal(265, book.MonthMinutes(1));
+        Assert.Equal(205, book.UnvalidatedMinutes()[1]);
+        var paid = PresenceCalendar.Entries(sheets.Where(s => s.Status == SheetStatus.Validee).ToList(), new FakePlant()).Sum(e => e.OvertimeMinutes);
+        Assert.Equal(paid, book.MonthMinutes(1) - book.UnvalidatedMinutes()[1]);
+    }
+
     [Fact]
     public void The_overtime_file_has_the_hours_of_the_screen()
     {

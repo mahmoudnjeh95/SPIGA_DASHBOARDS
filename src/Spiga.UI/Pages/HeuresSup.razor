@@ -91,8 +91,10 @@
             var rows = Shown();
             var all = _rows.Where(r => _team == "" || r.Posting?.Team == _team).ToList();
             var total = all.Sum(r => r.MonthMinutes);
+            // The payroll file has the validated sheets only: this is the gap.
+            var pending = all.Sum(r => r.UnvalidatedMinutes);
             <div class="row">
-                <KpiTile Label="Heures sup. du mois" Value="@Overtime.Hours(total)" Css="@(total == 0 ? "nd" : "")" Sub="@_month.ToString("MMMM yyyy", Fmt.French)" />
+                <KpiTile Label="Heures sup. du mois" Value="@Overtime.Hours(total)" Css="@(total == 0 ? "nd" : "")" Sub="@(_month.ToString("MMMM yyyy", Fmt.French) + (pending > 0 ? $" · dont {Overtime.Hours(pending)} non validées" : ""))" />
                 <KpiTile Label="Personnes" Value="@all.Count(r => r.MonthMinutes > 0).ToString()" Sub="ayant fait des heures sup." />
                 <KpiTile Label="Interdits" Value="@all.Count(r => r.State.Ban != null).ToString()" Sub="par le chef de production" />
                 <KpiTile Label="Limite atteinte" Value="@all.Count(r => r.State.Ban == null && r.State.LimitReached).ToString()"

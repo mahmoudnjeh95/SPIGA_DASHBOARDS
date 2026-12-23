@@ -215,6 +215,17 @@ public sealed class OvertimeBook
 
     public int MonthMinutes(int employeeId) => MonthTotal(_sheets, employeeId);
 
+    // The part of each person's month that comes from sheets not validated
+    // yet: in the figures of the screen, not in the payroll file.
+    public IReadOnlyDictionary<int, int> UnvalidatedMinutes()
+    {
+        var validated = new OvertimeBook(Month, _sheets.Where(s => s.Status == SheetStatus.Validee).ToList(), _decisions, LimitMinutes, _plant).ByDay();
+        return ByDay()
+            .Select(p => (p.Key, Minutes: p.Value.Values.Sum() - (validated.GetValueOrDefault(p.Key)?.Values.Sum() ?? 0)))
+            .Where(p => p.Minutes > 0)
+            .ToDictionary(p => p.Key, p => p.Minutes);
+    }
+
     // Before `sheet` (without it): what the chef sees next to the name.
     public OvertimeState State(int employeeId, DateTime date, AttendanceSheet? sheet = null)
         => new(MonthTotal(View(null, sheet), employeeId), LimitMinutes, Ban(employeeId, date), Derogation(employeeId, date));

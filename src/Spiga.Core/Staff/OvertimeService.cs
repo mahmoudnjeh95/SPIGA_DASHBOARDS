@@ -6,7 +6,9 @@ namespace Spiga.Core.Staff;
 
 // One person's overtime over a month (the chef de production's screen).
 public sealed record OvertimeRow(
-    Employee Employee, EmployeePosting? Posting, int MonthMinutes, IReadOnlyDictionary<DateTime, int> Days, OvertimeState State);
+    Employee Employee, EmployeePosting? Posting, int MonthMinutes, IReadOnlyDictionary<DateTime, int> Days, OvertimeState State,
+    // Of MonthMinutes: from sheets not validated yet.
+    int UnvalidatedMinutes = 0);
 
 // The rules of the heures supplémentaires, kept by the chef de production
 // (right « Gérer les heures supplémentaires »): who may not do any, the
@@ -44,6 +46,7 @@ public sealed class OvertimeService(
         month = Overtime.MonthStart(month);
         var book = await BookAsync(month);
         var byDay = book.ByDay();
+        var unvalidated = book.UnvalidatedMinutes();
         // Status as of today in the current month, else at the month's end.
         var today = Shifts.ProductionDate(Now);
         var at = today >= month && today <= Overtime.MonthEnd(month) ? today : Overtime.MonthEnd(month);
@@ -57,7 +60,7 @@ public sealed class OvertimeService(
             var state = book.State(e.Id, at);
             if (!e.IsActive && days.Count == 0 && state.Ban == null)
                 continue;
-            rows.Add(new OvertimeRow(e, posting, days.Values.Sum(), days, state));
+            rows.Add(new OvertimeRow(e, posting, days.Values.Sum(), days, state, unvalidated.GetValueOrDefault(e.Id)));
         }
         return (book, rows
             .OrderByDescending(r => r.MonthMinutes)
