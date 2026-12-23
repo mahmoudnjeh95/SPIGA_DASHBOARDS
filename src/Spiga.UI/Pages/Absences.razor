@@ -246,8 +246,7 @@
     {
         if (_r == null)
             return;
-        var sheets = _r.Sheets.Where(s => _team == null || s.Team == _team).ToList();
-        var bytes = PresenceReport.PayrollCsv(sheets, _r.Events, _r.FromDate, _r.ToDate);
+        var bytes = PresenceReport.PayrollCsv(_r.Sheets, _r.Events, Plant, _r.FromDate, _r.ToDate, _team);
         await JS.InvokeVoidAsync("spigaDownload", $"pointage-paie_{_r.FromDate:yyyyMMdd}-{_r.ToDate:yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(bytes));
     }
 }

@@ -138,19 +138,29 @@ public sealed class PresenceReport(
 
     // One row per employee: postes worked, hours, overtime, absences by
     // code, lateness, renforts. Semicolons and a BOM: Excel (French) opens it as is.
-    public static byte[] PayrollCsv(IReadOnlyList<AttendanceSheet> sheets, IReadOnlyList<PresenceEvent> events, DateTime from, DateTime to)
+    // sheets: every sheet of the period, never cut by team: the overtime of a
+    // day needs all the postes of the person. team keeps the people of that
+    // team, wherever they worked, as Heures sup. and the calendar do.
+    public static byte[] PayrollCsv(
+        IReadOnlyList<AttendanceSheet> sheets, IReadOnlyList<PresenceEvent> events, IPlantReferential plant, DateTime from, DateTime to, string? team = null)
     {
         var fr = CultureInfo.GetCultureInfo("fr-FR");
+        // The same calculation as the screens: time outside the poste, and whole
+        // postes on a rest day or as a second poste.
+        var overtimeOf = PresenceCalendar.Entries(sheets, plant)
+            .Where(e => team == null || e.Line.HomeTeam == team)
+            .GroupBy(e => e.Line.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.Sum(e => e.OvertimeMinutes) / 60);
         var sb = new StringBuilder();
         sb.AppendLine($"Pointage du {from:dd/MM/yyyy} au {to:dd/MM/yyyy}");
         sb.AppendLine("Employé;Fonction;Équipe;Postes travaillés;Heures travaillées;Heures supplémentaires;Absent (A);Maladie (M);Accident de travail (AT);Congé (C);Retards;Minutes de retard;Départs anticipés;Postes en renfort;Postes en remplacement");
-        var rows = sheets.SelectMany(s => s.Lines.Select(l => (s, l))).GroupBy(x => x.l.EmployeeId);
+        var rows = sheets.SelectMany(s => s.Lines.Where(l => team == null || l.HomeTeam == team).Select(l => (s, l))).GroupBy(x => x.l.EmployeeId);
         foreach (var g in rows.OrderBy(g => g.First().l.FullName, StringComparer.CurrentCultureIgnoreCase))
         {
             var last = g.OrderBy(x => x.s.ProductionDate).Last().l;
             var present = g.Where(x => x.l.Status == LineStatus.Present && x.l.EntryAt != null && x.l.ExitAt != null).ToList();
             var hours = present.Sum(x => (x.l.ExitAt!.Value - x.l.EntryAt!.Value).TotalHours);
-            var overtime = present.Sum(x => Math.Max(0, (x.s.Start - x.l.EntryAt!.Value).TotalHours) + Math.Max(0, (x.l.ExitAt!.Value - x.s.End).TotalHours));
+            var overtime = overtimeOf.GetValueOrDefault(g.Key);
             int Abs(AbsenceCode c) => g.Count(x => x.l.Status == LineStatus.Absent && x.l.Absence == c);
             var late = events.Where(e => e.EmployeeId == g.Key && e.Kind == PresenceEventKind.Retard).ToList();
             var cells = new[]
