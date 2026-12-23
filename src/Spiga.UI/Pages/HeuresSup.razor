@@ -1,6 +1,7 @@
 @page "/equipes/heures-sup"
 @inherits SpigaPage
 @inject OvertimeService Overtimes
+@inject IJSRuntime JS
 
 @* The chef de production's heures supplémentaires: how much each person did
    this month (from the pointage sheets), the monthly limit per person (who
@@ -25,6 +26,10 @@
                     ou un jour de repos de l'équipe (renfort). Un changement de poste à la place du sien n'en est pas.
                     Une personne <b>interdite</b>, ou qui a atteint la <b>limite du mois</b>, ne peut être pointée qu'aux heures de son poste.
                 </p>
+            </div>
+            <span class="sp"></span>
+            <div class="segs no-print">
+                <button type="button" class="bar" disabled="@_loading" @onclick="ExportAsync" title="Les personnes affichées : heures sup. du mois, limite, statut">@Icons.Svg("download")Exporter</button>
             </div>
         </div>
 
@@ -219,6 +224,10 @@
         });
         _loading = false;
     }
+
+    // The rows of the table as filtered.
+    private async Task ExportAsync()
+        => await JS.InvokeVoidAsync("spigaDownload", $"heures-sup_{_month:yyyyMM}.csv", "text/csv", Convert.ToBase64String(OvertimeCsv.Of(Shown(), _month, _limit)));
 
     private List<OvertimeRow> Shown() => _rows
         .Where(r => _team == "" || r.Posting?.Team == _team)
