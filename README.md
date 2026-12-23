@@ -38,7 +38,7 @@ with a fictional plant, up to this minute:
 ```powershell
 python database/seed.py            # first time; --reset to start again
 python database/seed.py --live     # then keep the lines producing (Ctrl+C)
-tools\run-dev.ps1 -Web             # or: seed if the data are old, start, live data
+tools\run-dev.ps1 -Web             # or: seed if there is no data yet, start, live data
 ```
 
 Stop the application first. `--out-dir DIR` writes elsewhere, `--days N`

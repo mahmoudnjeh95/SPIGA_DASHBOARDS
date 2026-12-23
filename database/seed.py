@@ -6,8 +6,8 @@ and up to this minute, so that every working screen has something to show:
     python database/seed.py --reset          # again, replacing the existing ones
     python database/seed.py --live           # then keep the lines producing
     python database/seed.py --out-dir DIR    # somewhere else
-    python database/seed.py --if-stale 48    # only if the data are older than
-                                             # 48 h or missing (run-dev.ps1)
+    python database/seed.py --if-missing     # only if there is no application
+                                             # database yet (run-dev.ps1)
 
   spiga_dashboards.db  the production (Stiavelli and Ricciarelli tables)
   spiga_suivi.db       the application (accounts, staff, pointage, planning,
@@ -32,6 +32,7 @@ import seed_staff
 from seed_production import Stop
 
 SQLITE_HEADER = b"SQLite format 3\0"
+OLD_HOURS = 48
 
 
 def refuse(message):
@@ -63,19 +64,22 @@ def check_existing(production, application, reset):
         refuse(f"{production} n'a pas été faite par ce script. Ajoutez --reset pour la remplacer.")
 
 
-def is_stale(production, application, hours):
-    if not os.path.exists(application) or not os.path.exists(production) or not seed_production.is_demo(production):
-        return True
+def warn_if_old(production):
+    """The data kept may be too old for the screens: say how to renew them."""
+    if not os.path.exists(production) or not seed_production.is_demo(production):
+        return
     conn = sqlite3.connect(production)
     last = conn.execute("SELECT MAX(tempo_fine) FROM produzione").fetchone()[0]
     conn.close()
-    return last is None or datetime.now() - plant.parse(last) >= timedelta(hours=hours)
+    if last is None or datetime.now() - plant.parse(last) >= timedelta(hours=OLD_HOURS):
+        print(f"Données de production anciennes (dernier relevé : {last or 'aucun'}). "
+              "Pour tout refaire, comptes et saisies compris : --reset (run-dev.ps1 : -Reseed).")
 
 
 def keep_copy(application):
     """The accounts and entries typed since the last seed, in case."""
     if os.path.exists(application):
-        copy = os.path.join(tempfile.gettempdir(), "spiga_suivi.before-reseed.db")
+        copy = os.path.join(tempfile.gettempdir(), f"spiga_suivi.before-reseed-{datetime.now():%Y%m%d-%H%M%S}.db")
         shutil.copy2(application, copy)
         print(f"Ancienne base de l'application gardée dans {copy}")
 
@@ -143,8 +147,8 @@ def summary(production, application, history):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reset", action="store_true", help="replace the existing databases")
-    parser.add_argument("--if-stale", type=float, metavar="H",
-                        help="do nothing if the last snapshot is younger than H hours, else as --reset (a copy of the application database is kept)")
+    parser.add_argument("--if-missing", action="store_true",
+                        help="do nothing if there is already an application database: its accounts and entries are kept")
     parser.add_argument("--live", action="store_true", help="then add a snapshot per line every minute (Ctrl+C stops)")
     parser.add_argument("--out-dir", default=plant.HERE, metavar="DIR", help="folder of the two files (default: database/)")
     parser.add_argument("--days", type=int, default=45, help="days of history, 20 to 120 (default 45)")
@@ -154,14 +158,15 @@ def main():
         parser.error("--days: 20 to 120")
     production = os.path.join(args.out_dir, plant.PRODUCTION_FILE)
     application = os.path.join(args.out_dir, plant.APPLICATION_FILE)
-    if args.if_stale is None or args.reset or is_stale(production, application, args.if_stale):
-        if args.if_stale is not None:
+    if args.if_missing and not args.reset and os.path.exists(application):
+        print(f"{application} : gardée, avec ses comptes et ses saisies.")
+        warn_if_old(production)
+    else:
+        if args.reset:
             check_folder(args.out_dir)
             keep_copy(application)
-        _, _, history = build(args.out_dir, args.days, args.seed, args.reset or args.if_stale is not None)
+        _, _, history = build(args.out_dir, args.days, args.seed, args.reset)
         summary(production, application, history)
-    else:
-        print(f"{production} : données récentes, gardées.")
     if args.live:
         import live_seed
         live_seed.run(production, application)

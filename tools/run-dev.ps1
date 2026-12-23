@@ -5,7 +5,7 @@
 #
 #   powershell -File tools\run-dev.ps1              # build, then run
 #   powershell -File tools\run-dev.ps1 -NoBuild
-#   powershell -File tools\run-dev.ps1 -Reseed      # new data first, even if recent
+#   powershell -File tools\run-dev.ps1 -Reseed      # new data first (replaces accounts and entries)
 #   powershell -File tools\run-dev.ps1 -Kiosk       # classic dashboard only
 #   powershell -File tools\run-dev.ps1 -Both        # sign-in shell AND kiosk dashboard, side by side
 #   powershell -File tools\run-dev.ps1 -Web         # browser host instead (http://localhost:5000)
@@ -24,11 +24,11 @@ Set-Location $root
 $python = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $python) { $python = (Get-Command py -ErrorAction Stop).Source }
 
-# Data for the day: the two databases are made again when they are missing or
-# when the last snapshot is over 48 h old (live_seed.py fills shorter gaps).
-# The application database replaced is kept in %TEMP%.
-$seed = if ($Reseed) { @('--if-stale', '0') } else { @('--if-stale', '48') }
-& $python -B database\seed.py @seed
+# The two databases are made when there is no application database yet. One
+# that exists holds the accounts and entries of this PC: only -Reseed replaces
+# it (a copy is kept in %TEMP%); old data are only told.
+$seed = if ($Reseed) { '--reset' } else { '--if-missing' }
+& $python -B database\seed.py $seed
 if ($LASTEXITCODE -ne 0) { throw 'database\seed.py failed: see above.' }
 
 if ($Web) {

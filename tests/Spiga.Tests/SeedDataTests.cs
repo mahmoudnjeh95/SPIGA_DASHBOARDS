@@ -363,4 +363,28 @@ SELECT COUNT(*) FROM (
 WHERE bags < 0 OR ABS(drift) > 5", new { from = DateTime.Now.AddMinutes(-100).ToString("yyyy-MM-dd HH:mm:ss") }));
         }
     }
+
+    // What tools/run-dev.ps1 runs at each start: the accounts and entries of
+    // the PC stay, however old the production data are.
+    [PythonFact]
+    public void A_dev_start_keeps_the_existing_application_database()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"spiga-seed-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var application = Path.Combine(folder, "spiga_suivi.db");
+            File.Copy(seed.ApplicationFile, application);
+            var before = File.ReadAllBytes(application);
+
+            var (code, output) = SeedData.Run("seed.py", "--if-missing", "--out-dir", folder);
+
+            Assert.True(code == 0, output);
+            Assert.Equal(before, File.ReadAllBytes(application));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 }
