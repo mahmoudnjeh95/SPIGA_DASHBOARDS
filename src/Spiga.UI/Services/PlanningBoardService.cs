@@ -664,13 +664,17 @@ public static class PlanningBoard
     // ---- times ----
 
     // "6", "06:30", "14h", "14h30" → that time of the day; null if not a time.
+    // "06:30:00" too: what Blazor hands over for a time field typed in; the
+    // board works in minutes, the seconds are dropped.
     public static DateTime? At(DateTime? date, string time)
     {
         var parts = (time ?? "").Trim().ToLowerInvariant().Replace('h', ':').Split(':');
-        if (parts.Length > 2 || !int.TryParse(parts[0], out var h) || h is < 0 or > 23)
+        if (parts.Length > 3 || !int.TryParse(parts[0], out var h) || h is < 0 or > 23)
             return null;
         var m = 0;
-        if (parts.Length == 2 && parts[1].Length > 0 && (!int.TryParse(parts[1], out m) || m is < 0 or > 59))
+        if (parts.Length >= 2 && parts[1].Length > 0 && (!int.TryParse(parts[1], out m) || m is < 0 or > 59))
+            return null;
+        if (parts.Length == 3 && (parts[1].Length == 0 || !decimal.TryParse(parts[2], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var sec) || sec >= 60))
             return null;
         return (date ?? DateTime.Today).Date.AddHours(h).AddMinutes(m);
     }
