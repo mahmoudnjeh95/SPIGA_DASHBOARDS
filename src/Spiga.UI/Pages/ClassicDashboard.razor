@@ -154,7 +154,7 @@ else
             <div class="dk-timer" title="@(_paused ? "Rotation en pause" : $"Diapositive suivante dans {Math.Max(0, (int)Math.Ceiling(_seconds - Math.Max(0, _elapsed)))} s")">
                 <i style="width:@((_seconds <= 0 ? 0 : Math.Clamp(_elapsed / _seconds * 100, 0, 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i>
             </div>
-            <select class="dk-goto" aria-label="Aller à une diapositive" value="@(_slides.Count == 0 ? "" : _slides[_index].Key)" @onchange="GoToAsync" disabled="@(_slides.Count == 0)">
+            <select class="input dk-goto" aria-label="Aller à une diapositive" value="@(_slides.Count == 0 ? "" : _slides[_index].Key)" @onchange="GoToAsync" disabled="@(_slides.Count == 0)">
                 @foreach (var group in SlideGroups)
                 {
                     <optgroup label="@group.Name">

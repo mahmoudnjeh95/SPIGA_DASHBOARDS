@@ -2141,3 +2141,7 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .dk-goto { flex: 1 1 100%; max-width: none; order: 5; }
 }
 .tv-tools { display: flex; align-items: center; gap: 8px; }
+/* line colours as text: darker in light, lighter in dark, to be readable */
+.dk-pline .pre, .dk-sgroup-head h3 { color: color-mix(in srgb, var(--lc, var(--accent)) 80%, #000); }
+.spiga-root[data-theme="dark"] :is(.dk-pline .pre, .dk-sgroup-head h3) { color: color-mix(in srgb, var(--lc, var(--accent)) 50%, #fff); }
+/* --- fin tableau de bord --- */
