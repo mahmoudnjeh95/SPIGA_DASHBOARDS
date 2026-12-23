@@ -38,6 +38,8 @@ public sealed class TeamRenameTests
                     VALUES ('Emballage', '2026-11-10', 1, @team, 'Couscous', 1, 'kg', 'r', 'Valide', 'x', '2026-01-01');
                 INSERT INTO PlanStopQualifications (MachineId, StopStart, StopEnd, ShiftDate, ShiftId, Team, CauseCode, IsManual, CreatedAt)
                     VALUES ('PC01', '2026-11-10', '2026-11-10', '2026-11-10', 1, @team, 'X', 0, '2026-11-10');", new { team });
+        // The connection goes back to the pool.
+        c.Execute("PRAGMA foreign_keys = ON");
     }
 
     private static long Named(IDbConnectionFactory f, string team, (string Table, string Column)[] columns)
@@ -119,6 +121,8 @@ public sealed class TeamRenameTests
     {
         using var app = new TestApp();
         using var live = new LiveDb(withLegacyTables: true);
+        using (var c0 = Open(live.Factory))
+            c0.Execute("UPDATE AppSharedSettings SET Json = @json", new { json = SharedSettings.Serialize(new AppSettings()) });
         Fill(app);
         var editor = await new SharedSettingsTests.Site(app, live).OpenAsync();
         editor.TeamNames[3] = "Equipe Alpha";
@@ -139,6 +143,8 @@ public sealed class TeamRenameTests
     {
         using var app = new TestApp();
         using var live = new LiveDb(withLegacyTables: true);
+        using (var c0 = Open(live.Factory))
+            c0.Execute("UPDATE AppSharedSettings SET Json = @json", new { json = SharedSettings.Serialize(new AppSettings()) });
         Fill(app);
         using (var c = Open(app.AppData))
             c.Execute(@"CREATE TABLE Parent (Id INTEGER PRIMARY KEY);
