@@ -2114,3 +2114,29 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .refreshed { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--fg3); font-variant-numeric: tabular-nums; }
 .page-live { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 2px; }
 .page-error { max-width: 640px; }
+
+/* --- tableau de bord --- */
+/* tables of the slides: wider than their card, they scroll inside it */
+.tbl-wrap { overflow-x: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.target-flag { margin-left: 6px; font-size: 11.5px; white-space: nowrap; vertical-align: middle; }
+/* the note above the slide for who writes it: it covers nothing */
+.dk-note.edit { position: static; margin-top: 0; flex-wrap: wrap; }
+.dk-note.edit textarea { flex: 1 1 240px; field-sizing: content; max-height: 9em; }
+.dk-note:not(.edit) p { flex: 1; }
+.dk-goto { max-width: 260px; }
+.dk-none { align-items: center; gap: 12px; }
+.dk-down { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dk-down > span { flex: 1 1 300px; }
+/* figures of a plant that no longer writes: never in the colours of live ones */
+.dk-old .dk-kpis, .dk-old .dk-mstats, .dk-old .dk-pline .chip, .dk-old .tbl-wrap, .dk-old .dk-charts { filter: grayscale(1); }
+.dk-old .dk-kpis .kpi { animation: none !important; }
+.dk-pline.clickable, .dk-stile.clickable { cursor: pointer; }
+.dk-stile.clickable:hover b, .dk-pline.clickable:hover h3 { text-decoration: underline; }
+.dk-filters-toggle { display: none; }
+@media (max-width: 700px) {
+    .dk-filters-toggle { display: inline-flex; align-self: flex-start; }
+    .dk-filters:not(.open) { display: none; }
+    .dk-dots { display: none; }
+    .dk-goto { flex: 1 1 100%; max-width: none; order: 5; }
+}

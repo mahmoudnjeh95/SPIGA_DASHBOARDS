@@ -362,3 +362,21 @@
 .tv-fit .dk-target b { font-size: min(64px, calc(42px * var(--k))); line-height: 1.15; }
 .tv-fit .dk-target div span { font-size: min(42px, calc(30px * var(--k))); line-height: 1.2; }
 .tv-fit .rs-target { font-size: calc(28px * var(--k)); padding: 5px 4px 6px; border-radius: 0 0 12px 12px; }
+
+/* age of the data, database down, target flags */
+.tv-fit .tv-bar .data-age { font-size: 28px; color: var(--fg); gap: 10px; white-space: nowrap; }
+.tv-fit .tv-bar .data-age .dot { width: 18px; height: 18px; }
+.tv-fit .tv-bar .data-age.warn { color: #92400E; } .tv-fit .tv-bar .data-age.bad { color: #B91C1C; }
+.tv-fit .dk-down { font-size: 30px; line-height: 1.2; padding: 10px 20px; border-radius: 18px; }
+.tv-fit .target-flag { font-size: calc(26px * var(--k)); }
+.tv-fit .dk-note { display: flex; align-items: center; }
+.tv-fit .dk-note-status { font-size: 28px; font-weight: 800; white-space: nowrap; }
+.tv-fit .dk-none .empty { font-size: 40px; }
+
+/* kiosk: the same slides, under a bar of buttons as large as they are */
+.tv-fit .kiosk-bar { min-height: 60px; flex-wrap: nowrap; }
+.tv-fit .kiosk-bar .bar { font-size: 24px; min-height: 56px; padding: 6px 22px; }
+.tv-fit .kiosk-bar .bar svg { width: 26px; height: 26px; }
+.tv-fit .tv-steps { display: inline-flex; gap: 8px; }
+.tv-fit .tv-steps .bar { font-size: 32px; font-weight: 800; min-width: 72px; min-height: 60px; justify-content: center; padding: 0 12px; }
+.tv-fit.kiosk .tv-bar .bar.small { font-size: 22px; min-height: 60px; }
