@@ -68,7 +68,10 @@ else
         </div>
         <span class="sp"></span>
         @* Not by itself: a form is open on this page. *@
-        <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="true" />
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="true" />
+        }
         <button type="button" class="bar acc" @onclick="StartManualAsync" disabled="@(_board == null)">+ Déclarer une panne</button>
     </div>
 

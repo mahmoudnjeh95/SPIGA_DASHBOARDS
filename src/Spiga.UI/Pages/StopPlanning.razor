@@ -26,6 +26,11 @@ else
         </div>
     </div>
 
+    @if (_linesOpen)
+    {
+        @* A click anywhere else closes the list. Out of the bar: its blur would keep it inside. *@
+        <div class="pb-lines-out" @onclick="() => _linesOpen = false"></div>
+    }
     <div class="filters">
         <div class="f">
             <span>Période</span>
@@ -50,8 +55,6 @@ else
                 <button type="button" class="bar small" aria-expanded="@(_linesOpen ? "true" : "false")" @onclick="() => _linesOpen = !_linesOpen">Lignes (@(_machines.Count - Hidden.Count(id => _machines.Any(m => m.MachineId == id)))/@_machines.Count) ▾</button>
                 @if (_linesOpen)
                 {
-                @* A click anywhere else closes the list. *@
-                <div class="pb-lines-out" @onclick="() => _linesOpen = false"></div>
                 <div class="pb-lines-pop card">
                     <div class="pb-lines-all">
                         <button type="button" class="link" @onclick="() => ShowAllAsync(true)">Toutes</button> ·
@@ -70,7 +73,10 @@ else
             </div>
         </div>
         <span class="sp"></span>
-        <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(_editor != Editor.None || _picked != null)" />
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(_editor != Editor.None || _picked != null)" />
+        }
         <button type="button" class="bar small" title="Planifier une maintenance" @onclick="() => AskNewEventAsync(SlotKind.Maintenance)" disabled="@(_data == null)">+ Maintenance</button>
         <button type="button" class="bar small" title="Planifier un arrêt (pas de commande, jour férié…)" @onclick="() => AskNewEventAsync(SlotKind.PlannedStop)" disabled="@(_data == null)">+ Arrêt planifié</button>
         <button type="button" class="bar small acc" @onclick="AskNewPlanAsync" disabled="@(_data == null)">+ Règle préventive</button>

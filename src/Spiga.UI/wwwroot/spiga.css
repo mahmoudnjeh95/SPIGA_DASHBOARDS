@@ -2116,6 +2116,7 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .page-error { max-width: 640px; }
 
 /* --- maintenance --- */
+.kpi .s.parts > .st-change { font-size: 12px; font-weight: 400; color: var(--fg3); white-space: normal; }
 .st-delta { font-weight: 700; }
 .st-delta.bad { color: var(--bad); } .st-delta.ok { color: var(--ok); }
 /* The form or the panel brought into view by the keyboard focus: under the

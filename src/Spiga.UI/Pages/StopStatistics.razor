@@ -69,7 +69,10 @@ else
             </label>
         </div>
         <span class="sp"></span>
-        <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Seconds="300" />
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Seconds="300" />
+        }
     </div>
 
     <Flash Error="@Error" />
@@ -309,7 +312,7 @@ else
     }
 
     // "▲ 12 %" in the colour of what it means (more stops is bad).
-    private static RenderFragment Change(StatTile t) => @<text><span class="st-delta @t.DeltaCss">@t.Delta</span> · @t.Hint</text>;
+    private static RenderFragment Change(StatTile t) => @<span class="st-change"><span class="st-delta @t.DeltaCss">@t.Delta</span> · @t.Hint</span>;
 
     private Task SetPeriodAsync(int days)
     {

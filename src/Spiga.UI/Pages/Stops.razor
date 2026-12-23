@@ -80,7 +80,10 @@ else
             }
         </div>
         <span class="sp"></span>
-        <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(!FollowsNow)" />
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(!FollowsNow)" />
+        }
         @if (CanExport)
         {
             <button type="button" class="bar acc" @onclick="SheetAsync" disabled="@(_loading || _shown.Count == 0)"
