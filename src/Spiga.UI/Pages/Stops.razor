@@ -196,6 +196,8 @@ else
         return await Refresh(async () =>
         {
             await ReadAsync(++_version);
+            // Drawn again here: AutoRefresh only draws itself.
+            StateHasChanged();
             // Said by the timer: the figures shown stay.
             if (_list?.ProductionError is { } down)
                 throw new InvalidOperationException(down);
