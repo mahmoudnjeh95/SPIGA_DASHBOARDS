@@ -137,7 +137,7 @@ test.describe('lockout', () => {
     await page.click('button[role=tab]:has-text("Utilisateurs")');
     await page.locator('tr', { hasText: 'e2e.lock' }).locator('button').first().click();
     await page.click('button:has-text("Débloquer")');
-    await expect(page.locator('.notice').first()).toBeVisible();
+    await expect(page.locator('.toast.ok')).toBeVisible();
 
     await submitLogin(victim, 'e2e.lock', temp);
     await expect(victim.locator('#pwd-new')).toBeVisible();

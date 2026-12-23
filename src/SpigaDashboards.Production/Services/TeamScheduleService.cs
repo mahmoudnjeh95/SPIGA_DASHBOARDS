@@ -49,20 +49,6 @@ public class TeamScheduleService
 
     public const string NoTeam = "Sans équipe";
 
-    public string GetTeamForShift(DateTime shiftDate, int shiftId)
-    {
-        var rotation = _settings.TeamRotation;
-        var cycleLength = rotation.Pattern.Count == 0 ? 0 : rotation.Pattern.Max(p => p.CycleDay) + 1;
-        if (cycleLength <= 0)
-            return "";
-
-        var daysSinceStart = (int)(shiftDate.Date - rotation.RotationStartDate.Date).TotalDays;
-        var cycleDay = ((daysSinceStart % cycleLength) + cycleLength) % cycleLength;
-
-        var entry = rotation.Pattern.FirstOrDefault(p => p.CycleDay == cycleDay && p.ShiftId == shiftId);
-        if (entry is null || entry.TeamIndex < 0 || entry.TeamIndex >= rotation.TeamNames.Length)
-            return "";
-
-        return rotation.TeamNames[entry.TeamIndex];
-    }
+    // By the rotation in force that day (TeamRotationSettings.Earlier).
+    public string GetTeamForShift(DateTime shiftDate, int shiftId) => _settings.TeamRotation.TeamOn(shiftDate, shiftId);
 }

@@ -67,6 +67,9 @@ public class SharedSettings
             settings.MachineWeightBands = MachineWeightBands;
         settings.PlannedBreaks = PlannedBreaks;
         settings.StopThresholdMinutes = StopThresholdMinutes;
+        // null = saved by a PC that does not know the earlier rotations: they
+        // are not forgotten.
+        TeamRotation.Earlier ??= settings.TeamRotation.Earlier;
         settings.TeamRotation = TeamRotation;
         settings.DataStartDate = DataStartDate;
         if (Slides != null)
@@ -86,7 +89,29 @@ public class SharedSettings
         DashboardLine.Upgrade(settings.DashboardLines, settings.WebSlides);
     }
 
-    public static string Serialize(AppSettings settings) => JsonSerializer.Serialize(From(settings));
+    // What an older version did not save, taken from the settings in use, as
+    // ApplyTo leaves it.
+    public SharedSettings CompletedWith(AppSettings settings)
+    {
+        MachineTrsTolerances ??= settings.MachineTrsTolerances;
+        MachineWeightBands ??= settings.MachineWeightBands;
+        Slides ??= settings.Slides;
+        SlideDurationSeconds ??= settings.SlideDurationSeconds;
+        Colors ??= settings.Colors;
+        StopTicker ??= settings.StopTicker;
+        DashboardLines ??= settings.DashboardLines;
+        WebSlides ??= settings.WebSlides;
+        ShowWebStopAlerts ??= settings.ShowWebStopAlerts;
+        TeamRotation.Earlier ??= settings.TeamRotation.Earlier;
+        return Clone();
+    }
+
+    // A copy of its own: changing it changes nothing in use.
+    public SharedSettings Clone() => Deserialize(ToJson())!;
+
+    public string ToJson() => JsonSerializer.Serialize(this);
+
+    public static string Serialize(AppSettings settings) => From(settings).ToJson();
 
     public static SharedSettings? Deserialize(string json)
     {
