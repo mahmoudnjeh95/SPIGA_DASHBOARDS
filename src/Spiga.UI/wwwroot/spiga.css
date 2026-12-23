@@ -2301,3 +2301,4 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 /* Règles: the fields of Paramètres; a value refused is outlined. */
 .settings-t .rule-n { width: 92px; text-align: right; margin: 2px 4px; }
 .settings-t .input[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
+.cal .cal-sum { white-space: nowrap; }

@@ -336,7 +336,7 @@
                                         <td class="cal-sum">@r.Entries.Count(e => e.Kinds.Contains(CalKind.Retard))</td>
                                         <td class="cal-sum">@r.Entries.Count(e => e.Kinds.Contains(CalKind.A) || e.Kinds.Contains(CalKind.M) || e.Kinds.Contains(CalKind.AT))</td>
                                         <td class="cal-sum">@r.Entries.Count(e => e.Kinds.Contains(CalKind.C))</td>
-                                        <td class="cal-sum nowrap">@Hours(r.Entries.Sum(e => e.WorkedHours) * 60)</td>
+                                        <td class="cal-sum">@Hours(r.Entries.Sum(e => e.WorkedHours) * 60)</td>
                                     </tr>
                                     @if (_sel is { } sel && sel.Id == r.Id)
                                     {
