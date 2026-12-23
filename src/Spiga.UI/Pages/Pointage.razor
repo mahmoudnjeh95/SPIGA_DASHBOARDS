@@ -1,5 +1,6 @@
 @page "/saisie/pointage"
 @inherits SpigaPage
+@implements IDisposable
 @inject AttendanceService Attendance
 @inject StaffService Staff
 @inject PlantData Plant
@@ -576,6 +577,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Session.Changed += OnSessionChanged;
         _date = Attendance.Today;
         await StartAsync();
     }
@@ -584,6 +586,28 @@
     {
         if (!_started)
             await StartAsync();
+    }
+
+    // The account was read again (every minute): its team may be renamed.
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Session.Actor == null || Session.IsLocked)
+            return;
+        if (FollowTeamName() && !Dirty && !_correcting)
+            await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+
+    // The team of the open sheet was renamed in Paramètres meanwhile: the
+    // sheet follows, with what is typed in it.
+    private bool FollowTeamName()
+    {
+        if (_sheet == null || Plant.Teams.Contains(_sheet.Team, StringComparer.OrdinalIgnoreCase))
+            return false;
+        _sheet.Team = Plant.TeamOnShift(_sheet.ProductionDate, _sheet.ShiftId);
+        return true;
     }
 
     private async Task StartAsync()
@@ -1169,6 +1193,7 @@
         if (_sheet == null)
             return false;
         _confirm = false;
+        FollowTeamName();
         var ok = await Run(() => Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null),
             validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
         if (ok)

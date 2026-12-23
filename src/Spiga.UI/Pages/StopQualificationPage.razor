@@ -204,6 +204,7 @@ else
     // The times of a panne declared before are being changed (_manual too).
     private QualRow? _editing;
     private bool _saving;
+    private string? _boardTeam;
     private ElementReference _formTitle;
     private bool _showForm;
 
@@ -219,6 +220,7 @@ else
     {
         if (!NativePages.IsAllowed(Session.Actor, NativePage.StopQualification))
             return;
+        Session.Changed += OnSessionChanged;
         if (Ui.Qualification is { } kept)
             (_days, _machine, _team, _onlyOpen) = (kept.Days, kept.MachineId, kept.Team, kept.OnlyOpen);
         if (AskedMachine is { Length: > 0 } asked && DateTime.TryParse(AskedStart, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start))
@@ -232,6 +234,18 @@ else
         if (Selected != null && AskedStart != null)
             _showForm = true;
     }
+
+    // A team renamed in Paramètres while the page is open: the list is read
+    // again under the new name, what is typed stays.
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_board == null || Session.Actor == null || Session.IsLocked || _boardTeam == Actor.Team && (_team == null || Qual.Teams.Contains(_team)))
+            return;
+        if (_team != null && !Qual.Teams.Contains(_team))
+            _team = null;
+        await RefreshAsync();
+        StateHasChanged();
+    });
 
     // Below the list on a narrow screen: brought into view, and the keyboard
     // with it, once the form is drawn.
@@ -251,6 +265,7 @@ else
 
     public void Dispose()
     {
+        Session.Changed -= OnSessionChanged;
         _reading?.Cancel();
         _reading?.Dispose();
     }
@@ -297,6 +312,7 @@ else
         if (version != _version)
             return;
         _board = board;
+        _boardTeam = actor.Team;
         _readAt = Now;
         Recount();
         _checked.RemoveWhere(k => board.All.All(r => r.Key != k));
