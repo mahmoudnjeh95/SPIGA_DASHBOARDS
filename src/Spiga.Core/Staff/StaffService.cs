@@ -233,7 +233,7 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         var lines = await store.ListLinesAsync();
         var line = id == 0 ? new ProductionLine() : lines.FirstOrDefault(l => l.Id == id)
             ?? throw new RuleViolationException("Ligne introuvable (supprimée entre-temps ?).");
-        var before = id == 0 ? null : $"{line.Name} : {string.Join(", ", line.Machines)}";
+        var before = id == 0 ? null : Describe(line);
         name = (name ?? "").Trim();
         if (name.Length == 0 || name.Length > 40)
             throw new RuleViolationException("Donnez un nom à la ligne (40 caractères au plus).");
@@ -254,9 +254,11 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         line.Machines = chosen.OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList();
         line.IsActive = isActive;
         line.Id = await store.SaveLineAsync(line);
-        await Write(actor, AuditActions.LineSaved, $"Ligne {line.Name}", "", before, $"{line.Name} : {string.Join(", ", line.Machines)}");
+        await Write(actor, AuditActions.LineSaved, $"Ligne {line.Name}", "", before, Describe(line));
         return line;
     }
+
+    private static string Describe(ProductionLine l) => $"{l.Name} : {string.Join(", ", l.Machines)}{(l.IsActive ? "" : " (inactive)")}";
 
     public async Task DeleteLineAsync(Actor actor, int id)
     {
