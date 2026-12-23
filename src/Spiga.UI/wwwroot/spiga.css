@@ -2114,3 +2114,16 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .refreshed { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--fg3); font-variant-numeric: tabular-nums; }
 .page-live { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 2px; }
 .page-error { max-width: 640px; }
+
+/* --- teams (Pointage, Heures sup., Absences, Calendrier, Polyvalence, Règles) --- */
+/* Overtime per person: lying bars, the limit as a red line. */
+.hs-bars { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 4px 28px; }
+.hs-bars li { display: grid; grid-template-columns: minmax(0, 170px) minmax(60px, 1fr) 74px; align-items: center; gap: 10px; min-height: 26px; font-size: 13px; }
+.hs-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-bar { position: relative; height: 12px; border-radius: 6px; background: var(--soft); }
+.hs-bar i { display: block; height: 100%; border-radius: 6px; background: var(--bar); }
+.hs-bar i.warn { background: var(--warn); }
+.hs-bar i.bad { background: var(--bad); }
+.hs-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--bad); }
+.hs-bar-v { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hs-gauge { display: inline-block; width: 80px; overflow: hidden; vertical-align: middle; }
