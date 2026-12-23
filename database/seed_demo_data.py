@@ -176,10 +176,19 @@ def bags_of(rnd, cfg, minutes):
     return max(0, int(cfg["rate"] * cfg["speed"] * rnd.uniform(0.93, 1.05) * minutes))
 
 
+def some_of(rnd, share):
+    """A whole number of bags averaging `share` (0.4 bag = 1 bag 4 times out of
+    10): rounding down gave no rejected bag at all on 1-minute snapshots."""
+    return int(share + rnd.random())
+
+
 def add_bags(rnd, counters, bags):
-    under = int(bags * rnd.uniform(0.002, 0.008))
-    over = int(bags * rnd.uniform(0.002, 0.007))
-    indet = int(bags * rnd.uniform(0, 0.0008))
+    under = some_of(rnd, bags * rnd.uniform(0.002, 0.008))
+    over = some_of(rnd, bags * rnd.uniform(0.002, 0.007))
+    indet = some_of(rnd, bags * rnd.uniform(0, 0.0008))
+    under, over, indet = min(under, bags), min(over, bags), min(indet, bags)
+    if under + over + indet > bags:
+        under = over = indet = 0
     counters["sotto"] += under
     counters["sopra"] += over
     counters["indet"] += indet

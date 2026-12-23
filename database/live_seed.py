@@ -111,8 +111,12 @@ class Line:
             self.running = False
         bags = int(nominal * self.efficiency * rnd.uniform(0.85, 1.08) * minutes) if self.running else 0
         if bags:
-            under, over = int(bags * rnd.uniform(0.002, 0.012)), int(bags * rnd.uniform(0.002, 0.010))
-            indet = int(bags * rnd.uniform(0, 0.001))
+            # + random(): rounded down, a 1-minute snapshot never had a rejected bag.
+            under = int(bags * rnd.uniform(0.002, 0.012) + rnd.random())
+            over = int(bags * rnd.uniform(0.002, 0.010) + rnd.random())
+            indet = int(bags * rnd.uniform(0, 0.001) + rnd.random())
+            if under + over + indet > bags:
+                under = over = indet = 0
             c = self.c
             c["sotto"] += under; c["sopra"] += over; c["indet"] += indet
             c["ok"] += bags - under - over - indet; c["tot"] += bags
