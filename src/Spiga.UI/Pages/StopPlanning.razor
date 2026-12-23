@@ -393,7 +393,12 @@ else
         }
     }
 
-    private Task<bool> RefreshAsync() => Refresh(() => ReadAsync(++_version));
+    // Drawn again here: AutoRefresh only draws itself.
+    private Task<bool> RefreshAsync() => Refresh(async () =>
+    {
+        await ReadAsync(++_version);
+        StateHasChanged();
+    });
 
     private async Task ReadAsync(int version)
     {

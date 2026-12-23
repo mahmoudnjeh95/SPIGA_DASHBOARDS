@@ -71,7 +71,7 @@ public class StopRulesTests
             Row("CC01", short1.StopStart, short1.StopEnd.AddMinutes(5), q: saved[0]),
             Row("CC01", Day.AddHours(20).AddMinutes(40), Day.AddHours(21), run: short1.StopStart),
         };
-        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, saved, Day, Day.AddDays(1));
+        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, saved, Day, Day.AddDays(1), Day.AddHours(14).AddMinutes(20));
 
         Assert.Equal(Text(before), Text(await planning.GetQualificationsAsync(Day, Day.AddDays(1))));
         Assert.Null(rows[1].Qualification);
@@ -94,7 +94,7 @@ public class StopRulesTests
             Row("CC01", Day.AddHours(14), Day.AddHours(14).AddMinutes(20), run: start, live: true, team: "Equipe A"),
             Row("PC01", start, Day.AddHours(13).AddMinutes(58), live: true, q: saved.First(q => q.MachineId == "PC01")),
         };
-        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, saved, Day, Day.AddDays(1));
+        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, saved, Day, Day.AddDays(1), Day.AddHours(14).AddMinutes(20));
 
         var after = await planning.GetQualificationsAsync(Day, Day.AddDays(1));
         var cc = after.Where(q => q.MachineId == "CC01").ToList();
@@ -108,8 +108,87 @@ public class StopRulesTests
         Assert.Contains(await app.AuditAsync(), e => e.UserLogin == "automatique");
         // Opened again: nothing more.
         var text = Text(after);
-        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, saved, Day, Day.AddDays(1));
+        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, saved, Day, Day.AddDays(1), Day.AddHours(14).AddMinutes(20));
         Assert.Equal(text, Text(await planning.GetQualificationsAsync(Day, Day.AddDays(1))));
+    }
+
+    // ---------- R1: a stop still running in a planned slot ----------
+
+    private static MaintenanceEvent Slot(DateTime start, DateTime end, SlotKind kind = SlotKind.PlannedStop, string task = "Nettoyage planifié")
+        => new() { MachineId = "CC04", Kind = kind, Task = task, PlannedStart = start, DurationMinutes = (int)(end - start).TotalMinutes };
+
+    [Fact]
+    public void The_slot_of_a_stop_follows_the_other_screens_while_it_runs()
+    {
+        var (start, now) = (Day.AddHours(14), Day.AddHours(15));
+        MaintenanceEvent? Of(bool live, DateTime at, params MaintenanceEvent[] slots) => StopRules.SlotOf("CC04", start, at, live, slots, at);
+
+        var cleaning = Slot(start.AddMinutes(30), Day.AddHours(16));
+        // In the slot right now, even if the stop began before it (OngoingStopService says so too).
+        Assert.Same(cleaning, Of(true, now, cleaning));
+        Assert.Null(StopRules.SlotOf("CC01", start, now, true, new[] { cleaning }, now));
+        // Not begun, or over with the line still stopped: a cause is needed.
+        Assert.Null(Of(true, now, Slot(Day.AddHours(15.5), Day.AddHours(16))));
+        Assert.Null(Of(true, now, Slot(start, now)));
+        // A planned stop before a maintenance.
+        Assert.Same(cleaning, Of(true, now, Slot(start, Day.AddHours(16), SlotKind.Maintenance), cleaning));
+        // Finished: 80 % of it.
+        Assert.Null(Of(false, now, cleaning));
+        Assert.NotNull(Of(false, now, Slot(start.AddMinutes(12), now)));
+    }
+
+    [Fact]
+    public async Task A_stop_running_in_a_planned_slot_is_explained_and_nothing_is_saved_before_its_end()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var planning = new PlanningRepository(app.AppData, live.Factory) { Author = Author };
+        await planning.SaveEventAsync(Slot(Day.AddHours(13), Day.AddHours(16)));
+        var now = Day.AddHours(15);
+        // Over two postes: the first piece is over, the stop is not.
+        List<QualRow> Rows(bool running) => new()
+        {
+            Row("CC04", Day.AddHours(13), Day.AddHours(14)),
+            Row("CC04", Day.AddHours(14), now, run: Day.AddHours(13), live: running, team: "Equipe A"),
+        };
+        Task<List<StopQualification>> Saved() => planning.GetQualificationsAsync(Day, Day.AddDays(1));
+
+        var rows = Rows(true);
+        Assert.Equal(0, await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, await Saved(), Day, now, now));
+        Assert.Empty(await Saved());
+        var board = new QualBoard { All = rows };
+        Assert.Equal((0, 0d, 100d), (board.View(null, true).OpenCount, board.View(null, true).OpenMinutes, board.View(null, true).Rate));
+        Assert.Empty(board.View(null, true).Rows);
+        Assert.All(board.View(null, false).Rows, r => Assert.Equal("Arrêt planifié · Nettoyage planifié", r.CauseLabel));
+
+        // Ended: saved, once per poste.
+        rows = Rows(false);
+        Assert.Equal(2, await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, await Saved(), Day, now, now));
+        Assert.All(await Saved(), q => Assert.Equal("NOPLAN", q.CauseCode));
+
+        // The slot over and the line still stopped: « sans cause » again, as on the other screens.
+        now = Day.AddHours(17);
+        rows = new() { Row("CC04", Day.AddHours(16.5), now, live: true) };
+        await StopQualificationService.GiveAutomaticCausesAsync(planning, rows, new(), Day, now, now);
+        Assert.Equal(1, new QualBoard { All = rows }.View(null, true).OpenCount);
+    }
+
+    // ---------- R3: the stop of a link ----------
+
+    [Fact]
+    public void A_stop_that_is_not_in_the_list_is_never_replaced_by_another()
+    {
+        var at = Day.AddHours(17);
+        var (mine, other) = (Row("CC01", at, at.AddMinutes(20)), Row("CC01", Day.AddHours(11), Day.AddHours(12)));
+        var rows = new[] { other, mine };
+        Assert.Same(mine, QualBoard.Find(rows, "CC01", at));
+        // Its start read again, a reading later.
+        Assert.Same(mine, QualBoard.Find(rows, "CC01", at.AddMinutes(-1)));
+        Assert.Null(QualBoard.Find(rows, "CC01", at.AddMinutes(10)));
+        Assert.Null(QualBoard.Find(rows, "CC02", at));
+        Assert.Null(QualBoard.Find(rows, "", default));
+        // The poste before: another team's stop, however close.
+        Assert.Null(QualBoard.Find(new[] { Row("CC01", Day.AddHours(14), Day.AddHours(15)) }, "CC01", Day.AddHours(13).AddMinutes(58)));
     }
 
     // ---------- the own team only ----------

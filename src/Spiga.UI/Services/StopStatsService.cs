@@ -235,10 +235,8 @@ public sealed class StopStatsService(
             // The rest of a long stop qualified on an earlier poste.
             if (matched.Any(m => !m.Value.IsManual && m.Key.MachineId == s.MachineId && m.Key.RunStart == s.RunStart && m.Key.Start < s.Start))
                 return true;
-            // Covered by a planned stop or maintenance slot.
-            var length = (s.End - s.Start).TotalMinutes;
-            return !s.IsLive && length > 0 && slots.Any(e => e.MachineId == s.MachineId
-                && (Min(e.ActualEnd, s.End) - Max(e.PlannedStart, s.Start)).TotalMinutes >= 0.8 * length);
+            // In a planned stop or maintenance slot.
+            return StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, now) != null;
         }
 
         var open = stops.Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team) && !HasCause(s)).ToList();
@@ -305,8 +303,6 @@ public sealed class StopStatsService(
     // More stops is bad, fewer is good.
     private static string? DeltaCss(double cur, double prev) => prev <= 0 ? null : cur > prev ? "bad" : "ok";
 
-    private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
-    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
 
     private static int SectorOrder(string sector) => sector switch
     {
