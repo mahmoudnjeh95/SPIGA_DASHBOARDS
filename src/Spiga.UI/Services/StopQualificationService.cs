@@ -105,11 +105,8 @@ public sealed class StopQualificationService(
                 ShiftDate = s.ShiftDate, ShiftId = s.ShiftId, Team = s.Team, Minutes = s.NetMinutes,
                 IsNoData = s.IsMostlyNoData, IsLive = s.IsLive, Qualification = matched.GetValueOrDefault(s),
             }));
-            // Not the reader's doing: the audit trail must not say so.
-            planning.Author = AutoAuthor;
-            await FollowLongStopsAsync(planning, rows, saved);
-            // Every team's stops get their calendar cause; the list shows the chosen team's.
-            var auto = await QualifyFromCalendarAsync(planning, rows, saved, from, to);
+            // Every team's stops, the list shows the chosen team's.
+            var auto = await GiveAutomaticCausesAsync(planning, rows, saved, from, to);
             if (auto > 0)
                 AppLogger.Log($"Qualification des arrêts : {auto} arrêt(s) qualifié(s) par le calendrier");
             // Pannes declared by hand (and causes whose stop the counter no longer shows).
@@ -418,6 +415,17 @@ public sealed class StopQualificationService(
         => row.IsManual
             ? board.All.Where(r => r.MachineId == row.MachineId && r.RunStart == row.RunStart && r.IsManual).Append(row).Distinct()
             : board.All.Where(r => r.MachineId == row.MachineId && r.RunStart == row.RunStart && !r.IsManual).Append(row).Distinct();
+
+    // What opening the page writes, and nothing else: the postes a long stop
+    // ran into, the end of the stops still going on, the causes of the
+    // calendar. saved: every cause of these lines around the period.
+    public static async Task<int> GiveAutomaticCausesAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved, DateTime from, DateTime to)
+    {
+        // Not the reader's doing: the audit trail must not say so.
+        planning.Author = AutoAuthor;
+        await FollowLongStopsAsync(planning, rows, saved);
+        return await QualifyFromCalendarAsync(planning, rows, saved, from, to);
+    }
 
     // A long stop qualified on one of its postes: the postes it ran into
     // since then get the same cause, and a stop still going on keeps its end
