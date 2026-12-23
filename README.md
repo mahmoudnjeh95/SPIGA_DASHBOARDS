@@ -227,12 +227,14 @@ Utilisateurs et rôles, without a developer.
   meantime is refused) and writes a revision, shown as the entry's history
   on the screens; the audit trail also keeps who, when, which PC, old and
   new value. Packaging waste is entered per machine; product waste per
-  sector (needs a scope over the whole sector). Without "Saisir pour un
+  sector (needs a scope over the whole sector: platforms must hold every
+  machine of it). Without "Saisir pour un
   autre poste", a user enters for their team's current (or just ended)
   poste only. Saisie › Saisies à valider lists every open entry. The entry
   form is checked while typing (number format, at most 3 decimals, > 0 and
   ≤ 100 t, missing fields, "Autre" needs a comment); it cannot be sent
-  incomplete, and a quantity far above the usual must be confirmed.
+  incomplete, and a quantity far above the usual, or in tonnes, is asked
+  once before it is saved.
 * Mon poste (the operator's home, right "Saisir les déchets emballage"):
   his team's poste with each of his machines live (state, ongoing stop and
   its cause, product, bags, speed, TRS, waste of the poste), refreshed every

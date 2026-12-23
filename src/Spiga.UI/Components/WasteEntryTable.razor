@@ -12,9 +12,9 @@
 @if (_validatable.Count > 1)
 {
     <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
-        <button type="button" class="bar acc small" @onclick="ValidateAllAsync"
+        <button type="button" class="bar acc small" disabled="@_busy" @onclick="ValidateAllAsync"
                 title="Valide les saisies telles qu'affichées ; une saisie modifiée entre-temps n'est pas validée">
-            @(_validatable.Count == 1 ? "Valider la saisie affichée" : $"Valider les {_validatable.Count} saisies affichées")
+            Valider les @_validatable.Count saisies affichées (@Fmt.Kg(_validatable.Sum(e => e.QuantityKg)))
         </button>
     </div>
 }
@@ -25,7 +25,9 @@
 }
 else
 {
-    <div class="scroll">
+    @* On a narrow screen each entry becomes a card (spiga.css, « Déchets »):
+       data-l is the title the cell shows there. *@
+    <div class="scroll waste-list">
         <table class="t">
             <thead>
                 <tr>
@@ -41,25 +43,31 @@ else
                 @foreach (var e in Entries)
                 {
                     <tr class="@(EditingId == e.Id ? "sel" : "") @(e.Status == WasteStatus.Annulee ? "cancelled" : "")">
-                        <td class="n">@e.Id<small>v@(e.Version)</small></td>
+                        <td class="n" data-l="N°">@e.Id<small>v@(e.Version)</small></td>
                         @if (ShowPoste)
                         {
-                            <td class="nowrap">@e.ProductionDate.ToString("dd/MM/yyyy")<small>@Shifts.Label(e.ShiftId) · @e.Team</small></td>
+                            <td class="nowrap" data-l="Date · poste">@e.ProductionDate.ToString("dd/MM/yyyy")<small>@Shifts.Label(e.ShiftId) · @e.Team</small></td>
                         }
-                        <td class="q">
-                            @(e.MachineId != null ? Plant.NameOf(e.MachineId) : Sectors.Label(e.Sector))
+                        <td class="q" data-l="@(e.MachineId == null ? "Secteur" : "Machine")">
+                            @Place(e)
                             <small>@(ShowPoste ? (e.Kind == WasteKind.Emballage ? "Emballage · " : "Produit · ") : "")@(e.MachineId == null ? (ShowPoste ? "secteur" : "") : Sectors.Label(e.Sector))</small>
                         </td>
-                        <td class="r q nowrap">@Fmt.Num(e.Quantity, e.Quantity % 1 == 0 ? 0 : 2) @e.Unit</td>
-                        <td class="n q">
+                        <td class="r q nowrap" data-l="Quantité">
+                            @e.Quantity.ToString("#,0.###", Fmt.French)@(Fmt.Nbsp)@e.Unit
+                            @if (IsUnusual(e))
+                            {
+                                <small class="warn" title="Au-delà de @Fmt.Kg(WasteFormCheck.UnusualKg(e.Kind))">inhabituelle</small>
+                            }
+                        </td>
+                        <td class="n q" data-l="Motif">
                             @e.Reason
                             @if (!string.IsNullOrWhiteSpace(e.Comment))
                             {
                                 <small>@e.Comment</small>
                             }
                         </td>
-                        <td class="n">@e.CreatedBy<small>@e.CreatedAt.ToString("dd/MM HH:mm")</small></td>
-                        <td>
+                        <td class="n" data-l="Saisi par">@e.CreatedBy<small>@e.CreatedAt.ToString("dd/MM HH:mm")</small></td>
+                        <td data-l="État">
                             <span class="chip @WasteStatuses.Css(e.Status)">@WasteStatuses.Label(e.Status)</span>
                             @switch (e.Status)
                             {
@@ -67,7 +75,7 @@ else
                                     <small>par @e.ValidatedBy, @Fmt.Date(e.ValidatedAt)</small>
                                     break;
                                 case WasteStatus.Renvoyee:
-                                    <small title="@Fmt.Date(e.ReturnedAt)"><b>@e.ReturnedBy :</b> « @e.ReturnComment »</small>
+                                    <small title="@Fmt.Date(e.ReturnedAt)"><b>@e.ReturnedBy :</b> « @e.ReturnComment »@(e.ReturnedAt is { } at ? $", depuis {Fmt.Since(at, Now)}" : "")</small>
                                     break;
                                 case WasteStatus.Annulee:
                                     <small title="@Fmt.Date(e.CancelledAt)"><b>@e.CancelledBy :</b> « @e.CancelReason »</small>
@@ -92,7 +100,7 @@ else
                             <div class="actions">
                                 @if (Waste.CanValidate(Actor, e, Session.Policy))
                                 {
-                                    <button type="button" class="link" @onclick="() => ValidateAsync(e)">Valider</button>
+                                    <button type="button" class="link" disabled="@_busy" @onclick="() => ValidateAsync(e)">Valider</button>
                                 }
                                 @if (Waste.CanReturn(Actor, e))
                                 {
@@ -104,22 +112,15 @@ else
                                         @(e.Status == WasteStatus.Validee ? "Corriger" : e.Status == WasteStatus.Renvoyee && e.CreatedBy == Actor.Login ? "Corriger et renvoyer" : "Modifier")
                                     </button>
                                 }
+                                <button type="button" class="link" @onclick="() => ToggleHistoryAsync(e)">@(_panel == Panel.History && _panelId == e.Id ? "Masquer" : "Historique")</button>
                                 @if (Waste.CanCancel(Actor, e))
                                 {
                                     <button type="button" class="link danger" @onclick="() => Open(Panel.Cancel, e)">Annuler</button>
                                 }
                                 @if (Waste.CanDelete(Actor, e))
                                 {
-                                    @if (_panel == Panel.Delete && _panelId == e.Id)
-                                    {
-                                        <button type="button" class="link danger" @onclick="() => DeleteAsync(e)">Confirmer la suppression</button>
-                                    }
-                                    else
-                                    {
-                                        <button type="button" class="link danger" @onclick="() => Open(Panel.Delete, e)">Supprimer</button>
-                                    }
+                                    <button type="button" class="link danger apart" @onclick="() => DeleteAsync(e)">Supprimer</button>
                                 }
-                                <button type="button" class="link" @onclick="() => ToggleHistoryAsync(e)">@(_panel == Panel.History && _panelId == e.Id ? "Masquer" : "Historique")</button>
                             </div>
                         </td>
                     </tr>
@@ -130,6 +131,15 @@ else
                                 <div class="form">
                                     <div class="f grow">
                                         <label for="w-note-@e.Id">@(_panel == Panel.Return ? "Ce que l'auteur doit corriger (obligatoire)" : "Motif de l'annulation (obligatoire)")</label>
+                                        @if (_panel == Panel.Return)
+                                        {
+                                            <div class="segs quick" role="group" aria-label="Demandes courantes">
+                                                @foreach (var text in new[] { "À repeser", "Mauvaise machine", "Mauvais motif", "Saisie en double" })
+                                                {
+                                                    <button type="button" class="seg @(_note == text ? "on" : "")" @onclick="() => _note = text">@text</button>
+                                                }
+                                            </div>
+                                        }
                                         <input id="w-note-@e.Id" maxlength="300" @bind="_note" @bind:event="oninput"
                                                placeholder="@(_panel == Panel.Return ? "ex. quantité à repeser, mauvaise machine" : "ex. saisie en double")" />
                                     </div>
@@ -188,13 +198,18 @@ else
     [Parameter] public EventCallback<WasteEntry> OnEdit { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
-    private enum Panel { None, Return, Cancel, Delete, History }
+    private enum Panel { None, Return, Cancel, History }
 
     private Panel _panel;
     private long? _panelId;
     private string _note = "";
     private IReadOnlyList<WasteRevision>? _history;
     private List<WasteEntry> _validatable = new();
+    private bool _busy;
+
+    private static bool IsUnusual(WasteEntry e) => e.IsOpen && e.QuantityKg > WasteFormCheck.UnusualKg(e.Kind);
+
+    private string Place(WasteEntry e) => e.MachineId != null ? Plant.NameOf(e.MachineId) : Sectors.Label(e.Sector);
 
     private int Columns => ShowPoste ? 8 : 7;
 
@@ -240,10 +255,19 @@ else
     // refusal is often "changed in between": the new version shows).
     private async Task Act(Func<Task> action, string success)
     {
-        var ok = await Run(action, success);
-        if (ok)
-            Close();
-        await OnChanged.InvokeAsync();
+        if (_busy)
+            return;
+        _busy = true;
+        try
+        {
+            if (await Run(action, success))
+                Close();
+            await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private Task ValidateAsync(WasteEntry e) => Act(() => Waste.ValidateAsync(Actor, e.Id, e.Version), $"Saisie n°{e.Id} validée.");
@@ -254,28 +278,57 @@ else
     private Task CancelAsync(WasteEntry e)
         => Act(() => Waste.CancelAsync(Actor, e.Id, e.Version, _note), $"Saisie n°{e.Id} annulée : elle ne compte plus, l'historique la garde.");
 
-    private Task DeleteAsync(WasteEntry e) => Act(() => Waste.DeleteAsync(Actor, e.Id, e.Version), $"Saisie n°{e.Id} supprimée.");
+    private async Task DeleteAsync(WasteEntry e)
+    {
+        Close();
+        if (await ConfirmAsync($"Supprimer la saisie n°{e.Id} ?",
+                $"{Place(e)} · {Fmt.KgExact(e.QuantityKg)} · {e.Reason}, {Shifts.Label(e.ShiftId)} du {e.ProductionDate:dd/MM}. Elle ne comptera plus."))
+            await Act(() => Waste.DeleteAsync(Actor, e.Id, e.Version), $"Saisie n°{e.Id} supprimée.");
+    }
 
-    // Each entry as shown; one refused does not stop the others.
+    // Asked once with what it covers, the unusual quantities named: a
+    // validation is not taken back by its validator. Each entry as shown; one
+    // refused does not stop the others.
     private async Task ValidateAllAsync()
     {
+        var entries = _validatable.ToList();
+        var unusual = entries.Where(IsUnusual).OrderByDescending(e => e.QuantityKg).ToList();
+        var impact = $"Total {Fmt.Kg(entries.Sum(e => e.QuantityKg))}. Une saisie validée est verrouillée : la changer demande ensuite un motif et le droit « Corriger ou annuler ».";
+        if (unusual.Count > 0)
+            impact += $" À vérifier d'abord, quantité inhabituelle : {string.Join(" ; ", unusual.Take(5).Select(e => $"n°{e.Id} {Place(e)} {Fmt.Kg(e.QuantityKg)}"))}"
+                      + (unusual.Count > 5 ? $" ; et {unusual.Count - 5} de plus" : "") + ".";
+        if (_busy || !await ConfirmAsync($"Valider {entries.Count} saisies ?", impact, yes: $"Valider les {entries.Count} saisies", danger: false))
+            return;
+        _busy = true;
         var done = 0;
         var refused = new List<string>();
-        foreach (var e in _validatable.ToList())
+        try
         {
-            try
+            await Run(async () =>
             {
-                await Waste.ValidateAsync(Actor, e.Id, e.Version);
-                done++;
-            }
-            catch (Exception ex) when (ex is RuleViolationException or AccessDeniedException)
-            {
-                refused.Add($"n°{e.Id} : {ex.Message}");
-            }
+                foreach (var e in entries)
+                {
+                    try
+                    {
+                        await Waste.ValidateAsync(Actor, e.Id, e.Version);
+                        done++;
+                    }
+                    catch (Exception ex) when (ex is RuleViolationException or AccessDeniedException)
+                    {
+                        refused.Add($"n°{e.Id} : {ex.Message}");
+                    }
+                }
+            });
+            if (done > 0)
+                Info = $"{Plural.Of(done, "saisie validée", "saisies validées")}.";
+            if (refused.Count > 0)
+                Error = $"{refused.Count} non {Plural.Word(refused.Count, "validée")} — " + string.Join(" ; ", refused);
+            Close();
+            await OnChanged.InvokeAsync();
         }
-        Info = done > 0 ? $"{Plural.Of(done, "saisie validée", "saisies validées")}." : null;
-        Error = refused.Count > 0 ? $"{refused.Count} non {Plural.Word(refused.Count, "validée")} — " + string.Join(" ; ", refused) : null;
-        Close();
-        await OnChanged.InvokeAsync();
+        finally
+        {
+            _busy = false;
+        }
     }
 }
