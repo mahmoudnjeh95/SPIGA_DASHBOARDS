@@ -49,6 +49,11 @@ public static class Perm
     public const string ReferentielsSaisir = "referentiels:saisir";
     public const string Polyvalence = "rh-nominatif:polyvalence";
 
+    // Qualification des arrêts, apart from the planning board (PlanifierArrets):
+    // a chef d'équipe gives a cause to the stops of the own team and plans nothing.
+    public const string QualifierArrets = "maintenance:qualifier";
+    public const string PlanifierArrets = "maintenance:saisir";
+
     // Responsables: cover several teams (or all). Without it an account is
     // bound to one team and sees the postes of that team only.
     public const string EquipesMultiples = "vue-ensemble:equipes";
@@ -124,7 +129,8 @@ public static class PermissionCatalog
         View(Modules.Qualite); Export(Modules.Qualite);
 
         View(Modules.Maintenance);
-        Add(Modules.Maintenance, "saisir", "Qualifier les arrêts, planifier", "Planification, plans de maintenance");
+        Add(Modules.Maintenance, "qualifier", "Qualifier les arrêts", "Donner leur cause aux arrêts et déclarer une panne ; un compte rattaché à une équipe : ses postes seulement");
+        Add(Modules.Maintenance, "saisir", "Planifier les arrêts et la maintenance", "Planification, règles de maintenance préventive");
         Add(Modules.Maintenance, "valider", "Valider les interventions");
         Export(Modules.Maintenance);
 

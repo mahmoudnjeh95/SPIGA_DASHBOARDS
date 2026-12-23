@@ -80,7 +80,10 @@ else
             }
         </div>
         <span class="sp"></span>
-        <button type="button" class="bar" @onclick="RefreshAsync" disabled="@_loading">Actualiser</button>
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(!FollowsNow)" />
+        }
         @if (CanExport)
         {
             <button type="button" class="bar acc" @onclick="SheetAsync" disabled="@(_loading || _shown.Count == 0)"
@@ -89,7 +92,7 @@ else
     </div>
 
     <Flash Error="@Error" Info="@Info" />
-    <p class="nd">@Arrets.SettingsText</p>
+    <p class="nd">@StopRules.Definition · @Arrets.SettingsText</p>
 
     @if (_list == null)
     {
@@ -134,7 +137,11 @@ else
     private string? _machine;
     private int? _shift;
     private string? _team;
-    private bool _loading;
+    private bool _loading = true;
+    private DateTime _readAt;
+    // The filter of the list shown: the title goes with the figures, not with
+    // the days just asked for.
+    private StopsFilter? _shownFilter;
     private int _version;
     private List<Machine> _machines = new();
     private StopList? _list;
@@ -146,6 +153,7 @@ else
     private CancellationTokenSource? _reading;
     private IReadOnlyList<ProductionStop> _shown = Array.Empty<ProductionStop>();
 
+    private bool CanQualify => NativePages.IsAllowed(Session.Actor, NativePage.StopQualification);
     private bool CanExport => NativePages.Access(Actor, NativePage.Stops).CanExport;
 
     private IReadOnlyList<GridColumn<ProductionStop>> Columns => new[]
@@ -160,7 +168,7 @@ else
         new GridColumn<ProductionStop>("Pause déduite", s => s.BreakText, s => s.BreakMinutes, css: "r nowrap"),
         new GridColumn<ProductionStop>("Type", s => s.TypeLabel, css: "n"),
         new GridColumn<ProductionStop>("Cause", s => s.CauseLabel,
-            cell: s => @<span>@if (s.CauseFamily is { } family) { <span class="cause-dot @FamilyCss(family)"></span> }@s.CauseLabel</span>),
+            cell: s => @<span>@if (s.CauseFamily is { } family) { <span class="cause-dot @FamilyCss(family)"></span> }@if (s.Qualification == null && CanQualify) { <a class="link" href="@NativePages.QualifyRoute(s.MachineId, s.Start)" aria-label="@($"Qualifier l’arrêt de {s.MachineName} à {s.Start:HH:mm}")">Qualifier</a> } else { @s.CauseLabel }</span>),
         new GridColumn<ProductionStop>("Détail", s => s.DetailText, css: "wrap"),
     };
 
@@ -172,19 +180,26 @@ else
         (_from, _to) = (today, today);
         if (Ui.Stops is { } kept)
             (_from, _to, _machine, _shift, _team) = (kept.From, kept.To, kept.MachineId, kept.ShiftId, kept.Team);
-        await Run(async () => _machines = await Arrets.MachinesAsync(Actor));
-        if (_machine != null && _machines.All(m => m.MachineId != _machine))
-            _machine = null;
         await LoadAsync();
     }
 
     private StopsFilter Filter => new(_from, _to, _machine, _shift, _team);
 
-    // Actualiser: read again even if the days and line did not change.
-    private Task RefreshAsync()
+    // Read again by itself while the period reaches the present; a long
+    // search only when asked.
+    private bool FollowsNow => _to >= Arrets.Today && (_to - _from).Days < 7;
+
+    // Read again even if the days and line did not change.
+    private async Task<bool> RefreshAsync()
     {
         _reads.Clear();
-        return LoadAsync();
+        return await Refresh(async () =>
+        {
+            await ReadAsync(++_version);
+            // Said by the timer: the figures shown stay.
+            if (_list?.ProductionError is { } down)
+                throw new InvalidOperationException(down);
+        });
     }
 
     public void Dispose()
@@ -196,55 +211,55 @@ else
     private async Task LoadAsync()
     {
         var version = ++_version;
-        var filter = Filter;
-        Ui.Stops = filter;
-        Error = Info = null;
-        var key = (_from, _to, _machine);
-        _reading?.Cancel();
-        _reading?.Dispose();
-        _reading = null;
-        if (_reads.TryGetValue(key, out var read))
-        {
-            _list = StopListService.Narrow(read, Actor, filter);
-            _shown = _list.Stops;
-            _loading = false; // a read still running for other days is dropped (version)
-            return;
-        }
         _loading = true;
         try
         {
-            StopList? list = null;
-            var actor = Actor;
-            // Off the UI thread: detection over many days takes a moment.
-            var all = filter with { ShiftId = null, Team = null };
-            var cancel = (_reading = new CancellationTokenSource()).Token;
-            var ok = await Run(async () => list = await Task.Run(() => Arrets.SearchAsync(actor, all, cancel), cancel));
-            if (version == _version && ok && list != null)
-            {
-                if (_reads.Count >= 8)
-                    _reads.Clear();
-                _reads[key] = list;
-                _list = StopListService.Narrow(list, Actor, Filter);
-                _shown = _list.Stops;
-            }
+            if (!await Load(() => ReadAsync(version)) && version == _version)
+                // Refused or unreadable: the list of other days under these ones would mislead.
+                (_list, _shown, _shownFilter) = (null, Array.Empty<ProductionStop>(), null);
         }
         catch (OperationCanceledException)
         {
             // Other days or line asked for meanwhile, or the page closed.
-        }
-        catch (Exception ex)
-        {
-            if (version == _version)
-            {
-                SpigaDashboards.App.Services.AppLogger.Log("Arrêts : " + ex);
-                Error = "Recherche des arrêts impossible : " + ex.Message;
-            }
         }
         finally
         {
             if (version == _version)
                 _loading = false;
         }
+    }
+
+    private async Task ReadAsync(int version)
+    {
+        _reading?.Cancel();
+        _reading?.Dispose();
+        _reading = null;
+        var actor = Actor;
+        if (_machines.Count == 0)
+        {
+            _machines = await Arrets.MachinesAsync(actor);
+            if (_machine != null && _machines.All(m => m.MachineId != _machine))
+                _machine = null;
+        }
+        var filter = Filter;
+        Ui.Stops = filter;
+        var key = (_from, _to, _machine);
+        if (!_reads.TryGetValue(key, out var list))
+        {
+            // Off the UI thread: detection over many days takes a moment.
+            var all = filter with { ShiftId = null, Team = null };
+            var cancel = (_reading = new CancellationTokenSource()).Token;
+            list = await Task.Run(() => Arrets.SearchAsync(actor, all, cancel), cancel);
+            if (version != _version)
+                return;
+            if (_reads.Count >= 8)
+                _reads.Clear();
+            _reads[key] = list;
+            _readAt = Now;
+        }
+        _list = StopListService.Narrow(list, actor, Filter);
+        _shownFilter = Filter;
+        _shown = _list.Stops;
     }
 
     private bool IsDays(int back, int backTo) => _from == Arrets.Today.AddDays(-back) && _to == Arrets.Today.AddDays(-backTo);
@@ -311,11 +326,12 @@ else
 
     private string Subtitle()
     {
-        var days = _from == _to ? $"{_from.ToString("dddd dd/MM/yyyy", Fmt.French)}" : $"Du {_from:dd/MM/yyyy} au {_to:dd/MM/yyyy}";
+        var f = _shownFilter ?? Filter;
+        var days = f.From == f.To ? $"{f.From.ToString("dddd dd/MM/yyyy", Fmt.French)}" : $"Du {f.From:dd/MM/yyyy} au {f.To:dd/MM/yyyy}";
         return days
-               + (_machine == null ? "" : " · " + (_machines.FirstOrDefault(m => m.MachineId == _machine)?.MachineName ?? _machine))
-               + (_shift is { } s ? " · poste " + Shifts.Label(s) : "")
-               + (StopListService.TeamFor(Actor, _team) is { } team ? " · " + team : "");
+               + (f.MachineId == null ? "" : " · " + (_machines.FirstOrDefault(m => m.MachineId == f.MachineId)?.MachineName ?? f.MachineId))
+               + (f.ShiftId is { } s ? " · poste " + Shifts.Label(s) : "")
+               + (StopListService.TeamFor(Actor, f.Team) is { } team ? " · " + team : "");
     }
 
     // "14 h 24" kept on one line.

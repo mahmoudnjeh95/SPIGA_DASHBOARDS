@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Spiga.Core.Audit;
@@ -42,12 +43,17 @@ public static class NativePages
     {
         NativePage.Dashboard => Perm.TableauDetaille,
         NativePage.Stops => Perm.View(Modules.Maintenance),
-        // Statistics only read. Qualifying stops writes, and the planning
-        // board has no read-only mode yet.
+        // Statistics only read. Qualifying stops and planning write, each
+        // with its right: a chef d'équipe qualifies, but does not plan.
         NativePage.StopStatistics => Perm.View(Modules.Maintenance),
-        NativePage.StopQualification or NativePage.StopPlanning => "maintenance:saisir",
+        NativePage.StopQualification => Perm.QualifierArrets,
+        NativePage.StopPlanning => Perm.PlanifierArrets,
         _ => Perm.ParametresPoste,
     };
+
+    // Qualification des arrêts, on one stop (its line and its start).
+    public static string QualifyRoute(string machineId, DateTime start)
+        => $"{Route(NativePage.StopQualification)}?ligne={Uri.EscapeDataString(machineId)}&debut={Uri.EscapeDataString(start.ToString("O", CultureInfo.InvariantCulture))}";
 
     // Still a WPF page (the desktop application shows it beside the menu, a
     // browser a placeholder). None since the web dashboard (2026-11-21):

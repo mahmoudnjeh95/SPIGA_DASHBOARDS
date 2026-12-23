@@ -54,6 +54,7 @@ public sealed class StopListService(
         var (repository, planning) = ScopedData.For(actor, Permission, production, appDb, settings);
         var all = await MachinesAsync(actor);
         var machines = filter.MachineId == null ? all : all.Where(m => m.MachineId == filter.MachineId).ToList();
+        actor.Demand(Permission);
         var team = TeamFor(actor, filter.Team);
         if (machines.Count == 0)
             return new StopList(new(), new(), from, to);
@@ -74,8 +75,12 @@ public sealed class StopListService(
             error = "Base de production injoignable : seuls les arrêts saisis dans Qualification des arrêts sont listés. " + ex.Message;
         }
         var stops = StopMatching.WithQualifications(detected, await QualificationsAsync(planning, names, from, to), names, from, to)
-            .Where(s => team == null || s.Team == team)
+            .Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team))
             .ToList();
+        // A panne declared by hand: without the planned breaks too, as a detected stop.
+        var breaks = BreakSchedule.DayWindows(settings.PlannedBreaks);
+        foreach (var s in stops.Where(s => !detected.Contains(s)))
+            s.BreakMinutes = BreakSchedule.OverlapMinutes(breaks, s.Start, s.End);
         return Narrow(new StopList(stops, TeamStopTotal.Of(stops), from, to, error), actor, filter);
     }
 

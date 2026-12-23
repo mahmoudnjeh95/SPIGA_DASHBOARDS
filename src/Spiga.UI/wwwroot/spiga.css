@@ -2236,3 +2236,17 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .cal-day-head b { font-size: 15px; }
     .cal-ev, .cal-more, .cal-gap { font-size: 13px; padding: 3px 8px; }
 }
+
+/* --- maintenance --- */
+.kpi .s.parts > .st-change { font-size: 12px; font-weight: 400; color: var(--fg3); white-space: normal; }
+.st-delta { font-weight: 700; }
+.st-delta.bad { color: var(--bad); } .st-delta.ok { color: var(--ok); }
+/* The form or the panel brought into view by the keyboard focus: under the
+   top bar, and without a frame around the whole of it. */
+.q-form-title, .pb-side { scroll-margin-top: 84px; outline: none; }
+.q-usual { margin-bottom: 10px; }
+.pb-lines-out { position: fixed; inset: 0; z-index: 29; }
+.filters:has(.pb-lines-pop) { position: relative; z-index: 40; }
+.pb-block:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 5; }
+@media (max-width: 1200px) { .pb-side { position: static; } }
+@media (max-width: 1100px) { .q-form { position: static; } }

@@ -26,6 +26,11 @@ else
         </div>
     </div>
 
+    @if (_linesOpen)
+    {
+        @* A click anywhere else closes the list. Out of the bar: its blur would keep it inside. *@
+        <div class="pb-lines-out" @onclick="() => _linesOpen = false"></div>
+    }
     <div class="filters">
         <div class="f">
             <span>Période</span>
@@ -46,8 +51,10 @@ else
         </div>
         <div class="f">
             <span>Lignes</span>
-            <details class="pb-lines">
-                <summary class="bar small">Lignes (@(_machines.Count - Hidden.Count(id => _machines.Any(m => m.MachineId == id)))/@_machines.Count) ▾</summary>
+            <div class="pb-lines" @onkeydown="OnLinesKey">
+                <button type="button" class="bar small" aria-expanded="@(_linesOpen ? "true" : "false")" @onclick="() => _linesOpen = !_linesOpen">Lignes (@(_machines.Count - Hidden.Count(id => _machines.Any(m => m.MachineId == id)))/@_machines.Count) ▾</button>
+                @if (_linesOpen)
+                {
                 <div class="pb-lines-pop card">
                     <div class="pb-lines-all">
                         <button type="button" class="link" @onclick="() => ShowAllAsync(true)">Toutes</button> ·
@@ -62,13 +69,17 @@ else
                         }
                     }
                 </div>
-            </details>
+                }
+            </div>
         </div>
         <span class="sp"></span>
-        <button type="button" class="bar small" title="Ordres de fabrication : non disponible dans cette version" @onclick="OrdersUnavailable">+ Ordre de fab.</button>
-        <button type="button" class="bar small" title="Planifier une maintenance" @onclick="() => NewEvent(SlotKind.Maintenance)" disabled="@(_data == null)">+ Maintenance</button>
-        <button type="button" class="bar small" title="Planifier un arrêt (pas de commande, jour férié…)" @onclick="() => NewEvent(SlotKind.PlannedStop)" disabled="@(_data == null)">+ Arrêt planifié</button>
-        <button type="button" class="bar small acc" @onclick="() => NewPlan(null, string.Empty)" disabled="@(_data == null)">+ Règle préventive</button>
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(_editor != Editor.None || _picked != null)" />
+        }
+        <button type="button" class="bar small" title="Planifier une maintenance" @onclick="() => AskNewEventAsync(SlotKind.Maintenance)" disabled="@(_data == null)">+ Maintenance</button>
+        <button type="button" class="bar small" title="Planifier un arrêt (pas de commande, jour férié…)" @onclick="() => AskNewEventAsync(SlotKind.PlannedStop)" disabled="@(_data == null)">+ Arrêt planifié</button>
+        <button type="button" class="bar small acc" @onclick="AskNewPlanAsync" disabled="@(_data == null)">+ Règle préventive</button>
     </div>
 
     <Flash Error="@Error" Info="@Info" />
@@ -134,7 +145,8 @@ else
                                             @foreach (var b in row.Blocks)
                                             {
                                                 <div class="pb-block @KindCss(b.Kind) @(b.Key == _selected ? "sel" : "")" data-key="@b.Key" data-drag="@(b.Draggable && _editor == Editor.None ? "1" : null)"
-                                                     style="left:@Pct(b.StartFrac);width:@Pct(Math.Max(0.003, b.EndFrac - b.StartFrac))" title="@b.Tooltip">
+                                                     style="left:@Pct(b.StartFrac);width:@Pct(Math.Max(0.003, b.EndFrac - b.StartFrac))" title="@b.Tooltip"
+                                                     role="button" tabindex="0" data-sp-click aria-label="@($"{row.MachineName} : {b.Tooltip}")" @onclick="() => BlockClicked(b.Key)">
                                                     @if (b.HasProgress)
                                                     {
                                                         <i class="pb-progress" style="width:@Pct(b.Progress)"></i>
@@ -170,7 +182,7 @@ else
                     }
                 </section>
 
-                <section class="card pb-side" aria-live="polite">
+                <section class="card pb-side" tabindex="-1" @ref="_sideRef" @onkeydown="OnSideKeyAsync" aria-label="Détail et formulaire">
                     @SidePanel(data)
                 </section>
             </div>
@@ -200,11 +212,11 @@ else
                                     <span class="pb-rule-actions">
                                         @if (!r.HasOpenSlot)
                                         {
-                                            <button type="button" class="bar small" @onclick="() => PlanFromRule(r)">Planifier</button>
+                                            <button type="button" class="bar small" @onclick="() => PlanFromRuleAsync(r)">Planifier</button>
                                         }
                                         <button type="button" class="bar small" disabled="@(!CanValidate)" title="@(CanValidate ? "Réalisée maintenant : l'échéance repart" : PlanningBoardService.NoValidation)"
-                                                @onclick="() => AskPlanDone(r.Plan)">Fait</button>
-                                        <button type="button" class="link" title="Modifier la règle" @onclick="() => EditPlan(r.Plan)">Modifier</button>
+                                                @onclick="() => MarkDoneAsync(r)">Fait</button>
+                                        <button type="button" class="link" title="Modifier la règle" @onclick="() => EditPlanAsync(r.Plan)">Modifier</button>
                                     </span>
                                 </li>
                             }
@@ -222,7 +234,13 @@ else
                         <ul class="pb-alerts">
                             @foreach (var a in view.Alerts)
                             {
-                                <li class="@a.Css"><b>@a.Machine</b> — @a.Text</li>
+                                <li class="@a.Css">
+                                    <b>@a.Machine</b> — @a.Text
+                                    @if (a.PlanId is { } id && view.Rules.FirstOrDefault(r => r.Plan.Id == id) is { } due)
+                                    {
+                                        <button type="button" class="link" @onclick="() => PlanFromRuleAsync(due)">Planifier</button>
+                                    }
+                                </li>
                             }
                         </ul>
                     }
@@ -242,20 +260,19 @@ else
 
     private PlanRange _range = PlanRange.Week;
     private DateTime _start;
-    private bool _loading;
+    private bool _loading = true;
+    private DateTime _readAt;
+    private bool _linesOpen;
     private int _version;
     private CancellationTokenSource? _reading;
     private List<Machine> _machines = new();
     private PlanData? _data;
     private PlanBoardView? _view;
 
-    // Side panel: a block's detail, a picked slot, an open form, or a question.
+    // Side panel: a block's detail, a picked slot or an open form.
     private string? _selected;
     private Editor _editor;
     private (string MachineId, DateTime Start, DateTime End)? _picked;
-    private string _confirmText = "";
-    private string _confirmYes = "";
-    private Func<Task>? _confirmed;
 
     // Maintenance / planned stop form.
     private MaintenanceEvent? _editingEvent;
@@ -281,6 +298,10 @@ else
 
     private bool _saving;
     private ElementReference _boardRef;
+    private ElementReference _sideRef;
+    // The panel changed far from what was clicked (a rule at the bottom of the
+    // page, a phone where it is under the board): brought into view.
+    private bool _showSide;
     private bool _attached;
     private DotNetObjectReference<StopPlanning>? _self;
 
@@ -307,7 +328,6 @@ else
             (_range, _start) = kept;
         else
             _start = PlanningBoard.StartOf(Board.Now, _range);
-        await Run(async () => _machines = await Board.MachinesAsync(Actor));
         await LoadAsync();
         // From Statistiques / Qualification des arrêts: "Planifier un préventif".
         if (RuleMachine is { Length: > 0 } machine && _machines.Any(m => m.MachineId == machine))
@@ -316,6 +336,17 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_showSide && _sideRef.Context != null)
+        {
+            _showSide = false;
+            try
+            {
+                await _sideRef.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+            {
+            }
+        }
         if (_attached || _view == null || _data?.Shown.Count is null or 0)
             return;
         _self ??= DotNetObjectReference.Create(this);
@@ -346,43 +377,45 @@ else
 
     private async Task LoadAsync()
     {
-        var version = ++_version;
-        Ui.Planning = (_range, _start);
-        _reading?.Cancel();
-        _reading?.Dispose();
-        var cancel = (_reading = new CancellationTokenSource()).Token;
         _loading = true;
+        var version = ++_version;
         try
         {
-            PlanData? data = null;
-            var (actor, machines, shown, range, start) = (Actor, _machines, _machines.Select(m => m.MachineId).Where(id => !Hidden.Contains(id)).ToHashSet(), _range, _start);
-            var ok = await Run(async () => data = await Task.Run(() => Board.LoadAsync(actor, machines, shown, range, start, cancel), cancel));
-            if (version != _version || !ok || data == null)
-                return;
-            // The board element is new when the lines come back after "Aucune".
-            if (_data?.Shown.Count is null or 0 && data.Shown.Count > 0)
-                _attached = false;
-            _data = data;
-            _view = PlanningBoard.Build(data);
-            if (_selected != null && Find(_selected) == null)
-                _selected = null;
+            await Load(() => ReadAsync(version));
         }
         catch (OperationCanceledException)
         {
-        }
-        catch (Exception ex)
-        {
-            if (version == _version)
-            {
-                SpigaDashboards.App.Services.AppLogger.Log("Planification : " + ex);
-                Error = "Planning indisponible : " + ex.Message;
-            }
         }
         finally
         {
             if (version == _version)
                 _loading = false;
         }
+    }
+
+    private Task<bool> RefreshAsync() => Refresh(() => ReadAsync(++_version));
+
+    private async Task ReadAsync(int version)
+    {
+        Ui.Planning = (_range, _start);
+        _reading?.Cancel();
+        _reading?.Dispose();
+        var cancel = (_reading = new CancellationTokenSource()).Token;
+        var actor = Actor;
+        if (_machines.Count == 0)
+            _machines = await Board.MachinesAsync(actor);
+        var (machines, shown, range, start) = (_machines, _machines.Select(m => m.MachineId).Where(id => !Hidden.Contains(id)).ToHashSet(), _range, _start);
+        var data = await Task.Run(() => Board.LoadAsync(actor, machines, shown, range, start, cancel), cancel);
+        if (version != _version)
+            return;
+        // The board element is new when the lines come back after "Aucune".
+        if (_data?.Shown.Count is null or 0 && data.Shown.Count > 0)
+            _attached = false;
+        _data = data;
+        _readAt = Now;
+        _view = PlanningBoard.Build(data);
+        if (_selected != null && Find(_selected) == null)
+            _selected = null;
     }
 
     private PlanBlock? Find(string key) => _view?.Sectors.SelectMany(s => s.Rows).SelectMany(r => r.Blocks).FirstOrDefault(b => b.Key == key);
@@ -429,38 +462,39 @@ else
     // ---------- gestures on the board (spigaBoard) ----------
 
     [JSInvokable]
-    public Task BlockClicked(string key) => InvokeAsync(() =>
+    public Task BlockClicked(string key) => InvokeAsync(async () =>
     {
-        if (Find(key) == null)
+        if (Find(key) == null || _editor == Editor.None && _selected == key || !await LeaveEditorAsync())
             return;
-        _editor = Editor.None;
         _picked = null;
-        _confirmText = "";
         _selected = key;
         Error = Info = null;
+        _showSide = true;
         StateHasChanged();
     });
 
     [JSInvokable]
-    public Task SlotPicked(string machineId, double a, double b) => InvokeAsync(() =>
+    public Task SlotPicked(string machineId, double a, double b) => InvokeAsync(async () =>
     {
         if (_data == null || _data.Shown.All(m => m.MachineId != machineId))
             return;
         var (start, end) = PlanningBoard.PickSlot(_data.Start, _data.Range, a, b);
-        _selected = null;
-        _confirmText = "";
-        Error = Info = null;
         if (_editor == Editor.Event)
         {
             // A form open: the slot fills it.
             _eventMachine = machineId;
             FillEventTimes(start, end);
+            Touch();
         }
         else
         {
-            _editor = Editor.None;
+            if (!await LeaveEditorAsync())
+                return;
             _picked = (machineId, start, end);
         }
+        _selected = null;
+        Error = Info = null;
+        _showSide = true;
         StateHasChanged();
     });
 
@@ -469,27 +503,66 @@ else
     {
         if (_data == null || Find(key)?.Source is not MaintenanceEvent e || !Enum.TryParse<PlanDrag>(mode, out var drag))
             return;
-        var (start, end) = PlanningBoard.Moved(e, _data.Range, _data.Start, drag, deltaFrac);
+        var (start, end) = PlanningBoard.Moved(e, _data.Range, _data.Start, PlanningBoard.DragOf(e, _data.Range, _data.Start, drag), deltaFrac);
         if (start == e.PlannedStart && end == e.PlannedEnd)
         {
             StateHasChanged();
             return;
         }
+        var (oldStart, oldEnd) = (e.PlannedStart, e.PlannedEnd);
         if (await Run(() => Board.MoveEventAsync(Actor, Author, e, start, end)))
         {
             _selected = key;
             await LoadAsync();
-            Info = $"« {e.Task} » replanifié : {PlanningBoard.Span(e.PlannedStart, e.PlannedEnd)} ({PlanningBoard.Duration(e.DurationMinutes)}).";
+            Done($"« {e.Task} » replanifié : {PlanningBoard.Span(e.PlannedStart, e.PlannedEnd)} ({PlanningBoard.Duration(e.DurationMinutes)}).", async () =>
+            {
+                // As it is now: someone may have validated it meanwhile.
+                if (Find(key)?.Source is MaintenanceEvent now && await Run(() => Board.MoveEventAsync(Actor, Author, now, oldStart, oldEnd), "Remis à sa place."))
+                    await LoadAsync();
+            });
         }
         StateHasChanged();
     });
 
     // ---------- forms ----------
 
-    private void OrdersUnavailable()
+    // A form being filled is asked about before something else takes its place.
+    private async Task<bool> LeaveEditorAsync()
     {
-        Error = null;
-        Info = PlanningBoardService.OrdersUnavailableText;
+        if (!await ConfirmLeaveAsync())
+            return false;
+        Dirty = false;
+        _editor = Editor.None;
+        return true;
+    }
+
+    private void Touch() => Dirty = true;
+
+    private async Task AskNewEventAsync(SlotKind kind)
+    {
+        if (await LeaveEditorAsync())
+            NewEvent(kind);
+    }
+
+    private async Task AskNewPlanAsync()
+    {
+        if (await LeaveEditorAsync())
+            NewPlan(null, "");
+    }
+
+    private void OnLinesKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _linesOpen = false;
+    }
+
+    // Escape in the panel: closes the form, or the detail.
+    private async Task OnSideKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape" || !await LeaveEditorAsync())
+            return;
+        _picked = null;
+        _selected = null;
     }
 
     private string? SelectedMachineId() => _selected is { } key ? Find(key)?.Source switch
@@ -512,9 +585,10 @@ else
         _eventTechnician = "";
         _selected = null;
         _picked = null;
-        _confirmText = "";
         Error = Info = null;
         _editor = Editor.Event;
+        Dirty = false;
+        _showSide = true;
         var next = Postes.NextStart(Board.Now);
         FillEventTimes(start ?? next, end ?? next.AddHours(kind == SlotKind.PlannedStop ? 8 : 1));
     }
@@ -529,6 +603,8 @@ else
         _eventTask = e.Task;
         _eventTechnician = e.Technician ?? "";
         _editor = Editor.Event;
+        Dirty = false;
+        _showSide = true;
         FillEventTimes(e.PlannedStart, e.PlannedEnd);
     }
 
@@ -548,12 +624,17 @@ else
             (_eventEndDate, _eventEndTime) = ((e + (s - o)).Date, (e + (s - o)).ToString("HH:mm"));
     }
 
-    private void PickPosteStart(string time) => MoveStart(_eventDate, time);
+    private void PickPosteStart(string time)
+    {
+        MoveStart(_eventDate, time);
+        Touch();
+    }
 
     private void PickPosteEnd(int poste)
     {
         if (PlanningBoard.At(_eventDate, _eventTime) is not { } s)
             return;
+        Touch();
         var end = PlanningBoard.PosteEnd(s, poste);
         (_eventEndDate, _eventEndTime) = (end.Date, end.ToString("HH:mm"));
     }
@@ -569,6 +650,7 @@ else
             MaintenanceEvent? saved = null;
             if (await Run(async () => saved = await Board.SaveEventAsync(Actor, Author, _machines, form, _editingEvent, _rulePlanId)) && saved != null)
             {
+                Dirty = false;
                 _editor = Editor.None;
                 // To the period of the slot, the slot shown.
                 if (saved.PlannedStart < _start || saved.PlannedStart >= PlanningBoard.EndOf(_start, _range))
@@ -598,13 +680,16 @@ else
         _planLastDone = Board.Now.Date;
         _selected = null;
         _picked = null;
-        _confirmText = "";
         Error = Info = null;
         _editor = Editor.Plan;
+        Dirty = false;
+        _showSide = true;
     }
 
-    private void EditPlan(MaintenancePlan p)
+    private async Task EditPlanAsync(MaintenancePlan p)
     {
+        if (!await LeaveEditorAsync())
+            return;
         _editingPlan = p;
         _formTitle = "Modifier la règle";
         _planMachine = p.MachineId;
@@ -615,9 +700,10 @@ else
         _planLastDone = p.LastDoneAt?.Date;
         _selected = null;
         _picked = null;
-        _confirmText = "";
         Error = Info = null;
         _editor = Editor.Plan;
+        Dirty = false;
+        _showSide = true;
     }
 
     private async Task SavePlanAsync()
@@ -631,6 +717,7 @@ else
             MaintenancePlan? saved = null;
             if (await Run(async () => saved = await Board.SavePlanAsync(Actor, Author, _machines, form, _editingPlan)) && saved != null)
             {
+                Dirty = false;
                 _editor = Editor.None;
                 await LoadAsync();
                 Info = $"Règle enregistrée : {saved.Task} sur {NameOf(saved.MachineId)}.";
@@ -642,28 +729,28 @@ else
         }
     }
 
-    private void AskDeletePlan()
+    private async Task DeletePlanAsync()
     {
         if (_editingPlan is not { } p)
         {
             _editor = Editor.None;
             return;
         }
-        Confirm($"Supprimer la règle « {p.Task} » ({NameOf(p.MachineId)}) ?", "Supprimer", async () =>
-        {
-            if (await Run(() => Board.DeletePlanAsync(Actor, Author, p)))
-            {
-                _editor = Editor.None;
-                await LoadAsync();
-                Info = "Règle supprimée.";
-            }
-        });
+        if (!await ConfirmAsync($"Supprimer la règle « {p.Task} » ({NameOf(p.MachineId)}) ?", "Elle n'avertit plus ; les maintenances déjà planifiées restent.")
+            || !await Run(() => Board.DeletePlanAsync(Actor, Author, p)))
+            return;
+        Dirty = false;
+        _editor = Editor.None;
+        await LoadAsync();
+        Info = "Règle supprimée.";
     }
 
     // Opens the maintenance form filled from the rule, on the next poste if it
     // is due (or overdue), else the poste of its due date.
-    private void PlanFromRule(PlanRule r)
+    private async Task PlanFromRuleAsync(PlanRule r)
     {
+        if (!await LeaveEditorAsync())
+            return;
         var now = Board.Now;
         var start = Postes.NextStart(r.Due > now ? r.Due : now);
         NewEvent(SlotKind.Maintenance, r.Plan.MachineId, start, start.AddMinutes(r.Plan.DurationMinutes));
@@ -672,15 +759,18 @@ else
         _eventTask = r.Plan.Task;
     }
 
-    private void AskPlanDone(MaintenancePlan p)
-        => Confirm($"« {p.Task} » ({NameOf(p.MachineId)}) réalisée maintenant ? L'échéance repart d'aujourd'hui.", "Réalisée", async () =>
-        {
-            if (await Run(() => Board.MarkPlanDoneAsync(Actor, Author, p, CanValidate)))
-            {
-                await LoadAsync();
-                Info = $"« {p.Task} » réalisée : prochaine échéance recalculée.";
-            }
-        });
+    private async Task MarkDoneAsync(PlanRule r)
+    {
+        var p = r.Plan;
+        var ahead = _data?.OpenEvents.Where(e => e.PlanId == p.Id && e.PlannedStart > Board.Now).ToList() ?? new();
+        if (!await ConfirmAsync($"« {p.Task} » ({NameOf(p.MachineId)}) réalisée maintenant ?",
+                "L'échéance repart d'aujourd'hui." + (ahead.Count == 0 ? "" : $" Le créneau prévu {PlanningBoard.Span(ahead[0].PlannedStart, ahead[0].PlannedEnd)} est annulé."),
+                "Réalisée", danger: false)
+            || !await Run(() => Board.MarkPlanDoneAsync(Actor, Author, p, CanValidate)))
+            return;
+        await LoadAsync();
+        Info = $"« {p.Task} » réalisée : prochaine échéance recalculée.";
+    }
 
     // ---------- detail panel actions ----------
 
@@ -695,69 +785,37 @@ else
         }
     }
 
-    private void AskDelete(PlanBlock block)
+    private async Task DeleteAsync(PlanBlock block)
     {
-        var what = block.Source switch
+        var source = block.Source;
+        var (what, when) = source switch
         {
-            ProductionOrder o => $"l'ordre {o.OrderNo}",
-            MaintenanceEvent { IsStop: true } e => $"l'arrêt planifié « {e.Task} » ({NameOf(e.MachineId)}, {PlanningBoard.Span(e.PlannedStart, e.PlannedEnd)})",
-            MaintenanceEvent e => $"la maintenance « {e.Task} » ({NameOf(e.MachineId)}, {PlanningBoard.Span(e.PlannedStart, e.PlannedEnd)})",
-            _ => null,
+            ProductionOrder o => ($"l'ordre {o.OrderNo}", $"{NameOf(o.MachineId)}, {PlanningBoard.Span(o.PlannedStart, o.PlannedEnd)}."),
+            MaintenanceEvent { IsStop: true } e => ($"l'arrêt planifié « {e.Task} »", $"{NameOf(e.MachineId)}, {PlanningBoard.Span(e.PlannedStart, e.PlannedEnd)}."),
+            MaintenanceEvent e => ($"la maintenance « {e.Task} »", $"{NameOf(e.MachineId)}, {PlanningBoard.Span(e.PlannedStart, e.PlannedEnd)}."),
+            _ => (null, null),
         };
-        if (what != null)
-            Confirm($"Supprimer {what} ?", "Supprimer", async () =>
-            {
-                if (await Run(() => Board.DeleteAsync(Actor, Author, block.Source)))
-                {
-                    _selected = null;
-                    await LoadAsync();
-                    Info = "Supprimé.";
-                }
-            });
+        if (what == null || !await ConfirmAsync($"Supprimer {what} ?", when) || !await Run(() => Board.DeleteAsync(Actor, Author, source)))
+            return;
+        _selected = null;
+        await LoadAsync();
+        Done("Supprimé.", async () =>
+        {
+            if (await Run(() => Board.RestoreAsync(Actor, Author, source), "Rétabli."))
+                await LoadAsync();
+        });
     }
 
-    private void Confirm(string text, string yes, Func<Task> action)
+    private async Task CancelEditorAsync()
     {
-        _confirmed = action;
-        _confirmYes = yes;
-        _confirmText = text;
-    }
-
-    private async Task ConfirmYesAsync()
-    {
-        var action = _confirmed;
-        _confirmed = null;
-        _confirmText = "";
-        if (action != null)
-            await action();
-    }
-
-    private void ConfirmNo()
-    {
-        _confirmed = null;
-        _confirmText = "";
-    }
-
-    private void CancelEditor()
-    {
-        _editor = Editor.None;
-        Error = null;
+        if (await LeaveEditorAsync())
+            Error = null;
     }
 
     // ---------- display ----------
 
     private RenderFragment SidePanel(PlanData data) => __builder =>
     {
-        if (_confirmText.Length > 0)
-        {
-            <span class="lbl">Confirmation</span>
-            <p class="pb-confirm">@_confirmText</p>
-            <div class="q-actions">
-                <button type="button" class="bar danger" @onclick="ConfirmYesAsync">@_confirmYes</button>
-                <button type="button" class="bar" @onclick="ConfirmNo">Non, garder</button>
-            </div>
-            return;
-        }
         if (_editor == Editor.Event)
         {
             @EventEditor(data)
@@ -781,7 +839,6 @@ else
             <div class="pb-choices">
                 <button type="button" class="bar acc" @onclick="() => NewEvent(SlotKind.Maintenance, slot.MachineId, slot.Start, slot.End)">Planifier une maintenance</button>
                 <button type="button" class="bar" @onclick="() => NewEvent(SlotKind.PlannedStop, slot.MachineId, slot.Start, slot.End)">Planifier un arrêt</button>
-                <button type="button" class="bar" title="Non disponible dans cette version" @onclick="OrdersUnavailable">+ Ordre de fabrication</button>
                 <button type="button" class="link" @onclick="() => _picked = null">Annuler</button>
             </div>
             return;
@@ -820,7 +877,7 @@ else
                 }
                 @if (d.CanDelete)
                 {
-                    <button type="button" class="bar danger" @onclick="() => AskDelete(block)">Supprimer</button>
+                    <button type="button" class="bar danger" @onclick="() => DeleteAsync(block)">Supprimer</button>
                 }
             </div>
             return;
@@ -836,7 +893,7 @@ else
         var error = PlanningBoard.SpanError(start, end);
         <span class="chip pb-kind @(stop ? "stop" : "maint")">@(stop ? "Arrêt planifié" : "Maintenance")</span>
         <h2 class="pb-title">@_formTitle</h2>
-        <div class="pb-form">
+        <div class="pb-form" @oninput="Touch" @onchange="Touch">
             <div class="f">
                 <label for="pb-e-line">Ligne</label>
                 <select id="pb-e-line" @bind="_eventMachine">
@@ -851,7 +908,7 @@ else
                 <input id="pb-e-task" maxlength="120" @bind="_eventTask" @bind:event="oninput" placeholder="@(stop ? "ex. Pas de commande" : "ex. Graissage")" />
                 @if (stop)
                 {
-                    <div class="q-sugg">@foreach (var r in StopCauses.PlannedStopReasons) { <button type="button" class="chip" @onclick="() => _eventTask = r">@r</button> }</div>
+                    <div class="q-sugg">@foreach (var r in StopCauses.PlannedStopReasons) { <button type="button" class="chip" @onclick="() => { _eventTask = r; Touch(); }">@r</button> }</div>
                 }
             </div>
             <div class="f">
@@ -887,10 +944,14 @@ else
                     <input id="pb-e-tech" maxlength="100" @bind="_eventTechnician" @bind:event="oninput" />
                 </div>
             }
-            <p class="nd @(error != null ? "bad-t" : "")">@(error ?? PlanningBoard.Length(start!.Value, end!.Value))</p>
+            <p class="@(error != null ? "bad-t" : "nd")" role="status">@(error ?? PlanningBoard.Length(start!.Value, end!.Value))</p>
             @if (error == null && PlanningBoard.Busy(data, _eventMachine, start!.Value, end!.Value).Where(b => _editingEvent == null || b != $"« {_editingEvent.Task} »").ToList() is { Count: > 0 } busy)
             {
                 <div class="notice warn">Déjà occupé : @string.Join(", ", busy)</div>
+            }
+            @if (error == null && _editingEvent == null && end!.Value <= Board.Now)
+            {
+                <div class="notice warn">Ce créneau est déjà passé : il sera enregistré tel quel.</div>
             }
             @if (stop)
             {
@@ -899,7 +960,7 @@ else
         </div>
         <div class="q-actions">
             <button type="button" class="bar acc" @onclick="SaveEventAsync" disabled="@(_saving || error != null)">Enregistrer</button>
-            <button type="button" class="bar" title="Fermer le formulaire sans enregistrer" @onclick="CancelEditor">Annuler</button>
+            <button type="button" class="bar" title="Fermer le formulaire sans enregistrer" @onclick="CancelEditorAsync">Annuler</button>
         </div>
     };
 
@@ -907,7 +968,7 @@ else
     {
         <span class="chip pb-kind maint">Maintenance préventive</span>
         <h2 class="pb-title">@_formTitle</h2>
-        <div class="pb-form">
+        <div class="pb-form" @oninput="Touch" @onchange="Touch">
             <div class="f">
                 <label for="pb-p-line">Ligne</label>
                 <select id="pb-p-line" @bind="_planMachine">
@@ -950,10 +1011,10 @@ else
         </div>
         <div class="q-actions">
             <button type="button" class="bar acc" @onclick="SavePlanAsync" disabled="@_saving">Enregistrer</button>
-            <button type="button" class="bar" @onclick="CancelEditor">Annuler</button>
+            <button type="button" class="bar" @onclick="CancelEditorAsync">Annuler</button>
             @if (_editingPlan != null)
             {
-                <button type="button" class="bar danger" @onclick="AskDeletePlan">Supprimer la règle</button>
+                <button type="button" class="bar danger" @onclick="DeletePlanAsync">Supprimer la règle</button>
             }
         </div>
     };

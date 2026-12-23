@@ -21,7 +21,7 @@ public sealed class SchemaUpdateRequiredException(string message) : Exception(me
 
 public sealed partial class Migrator(AppDb db)
 {
-    public const int CurrentVersion = 13;
+    public const int CurrentVersion = 14;
 
     // Set by MigrateAsync when the database was upgraded by a newer version
     // of the application than this one (a rollback after a deployment, or a

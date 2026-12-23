@@ -18,6 +18,7 @@ else
         <div>
             <span class="pre">Maintenance</span><h1>Statistiques des arrêts</h1>
             <p>@PeriodLabel()@(_machine == null ? "" : " · " + MachineName(_machine))@(Team == null ? "" : " · " + Team) · arrêts qualifiés seulement</p>
+            <p class="nd">@StopRules.Definition<br />@StopRules.FailureDefinition</p>
         </div>
     </div>
 
@@ -68,7 +69,10 @@ else
             </label>
         </div>
         <span class="sp"></span>
-        <button type="button" class="bar" @onclick="LoadAsync" disabled="@_loading">Actualiser</button>
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Seconds="300" />
+        }
     </div>
 
     <Flash Error="@Error" />
@@ -82,7 +86,7 @@ else
             </span>
             @if (NativePages.IsAllowed(Session.Actor, NativePage.StopQualification))
             {
-                <a class="bar small" style="margin-left:auto" href="@NativePages.Route(NativePage.StopQualification)">Qualifier →</a>
+                <button type="button" class="bar small" style="margin-left:auto" @onclick="Qualify">Qualifier →</button>
             }
         </div>
     }
@@ -103,7 +107,7 @@ else
             @foreach (var t in s.Tiles)
             {
                 <KpiTile Label="@t.Label" Value="@t.Value" Css="@(t.Value == "—" ? "nd" : null)"
-                         Sub="@(t.Delta.Length > 0 ? t.Delta + " · " + t.Hint : t.Hint)" />
+                         Sub="@t.Hint" ChildContent="@(t.Delta.Length > 0 ? Change(t) : null)" />
             }
         </div>
 
@@ -163,7 +167,7 @@ else
                 }
                 else
                 {
-                    <table class="t">
+                    <div class="scroll"><table class="t">
                         <tbody>
                             @foreach (var r in s.Repeats)
                             {
@@ -185,7 +189,7 @@ else
                                 </tr>
                             }
                         </tbody>
-                    </table>
+                    </table></div>
                 }
             </section>
         </div>
@@ -204,7 +208,8 @@ else
     private string? _machine;
     private string? _team;
     private bool _pannesOnly;
-    private bool _loading;
+    private bool _loading = true;
+    private DateTime _readAt;
     private int _version;
     private List<Machine> _machines = new();
     private StopStats? _stats;
@@ -221,9 +226,6 @@ else
             return;
         if (Ui.StopStats is { } kept)
             (_days, _machine, _team, _pannesOnly) = (kept.PeriodDays, kept.MachineId, kept.Team, kept.PannesOnly);
-        await Run(async () => _machines = await Stats.MachinesAsync(Actor));
-        if (_machine != null && _machines.All(m => m.MachineId != _machine))
-            _machine = null;
         await LoadAsync();
     }
 
@@ -232,27 +234,15 @@ else
     private async Task LoadAsync()
     {
         var version = ++_version;
-        var filter = Filter;
-        Ui.StopStats = filter;
         _loading = true;
         _open = null;
         try
         {
-            StopStats? stats = null;
-            var ok = await Run(async () => stats = await Stats.LoadAsync(Actor, filter));
-            if (version != _version)
+            if (!await Load(() => ReadAsync(version)) || version != _version)
                 return;
-            if (!ok || stats == null)
-                return;
-            _stats = stats;
         }
-        catch (Exception ex)
+        catch (OperationCanceledException)
         {
-            if (version == _version)
-            {
-                SpigaDashboards.App.Services.AppLogger.Log("Statistiques des arrêts : " + ex);
-                Error = "Statistiques indisponibles : " + ex.Message;
-            }
             return;
         }
         finally
@@ -261,16 +251,49 @@ else
                 _loading = false;
         }
         StateHasChanged();
+        await ReadProductionAsync(version);
+    }
 
-        // Then what reads the production database (slower): the run hours
-        // behind MTBF and lost availability, and the stops left to qualify.
+    private async Task<bool> RefreshAsync()
+    {
+        var version = ++_version;
+        if (!await Refresh(() => ReadAsync(version)))
+            return false;
+        _loading = false;
+        await ReadProductionAsync(version);
+        return true;
+    }
+
+    private async Task ReadAsync(int version)
+    {
+        var actor = Actor;
+        if (_machines.Count == 0)
+        {
+            _machines = await Stats.MachinesAsync(actor);
+            if (_machine != null && _machines.All(m => m.MachineId != _machine))
+                _machine = null;
+        }
+        var filter = Filter;
+        Ui.StopStats = filter;
+        var stats = await Stats.LoadAsync(actor, filter);
+        if (version == _version)
+            (_stats, _readAt) = (stats, Now);
+    }
+
+    // Then what reads the production database (slower): the run hours behind
+    // MTBF and lost availability, and the stops left to qualify.
+    private async Task ReadProductionAsync(int version)
+    {
+        if (_stats is not { } stats || Session.Actor is not { } actor)
+            return;
+        var filter = Filter;
         try
         {
-            await Stats.AddRunHoursAsync(Actor, filter, _stats);
+            await Stats.AddRunHoursAsync(actor, filter, stats);
             if (version != _version)
                 return;
             StateHasChanged();
-            var open = await Stats.UnqualifiedAsync(Actor, filter);
+            var open = await Stats.UnqualifiedAsync(actor, filter);
             if (version == _version)
                 _open = open;
         }
@@ -279,6 +302,17 @@ else
             SpigaDashboards.App.Services.AppLogger.Log("Statistiques des arrêts, arrêts sans cause non comptés : " + ex.Message);
         }
     }
+
+    // The stops without a cause of this notice: same line, team and period
+    // (Qualification goes back 30 days at most).
+    private void Qualify()
+    {
+        Ui.Qualification = new QualFilter(Math.Min(_days, 30), _machine, _team);
+        Nav.NavigateTo(NativePages.Route(NativePage.StopQualification));
+    }
+
+    // "▲ 12 %" in the colour of what it means (more stops is bad).
+    private static RenderFragment Change(StatTile t) => @<span class="st-change"><span class="st-delta @t.DeltaCss">@t.Delta</span> · @t.Hint</span>;
 
     private Task SetPeriodAsync(int days)
     {
