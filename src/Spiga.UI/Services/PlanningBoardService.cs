@@ -19,10 +19,6 @@ public sealed class PlanningBoardService(
 {
     public static readonly string Permission = NativePages.Permission(NativePage.StopPlanning);
 
-    // Production orders are not part of this version: their button only says so.
-    public const string OrdersUnavailableText =
-        "Cette fonctionnalité n'est pas disponible dans cette version. Contactez le service client pour l'activer.";
-
     public const string NoValidation = "Valider une intervention demande le droit « Maintenance › Valider les interventions ».";
 
     public DateTime Now => clock.GetLocalNow().DateTime;
@@ -111,7 +107,7 @@ public sealed class PlanningBoardService(
             Now = now, Range = range, Start = start, End = end, ProductionError = productionError,
             Machines = machines.ToList(), Shown = machines.Where(m => shownIds.Contains(m.MachineId)).ToList(),
             Orders = orders, Events = events, Plans = plans, OpenEvents = openEvents, Pannes = pannes,
-            Produced = produced, States = states, BagsSince = bagsSince,
+            Produced = produced, States = states, BagsSince = bagsSince, Breaks = BreakSchedule.DayWindows(settings.PlannedBreaks),
         };
     }
 
@@ -214,6 +210,23 @@ public sealed class PlanningBoardService(
         }
     }
 
+    // « Annuler » after DeleteAsync.
+    public async Task RestoreAsync(Actor actor, ChangeAuthor author, object source)
+    {
+        var (_, planning) = Repositories(actor, author);
+        switch (source)
+        {
+            case ProductionOrder { Status: PlanStatus.Cancelled } o:
+                o.Status = PlanStatus.Planned;
+                await planning.SaveOrderAsync(o);
+                break;
+            case MaintenanceEvent { Status: PlanStatus.Cancelled } e:
+                e.Status = PlanStatus.Planned;
+                await planning.SaveEventAsync(e);
+                break;
+        }
+    }
+
     public async Task<MaintenancePlan> SavePlanAsync(Actor actor, ChangeAuthor author, IReadOnlyList<Machine> machines, PlanForm form, MaintenancePlan? editing)
     {
         var machine = machines.FirstOrDefault(m => m.MachineId == form.MachineId);
@@ -236,12 +249,14 @@ public sealed class PlanningBoardService(
 
     public async Task DeletePlanAsync(Actor actor, ChangeAuthor author, MaintenancePlan p)
     {
-        p.IsActive = false;
         var (_, planning) = Repositories(actor, author);
+        p.IsActive = false;
         await planning.SavePlanAsync(p);
     }
 
-    // "Fait": the rule done now (its due date starts again), and its open slots validated.
+    // "Fait": the rule done now (its due date starts again), and its open
+    // slots validated. One still to come was not used: cancelled, not « done »
+    // at a time that has not come, for 0 minute.
     public async Task MarkPlanDoneAsync(Actor actor, ChangeAuthor author, MaintenancePlan p, bool canValidate)
     {
         if (!canValidate)
@@ -252,8 +267,8 @@ public sealed class PlanningBoardService(
         await planning.SavePlanAsync(p);
         foreach (var e in (await planning.GetOpenEventsAsync()).Where(e => e.PlanId == p.Id))
         {
-            e.Status = PlanStatus.Done;
-            e.DoneAt = now;
+            e.Status = e.PlannedStart > now ? PlanStatus.Cancelled : PlanStatus.Done;
+            e.DoneAt = e.Status == PlanStatus.Done ? now : null;
             await planning.SaveEventAsync(e);
         }
     }
@@ -316,7 +331,10 @@ public sealed class PlanData
     public List<StopQualification> Pannes { get; init; } = new();
     public Dictionary<int, double> Produced { get; init; } = new();
     public Dictionary<string, MachineStatusSnapshot?> States { get; init; } = new();
+    // Usage rules: bags since the last time; a rule missing here could not be read.
     public Dictionary<int, double> BagsSince { get; init; } = new();
+    // The planned breaks: a panne lasts here what it lasts on Arrêts (StopRules).
+    public IReadOnlyList<(int Start, int End)> Breaks { get; init; } = Array.Empty<(int, int)>();
 
     public double Hours => (End - Start).TotalHours;
     public double Frac(DateTime t) => Math.Clamp((t - Start).TotalHours / Hours, 0, 1);
@@ -333,7 +351,7 @@ public sealed record PlanBlock(string Key, PlanBlockKind Kind, double StartFrac,
 public sealed record PlanRow(string MachineId, string MachineName, string Sector, string StateText, string StateCss, List<PlanBlock> Blocks);
 public sealed record PlanSector(string Name, string Key, List<PlanRow> Rows);
 public sealed record PlanColumn(string Name, IReadOnlyList<(string Label, bool First)> Ticks, bool IsToday);
-public sealed record PlanAlert(string Machine, string Text, string Css);
+public sealed record PlanAlert(string Machine, string Text, string Css, int? PlanId = null);
 public sealed record PlanRule(MaintenancePlan Plan, string MachineName, string Rule, string StatusText, string StatusCss, bool HasGauge, double Gauge,
     DateTime Due, bool HasOpenSlot);
 public sealed record PlanKpi(string Value, string Sub);
@@ -349,11 +367,12 @@ public static class PlanningBoard
     public static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private static readonly string[] PosteNames = { "Matin", "Après-midi", "Nuit" };
 
-    // A day follows the postes (the Nuit after midnight still belongs to the
-    // day before); a week or a month follows the calendar date.
+    // Production days: the Nuit after midnight still belongs to the day
+    // before, on a week or a month too (Monday at 02:00 is on the week that
+    // ends, or the board would open on a period that has not begun).
     public static DateTime StartOf(DateTime t, PlanRange range)
     {
-        var day = range == PlanRange.Day ? Postes.Of(t).ShiftDate : t.Date;
+        var day = Postes.Of(t).ShiftDate;
         return range switch
         {
             PlanRange.Day => day.AddHours(6),
@@ -401,8 +420,8 @@ public static class PlanningBoard
                 var st = d.States.GetValueOrDefault(m.MachineId);
                 var (stateText, stateCss) = active.Any(e => e.IsStop) ? ("Arrêt planifié", "stop")
                     : active.Count > 0 ? ("En maintenance", "maint")
-                    : st == null || !st.IsConnected ? ("Pas de données", "nodata")
-                    : st.BeltRunning ? ("En production", "run")
+                    : st == null || !st.IsConnected ? ("Sans données", "nodata")
+                    : st.BeltRunning ? ("En marche", "run")
                     : ("À l'arrêt", "down");
                 var blocks = new List<PlanBlock>();
                 foreach (var o in d.Orders.Where(o => o.MachineId == m.MachineId))
@@ -437,7 +456,7 @@ public static class PlanningBoard
                 }
                 foreach (var q in d.Pannes.Where(q => q.MachineId == m.MachineId))
                     blocks.Add(new PlanBlock("Q" + q.Id, PlanBlockKind.Panne, d.Frac(q.StopStart), Math.Max(d.Frac(q.StopEnd), d.Frac(q.StopStart) + 0.004), "", "",
-                        $"Panne · {StopCauses.Label(q.CauseCode)}{(q.Component == null ? "" : " · " + q.Component)} · {Duration(q.Minutes)}", false, "", false, 0, 0, q));
+                        $"Panne · {StopCauses.Label(q.CauseCode)}{(q.Component == null ? "" : " · " + q.Component)} · {Duration(StopRules.NetMinutes(q, d.Breaks))}", false, "", false, 0, 0, q));
                 rows.Add(new PlanRow(m.MachineId, m.MachineName, m.Sector, stateText, stateCss, blocks));
             }
             sectors.Add(new PlanSector(Machine.SectorLabel(sector.Key), SectorCss(sector.Key), rows));
@@ -450,7 +469,7 @@ public static class PlanningBoard
         var maintenances = d.Events.Where(e => !e.IsStop).ToList();
         var stopMinutes = stops.Sum(e => (Clamp(d, e.PlannedEnd) - Clamp(d, e.PlannedStart)).TotalMinutes);
         var stopsNow = stops.Count(e => e.IsActiveAt(now));
-        var overdue = d.Plans.Select(p => (p, s: State(p, now, null))).Where(x => x.s.Overdue && !d.OpenEvents.Any(e => e.PlanId == x.p.Id)).ToList();
+        var overdue = d.Plans.Select(p => (p, s: State(p, now, d.BagsSince.GetValueOrDefault(p.Id)))).Where(x => x.s.Overdue && !d.OpenEvents.Any(e => e.PlanId == x.p.Id)).ToList();
 
         // Preventive rules, the closest to due first.
         var rules = new List<PlanRule>();
@@ -466,7 +485,7 @@ public static class PlanningBoard
         // Alerts
         var alerts = new List<PlanAlert>();
         foreach (var (p, s) in overdue)
-            alerts.Add(new PlanAlert(d.NameOf(p.MachineId), $"Préventif « {p.Task} » : {s.DueText.ToLowerInvariant()}, pas encore planifié.", "bad"));
+            alerts.Add(new PlanAlert(d.NameOf(p.MachineId), $"Préventif « {p.Task} » : {s.DueText.ToLowerInvariant()}, pas encore planifié.", "bad", p.Id));
         foreach (var o in lateOrders)
             alerts.Add(new PlanAlert(d.NameOf(o.MachineId), $"{o.OrderNo} en retard de {Duration(Behind(o, d.Produced.GetValueOrDefault(o.Id), now) * 60)} au rythme actuel.", "orange"));
         foreach (var e in maintenances.Where(e => e.Status == PlanStatus.Planned && e.PlannedEnd < now))
@@ -483,7 +502,7 @@ public static class PlanningBoard
             new PlanKpi(stops.Count.ToString(CultureInfo.InvariantCulture), $"{Duration(stopMinutes)} d'arrêt prévu" + (stopsNow > 0 ? $" · {stopsNow} en cours" : "")),
             new PlanKpi(maintenances.Count.ToString(CultureInfo.InvariantCulture),
                 overdue.Count == 0 ? "aucun préventif en retard" : $"{overdue.Count} préventif{(overdue.Count > 1 ? "s" : "")} en retard"),
-            new PlanKpi(d.Pannes.Count.ToString(CultureInfo.InvariantCulture), $"{Duration(d.Pannes.Sum(q => q.Minutes))} d'arrêt"),
+            new PlanKpi(d.Pannes.Count.ToString(CultureInfo.InvariantCulture), $"{Duration(d.Pannes.Sum(q => StopRules.NetMinutes(q, d.Breaks)))} d'arrêt"),
             rules, alerts);
     }
 
@@ -502,12 +521,14 @@ public static class PlanningBoard
             }
             return list;
         }
+        // At 01:00 the line « maintenant » is still in the day before.
+        var today = Postes.Of(now).ShiftDate;
         var postes = new[] { ("M", true), ("AM", false), ("N", false) };
         for (var day = d.Start.Date; day < d.End.Date; day = day.AddDays(1))
             list.Add(d.Range == PlanRange.Week
-                ? new PlanColumn(Day(day), postes, day == now.Date)
+                ? new PlanColumn(Day(day), postes, day == today)
                 : new PlanColumn(day.Day.ToString(CultureInfo.InvariantCulture),
-                    new[] { (French.DateTimeFormat.GetShortestDayName(day.DayOfWeek), true) }, day == now.Date));
+                    new[] { (French.DateTimeFormat.GetShortestDayName(day.DayOfWeek), true) }, day == today));
         return list;
     }
 
@@ -588,7 +609,7 @@ public static class PlanningBoard
             case StopQualification q:
                 rows.Add(("Début", When(q.StopStart)));
                 rows.Add(("Fin", When(q.StopEnd)));
-                rows.Add(("Durée", Duration(q.Minutes)));
+                rows.Add(("Durée (sans les pauses)", Duration(StopRules.NetMinutes(q, d.Breaks))));
                 rows.Add(("Poste", $"{Spiga.Core.Plant.Shifts.Label(q.ShiftId)} · {q.Team}"));
                 if (q.Technician is { Length: > 0 })
                     rows.Add(("Intervenant", q.Technician));
@@ -635,20 +656,28 @@ public static class PlanningBoard
         return (from, to > end ? end : to);
     }
 
-    // A planned slot dragged by deltaFrac (part of the period): moved, or its
-    // start / end edge moved, snapped like a picked slot, never shorter than a step.
+    // Outside the day view a short slot is drawn wider than it lasts
+    // (MinWidth): its two edges leave no middle to take it by, and a step of
+    // these views is a whole poste. Dragging it always moves it; its length
+    // changes on the day view or with « Modifier ».
+    public static PlanDrag DragOf(MaintenanceEvent e, PlanRange range, DateTime rangeStart, PlanDrag asked)
+        => (e.PlannedEnd - e.PlannedStart).TotalHours <= MinWidth(range) * (EndOf(rangeStart, range) - rangeStart).TotalHours ? PlanDrag.Move : asked;
+
+    // A planned slot dragged by deltaFrac (part of the period): moved by whole
+    // steps, so it keeps its hour from one day to the next, or its start / end
+    // edge moved, snapped like a picked slot, never shorter than a step.
     public static (DateTime Start, DateTime End) Moved(MaintenanceEvent e, PlanRange range, DateTime rangeStart, PlanDrag mode, double deltaFrac)
     {
         var hours = (EndOf(rangeStart, range) - rangeStart).TotalHours;
         var delta = TimeSpan.FromHours(deltaFrac * hours);
         var snap = SlotUnits(range).Snap;
         DateTime Snap(DateTime t) => rangeStart.AddHours(Math.Round((t - rangeStart).TotalHours / snap) * snap);
-        var length = e.PlannedEnd - e.PlannedStart;
+        var steps = TimeSpan.FromHours(Math.Round(delta.TotalHours / snap) * snap);
         var (start, end) = mode switch
         {
             PlanDrag.Start => (Snap(e.PlannedStart + delta), e.PlannedEnd),
             PlanDrag.End => (e.PlannedStart, Snap(e.PlannedEnd + delta)),
-            _ => (Snap(e.PlannedStart + delta), Snap(e.PlannedStart + delta) + length),
+            _ => (e.PlannedStart + steps, e.PlannedEnd + steps),
         };
         if (end <= start)
             (start, end) = mode == PlanDrag.Start ? (end.AddHours(-snap), end) : (start, start.AddHours(snap));
@@ -754,9 +783,10 @@ public static class PlanningBoard
     private static (double Start, double End) SlotFracs(PlanData d, MaintenanceEvent e)
     {
         var start = d.Frac(e.PlannedStart);
-        var min = d.Range == PlanRange.Day ? 0 : 0.02;
-        return (start, Math.Min(1, Math.Max(d.Frac(e.ActualEnd), start + min)));
+        return (start, Math.Min(1, Math.Max(d.Frac(e.ActualEnd), start + MinWidth(d.Range))));
     }
+
+    private static double MinWidth(PlanRange range) => range == PlanRange.Day ? 0 : 0.02;
 
     private static DateTime Clamp(PlanData d, DateTime t) => t < d.Start ? d.Start : t > d.End ? d.End : t;
 

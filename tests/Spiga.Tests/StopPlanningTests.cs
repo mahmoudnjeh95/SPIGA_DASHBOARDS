@@ -28,4 +28,81 @@ public class StopPlanningTests
     [InlineData("24:00:00")]
     [InlineData("")]
     public void What_is_not_a_time_is_refused(string text) => Assert.Null(PlanningBoard.At(Thursday, text));
+
+    // M2: a slot of 45 min to 1 h, drawn wider than it lasts on a week, was
+    // stretched to 8 h instead of moved.
+    [Fact]
+    public void A_short_slot_dragged_on_a_week_is_moved_with_its_length_and_its_hour()
+    {
+        var week = PlanningBoard.StartOf(Thursday, PlanRange.Week);
+        var e = new MaintenanceEvent { MachineId = "PC01", PlannedStart = Thursday.Date.AddHours(9), DurationMinutes = 60 };
+        foreach (var grabbed in Enum.GetValues<PlanDrag>())
+        {
+            var drag = PlanningBoard.DragOf(e, PlanRange.Week, week, grabbed);
+            Assert.Equal((Thursday.Date.AddDays(1).AddHours(9), Thursday.Date.AddDays(1).AddHours(10)), PlanningBoard.Moved(e, PlanRange.Week, week, drag, 24.5 / 168));
+        }
+        // Long enough to have two edges, or on the day view: stretched as asked.
+        e.DurationMinutes = 480;
+        Assert.Equal(PlanDrag.End, PlanningBoard.DragOf(e, PlanRange.Week, week, PlanDrag.End));
+        e.DurationMinutes = 45;
+        Assert.Equal(PlanDrag.Start, PlanningBoard.DragOf(e, PlanRange.Day, PlanningBoard.StartOf(Thursday, PlanRange.Day), PlanDrag.Start));
+    }
+
+    private static PlanData Data(DateTime now, PlanRange range = PlanRange.Week) => new()
+    {
+        Now = now, Range = range, Start = PlanningBoard.StartOf(now, range), End = PlanningBoard.EndOf(PlanningBoard.StartOf(now, range), range),
+        Plans = new() { new() { Id = 4, MachineId = "PC01", Task = "Couteaux", Kind = MaintenanceKind.Usage, IntervalBags = 100_000, LastDoneAt = now.AddDays(-9) } },
+        BagsSince = new() { [4] = 1_612_565 },
+    };
+
+    // M6
+    [Fact]
+    public void A_usage_rule_past_its_bags_is_late_and_in_the_alerts()
+    {
+        var view = PlanningBoard.Build(Data(Thursday));
+        Assert.Equal("1 préventif en retard", view.Maintenances.Sub);
+        Assert.Equal(4, Assert.Single(view.Alerts).PlanId);
+        Assert.StartsWith("Dépassée de", Assert.Single(view.Rules).StatusText);
+    }
+
+    // M22: at 01:00 the poste de nuit is on the day before.
+    [Theory]
+    [InlineData("2026-11-18T01:00", "Mar 17")]
+    [InlineData("2026-11-18T06:00", "Mer 18")]
+    [InlineData("2026-11-23T02:00", "Dim 22")]
+    public void Today_is_the_column_where_now_is_drawn(string at, string column)
+    {
+        var view = PlanningBoard.Build(Data(DateTime.Parse(at)));
+        Assert.Equal(column, Assert.Single(view.Columns, c => c.IsToday).Name);
+        Assert.InRange(view.NowFrac, 0, 1);
+        Assert.Equal(column, view.Columns[(int)(view.NowFrac * 7)].Name);
+    }
+
+    // M23, and « Annuler » after a deletion.
+    [Fact]
+    public async Task A_rule_done_ahead_of_its_slot_cancels_the_slot()
+    {
+        using var app = new TestApp(); // 17/11 10:00
+        using var live = new LiveDb();
+        var admin = await app.SetupAdminAsync();
+        var service = new PlanningBoardService(live.Factory, app.Options, new AppSettings(), app.Clock);
+        var author = new ChangeAuthor("admin", "Admin", "PC-TEST");
+        var machines = await service.MachinesAsync(admin);
+        var day = app.Clock.Now.Date;
+        var rule = await service.SavePlanAsync(admin, author, machines, new PlanForm("CC01", "Graissage", MaintenanceKind.Calendar, "14", "60", day.AddDays(-20)), null);
+        var past = await service.SaveEventAsync(admin, author, machines, new EventForm(SlotKind.Maintenance, "CC01", "Graissage", day, "08:00", day, "09:00"), null, rule.Id);
+        var ahead = await service.SaveEventAsync(admin, author, machines, new EventForm(SlotKind.Maintenance, "CC01", "Graissage", day, "14:00:00", day, "15:00:00"), null, rule.Id);
+        await service.MarkPlanDoneAsync(admin, author, rule, canValidate: true);
+
+        var data = await service.LoadAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, PlanningBoard.StartOf(day, PlanRange.Week));
+        var left = Assert.Single(data.Events);
+        Assert.Equal((past.Id, PlanStatus.Done), (left.Id, left.Status));
+        Assert.DoesNotContain(data.Events, e => e.Id == ahead.Id);
+
+        var stop = await service.SaveEventAsync(admin, author, machines, new EventForm(SlotKind.PlannedStop, "CC01", "Jour férié", day.AddDays(1), "06:00", day.AddDays(1), "14:00"), null, null);
+        await service.DeleteAsync(admin, author, stop);
+        await service.RestoreAsync(admin, author, stop);
+        data = await service.LoadAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, PlanningBoard.StartOf(day, PlanRange.Week));
+        Assert.Contains(data.Events, e => e.Id == stop.Id && e.Status == PlanStatus.Planned);
+    }
 }
