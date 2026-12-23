@@ -10,6 +10,16 @@
         <div>
             <span class="pre">Production</span><h1>Conditionnement</h1>
             <p>@_period.Label(Now)@(_sector == null ? "" : " · " + Sectors.Label(_sector))@(_shift == null ? "" : " · poste " + Shifts.Label(_shift.Value))</p>
+            @if (_snap != null)
+            {
+                <span class="page-live">
+                    @if (_snap.IsLive && _snap.ProductionError == null)
+                    {
+                        <DataAge Last="_lastData" Now="Now" />
+                    }
+                    <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(!_snap.IsLive)" />
+                </span>
+            }
         </div>
         @if (Desktop.IsAvailable && Session.Can(Perm.TableauDetaille))
         {
@@ -74,9 +84,9 @@
         }
         var total = _snap.Total;
         <div class="row">
-            <KpiTile Label="TRS" Hint="@($"cible {Fmt.Num(_snap.TrsTarget)} %")" Value="@Fmt.Pct(total?.TrsPercent)"
+            <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(_snap.TrsTarget)}")" Value="@Fmt.Pct(total?.TrsPercent)"
                      Css="@Fmt.Css(TrsBand.ForTarget(_snap.TrsTarget).Severity(total?.TrsPercent))"
-                     Sub="@($"D {Fmt.Pct(total?.AvailabilityPercent, 0)} · P {Fmt.Pct(total?.PerformancePercent, 0)} · Q {Fmt.Pct(total?.QualityPercent, 0)}")" />
+                     Sub="@Fmt.Factors(total?.AvailabilityPercent, total?.PerformancePercent, total?.QualityPercent)" />
             <KpiTile Label="Vitesse moy." Hint="sacs/min" Value="@Fmt.Num(total?.SpeedBagsPerMinute, 1)"
                      Sub="@($"max atteinte {Fmt.Num(total?.MaxSpeedBagsPerMinute, 1)}")" />
             <KpiTile Label="Taux de conformité" Value="@Fmt.Pct(total?.QualityPercent)" Css="@(total?.QualityPercent >= 98 ? "ok" : total?.QualityPercent == null ? "nd" : "warn")"
@@ -86,11 +96,11 @@
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "")" />
             <KpiTile Label="Production" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))" Sub="@(total == null ? Fmt.Missing + " sacs" : Plural.Of(total.TotalBags, "sac"))" />
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))" Css="@(_snap.PackagingWasteKg > 0 ? "" : "nd")"
-                     Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période" : _snap.PackagingWastePercent is { } p ? Fmt.Pct(p, 2) + " de la production" : "")" />
+                     Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période" : _snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "")" />
         </div>
 
         <div class="row">
-            <section class="card" style="flex:6 1 560px">
+            <section class="card" style="flex:6 1 720px">
                 <div class="card-head"><h2>Machines <small>@_snap.Machines.Count dans votre périmètre</small></h2></div>
                 <div class="scroll">
                     <table class="t">
@@ -113,22 +123,11 @@
                                     @if (_snap.IsLive)
                                     {
                                         <td>
-                                            @if (m.State == null)
-                                            {
-                                                <span class="state"><span class="dot off"></span>Inconnu</span>
-                                            }
-                                            else if (!m.State.Connected)
-                                            {
-                                                <span class="state" title="Dernière donnée @Fmt.Date(m.State.LastData)"><span class="dot off"></span>Déconnectée</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="state"><span class="dot @(m.State.Running ? "ok" : "bad")"></span>@(m.State.Running ? "En marche" : "À l'arrêt")</span>
-                                            }
+                                            <MachineStateTag Status="MachineStatus.Of(m.State, _stops.GetValueOrDefault(m.Machine.Id))" Now="Now" />
                                         </td>
                                     }
-                                    <td class="@Fmt.Css(m.Figures.TrsSeverity)">@Fmt.Pct(k.TrsPercent)@if (Math.Abs(m.Figures.TrsTarget - _snap.TrsTarget) > 0.05) { <small>cible @Fmt.Num(m.Figures.TrsTarget) %</small> }</td>
-                                    <td class="n">@Fmt.Pct(k.AvailabilityPercent, 0) · @Fmt.Pct(k.PerformancePercent, 0) · @Fmt.Pct(k.QualityPercent, 0)</td>
+                                    <td class="@Fmt.Css(m.Figures.TrsSeverity)">@Fmt.Pct(k.TrsPercent)@if (Math.Abs(m.Figures.TrsTarget - _snap.TrsTarget) > 0.05) { <small>cible @Fmt.TargetPct(m.Figures.TrsTarget)</small> }</td>
+                                    <td class="n nowrap">@Fmt.Pct(k.AvailabilityPercent, 0) · @Fmt.Pct(k.PerformancePercent, 0) · @Fmt.Pct(k.QualityPercent, 0)</td>
                                     <td class="r">@(m.Figures.HasProduction ? Fmt.Mass(k.ProductionKg) : "—")<small>@Plural.Of(k.TotalBags, "sac")</small></td>
                                     <td class="r @Fmt.Css(m.Figures.WeightSeverity)">@Fmt.SignedGrams(k.WeightDeviationGrams)<small>@Fmt.SignedPct(k.WeightDeviationPercent)</small></td>
                                     <td class="r">@Fmt.Pct(k.QualityPercent)</td>
@@ -143,11 +142,11 @@
             <section class="card" style="flex:4 1 380px">
                 <SpigaChart Title="TRS par machine" Key="cond-trs-machine" YMin="0" YMax="100"
                             Labels="@_snap.Machines.Select(m => m.Machine.Name).ToList()"
-                            Format="@(v => Fmt.Num(v) + " %")"
+                            Format="@(v => Fmt.Pct(v, 0))"
                             Series="@(new[]
                             {
                                 new ChartSeries("TRS", _snap.Machines.Select(m => m.Figures.Kpi.TrsPercent).ToList(), "var(--bar)"),
-                                new ChartSeries($"Cible {Fmt.Num(_snap.TrsTarget)} %", _snap.Machines.Select(_ => (double?)_snap.TrsTarget).ToList(), "var(--target)", Reference: true),
+                                new ChartSeries($"Cible {Fmt.TargetPct(_snap.TrsTarget)}", _snap.Machines.Select(_ => (double?)_snap.TrsTarget).ToList(), "var(--target)", Reference: true),
                             })" />
                 <p class="nd" style="font-size:12px">Calcul identique au tableau de bord SPIGA : TRS = disponibilité × performance × qualité, arrêts planifiés déduits.</p>
             </section>
@@ -228,16 +227,50 @@
         if (!Session.Can(Modules.Conditionnement, AppAction.Voir))
             return;
         _snap = null;
-        var (from, to) = _period.Range(Now);
-        var load = ++_loads;
-        await Run(async () =>
-        {
-            var (actor, sector, shift) = (Actor, _sector, _shift);
-            var snap = await Task.Run(() => Queries.LoadAsync(actor, View, from, to, sector, shift)); // off the UI thread
-            if (load == _loads)
-                _snap = snap; // only the latest load (a filter clicked meanwhile)
-        });
+        await Load(() => ReadAsync());
     }
+
+    // Every minute (AutoRefresh): the figures change in place.
+    private Task<bool> RefreshAsync() => Refresh(() => ReadAsync(refresh: true));
+
+    private async Task ReadAsync(bool refresh = false)
+    {
+        var load = ++_loads;
+        var (from, to) = _period.Range(Now);
+        var (actor, sector, shift) = (Actor, _sector, _shift);
+        var snap = await Task.Run(() => Queries.LoadAsync(actor, View, from, to, sector, shift)); // off the UI thread
+        // The production database went away: the figures shown stay, with their
+        // time (« Actualisation impossible »), rather than an emptied page.
+        if (refresh && snap.ProductionError != null)
+            throw new InvalidOperationException(snap.ProductionError);
+        var stops = snap.IsLive ? await StopsAsync() : NoStops;
+        if (load != _loads)
+            return; // only the latest load (a filter clicked meanwhile)
+        _snap = snap;
+        _stops = stops;
+        _lastData = snap.Machines.Max(m => m.State?.LastData);
+        _readAt = Now;
+    }
+
+    // Lines stopped right now, with their planned slot or cause; without
+    // them (production database down) the state alone is shown.
+    private async Task<IReadOnlyDictionary<string, OngoingStop>> StopsAsync()
+    {
+        try
+        {
+            return await Plant.OngoingStopsAsync();
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Conditionnement, arrêts en cours : " + ex.Message);
+            return NoStops;
+        }
+    }
+
+    private static readonly IReadOnlyDictionary<string, OngoingStop> NoStops = new Dictionary<string, OngoingStop>();
+    private IReadOnlyDictionary<string, OngoingStop> _stops = NoStops;
+    private DateTime? _lastData;
+    private DateTime _readAt;
 
     private int _loads;
 }
