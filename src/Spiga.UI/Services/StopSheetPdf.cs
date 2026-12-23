@@ -32,7 +32,7 @@ public static class StopSheetPdf
     private static readonly (string Header, double Width)[] Columns =
     {
         ("Machine", 115), ("Début", 42), ("Fin", 42), ("Durée", 45), ("Pause", 48), ("Type", 92),
-        ("Cause de l'arrêt (à remplir par l'équipe)", 181), ("Action / commentaire", 167), ("Visa", 50),
+        ("Cause (à remplir par l'équipe)", 181), ("Action / commentaire", 167), ("Visa", 50),
     };
 
     public static byte[] Build(IReadOnlyList<ProductionStop> stops, AppSettings settings, DateTime generated)
@@ -101,9 +101,11 @@ public static class StopSheetPdf
             new XRect(Margin, 16, PageWidth - 2 * Margin, 10), XStringFormats.TopRight);
         gfx.DrawString(posteLine, InfoFont, XBrushes.Black, new XRect(textLeft, 38, PageWidth - textLeft - Margin, 14), XStringFormats.TopLeft);
         gfx.DrawLine(XPens.LightGray, Margin, 64, PageWidth - Margin, 64);
-        gfx.DrawString(summary, FooterFont, XBrushes.Black, new XRect(Margin, 70, 400, 12), XStringFormats.TopLeft);
-        gfx.DrawString(settingsLine, SmallFont, XBrushes.DimGray, new XRect(Margin, 72, PageWidth - 2 * Margin, 10), XStringFormats.TopRight);
-        return 90;
+        // Two lines: side by side, a long list of breaks ran over the total.
+        gfx.DrawString(summary, FooterFont, XBrushes.Black, new XRect(Margin, 69, PageWidth - 2 * Margin, 12), XStringFormats.TopLeft);
+        gfx.DrawString(Fit(gfx, settingsLine, PageWidth - 2 * Margin, SmallFont), SmallFont, XBrushes.DimGray,
+            new XRect(Margin, 83, PageWidth - 2 * Margin, 10), XStringFormats.TopLeft);
+        return 98;
     }
 
     private static double DrawTableHeader(XGraphics gfx, double y)
@@ -113,7 +115,7 @@ public static class StopSheetPdf
         foreach (var (header, width) in Columns)
         {
             gfx.DrawRectangle(GridPen, HeaderFill, x, y, width, height);
-            gfx.DrawString(header, HeaderFont, XBrushes.Black, new XRect(x + 3, y, width - 6, height), XStringFormats.CenterLeft);
+            gfx.DrawString(Fit(gfx, header, width - 6, HeaderFont), HeaderFont, XBrushes.Black, new XRect(x + 3, y, width - 6, height), XStringFormats.CenterLeft);
             x += width;
         }
         return y + height;
@@ -166,11 +168,12 @@ public static class StopSheetPdf
     }
 
     // Cuts a cell's text to its column so neighbours never overlap.
-    private static string Fit(XGraphics gfx, string text, double width)
+    private static string Fit(XGraphics gfx, string text, double width, XFont? font = null)
     {
-        if (gfx.MeasureString(text, CellFont).Width <= width)
+        font ??= CellFont;
+        if (gfx.MeasureString(text, font).Width <= width)
             return text;
-        while (text.Length > 1 && gfx.MeasureString(text + "…", CellFont).Width > width)
+        while (text.Length > 1 && gfx.MeasureString(text + "…", font).Width > width)
             text = text[..^1];
         return text + "…";
     }

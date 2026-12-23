@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Spiga.Core.Audit;
@@ -49,6 +50,10 @@ public static class NativePages
         NativePage.StopPlanning => Perm.PlanifierArrets,
         _ => Perm.ParametresPoste,
     };
+
+    // Qualification des arrêts, on one stop (its line and its start).
+    public static string QualifyRoute(string machineId, DateTime start)
+        => $"{Route(NativePage.StopQualification)}?ligne={Uri.EscapeDataString(machineId)}&debut={Uri.EscapeDataString(start.ToString("O", CultureInfo.InvariantCulture))}";
 
     // Still a WPF page (the desktop application shows it beside the menu, a
     // browser a placeholder). None since the web dashboard (2026-11-21):
