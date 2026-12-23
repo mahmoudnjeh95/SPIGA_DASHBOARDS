@@ -152,10 +152,36 @@ public sealed class AttendanceRevision
     public string Note { get; set; } = "";
 }
 
+// The postes of a period (ended, worked by a team) and the status of their
+// sheet, null = never entered: what the validated sheets do not say.
+public sealed record SheetGaps(IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)> Postes)
+{
+    public static readonly SheetGaps None = new(Array.Empty<(DateTime, int, string, SheetStatus?)>());
+
+    public int Expected => Postes.Count;
+    public int Validated => Postes.Count(p => p.Status == SheetStatus.Validee);
+    public int Drafts => Postes.Count(p => p.Status == SheetStatus.Brouillon);
+    public int Missing => Postes.Count(p => p.Status == null);
+    public bool Complete => Validated == Expected;
+
+    public SheetGaps For(string? team) => team == null ? this : new(Postes.Where(p => p.Team == team).ToList());
+
+    // "1 feuille non validée, 2 feuilles manquantes", empty when complete.
+    public string Describe() => string.Join(", ", new[]
+    {
+        Drafts > 0 ? Plural.Of(Drafts, "feuille non validée", "feuilles non validées") : "",
+        Missing > 0 ? Plural.Of(Missing, "feuille manquante", "feuilles manquantes") : "",
+    }.Where(t => t.Length > 0));
+}
+
 public interface IAttendanceStore
 {
     // Sheets of production dates [fromDate, toDate], with their lines.
     Task<IReadOnlyList<AttendanceSheet>> ListAsync(DateTime fromDate, DateTime toDate);
+
+    // Production date of the oldest sheet, null = none yet.
+    async Task<DateTime?> FirstDateAsync()
+        => (await ListAsync(new DateTime(2020, 1, 1), new DateTime(2100, 1, 1))) is { Count: > 0 } all ? all.Min(s => s.ProductionDate.Date) : null;
     Task<AttendanceSheet?> FindAsync(DateTime productionDate, int shiftId, string team);
     Task<AttendanceSheet?> GetAsync(long id);
     Task<long> InsertAsync(AttendanceSheet sheet, AttendanceRevision revision);

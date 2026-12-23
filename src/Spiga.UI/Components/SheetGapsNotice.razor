@@ -1,0 +1,32 @@
+@* « Chiffres incomplets »: the pointage sheets a total lacks, on the screens
+   that add up the sheets. Nothing when every sheet is validated. *@
+@if (!Gaps.Complete)
+{
+    <div class="notice warn gaps" role="status">
+        <span>
+            <b>@(Period.Length > 0 ? Period + " : " : "")@Gaps.Describe()</b> sur @Plural.Of(Gaps.Expected, "poste terminé", "postes terminés").
+            @Effect
+        </span>
+        @if (Session.Can(Perm.PointageVoir))
+        {
+            <a class="bar small" href="saisie/pointage">Ouvrir le pointage</a>
+        }
+        <details>
+            <summary>Lesquelles ?</summary>
+            <p>
+                @foreach (var p in Gaps.Postes.Where(p => p.Status != SheetStatus.Validee))
+                {
+                    <span class="chip warn">@p.Date.ToString("dd/MM") @Shifts.Label(p.ShiftId) · @p.Team · @(p.Status == null ? "manquante" : "non validée")</span>
+                }
+            </p>
+        </details>
+    </div>
+}
+
+@code {
+    [Inject] private UserSession Session { get; set; } = default!;
+    [Parameter, EditorRequired] public SheetGaps Gaps { get; set; } = SheetGaps.None;
+    [Parameter] public string Period { get; set; } = "";
+    // What it does to the figures of this screen.
+    [Parameter] public string Effect { get; set; } = "";
+}
