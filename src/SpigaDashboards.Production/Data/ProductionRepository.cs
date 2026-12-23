@@ -194,8 +194,16 @@ public partial class ProductionRepository
             .ThenByDescending(r => r.Progressivo)
             .ToList();
 
+        // Silent for 6 hours: the time of its last snapshot all the same, so
+        // that the screens say since when the figures stand still.
         if (rows.Count == 0)
-            return new MachineStatusSnapshot { MachineId = machineId, IsConnected = false };
+            return new MachineStatusSnapshot
+            {
+                MachineId = machineId, IsConnected = false,
+                Timestamp = await connection.ExecuteScalarAsync<DateTime?>(
+                    "SELECT MAX(tempo_fine) FROM produzione WHERE numero_linea = @line AND tempo_fine >= @start",
+                    new { line = Line(machineId), start = _settings.DataStartDate }) ?? default,
+            };
 
         // Never empty in practice: the production with the latest start always keeps a row.
         var valid = rows.Where(r => !IsStray(r, rows)).ToList();

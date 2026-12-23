@@ -11,7 +11,10 @@
 @inject UserSession Session
 @inject UnsavedChanges Unsaved
 
-<main class="tv-view view @(Kiosk ? "kiosk" : "tv-fit")">
+@* The slides of the kiosk are read from as far as those of the TV: same
+   scaling (tv-fit). Historique and Arrêts are worked with, at the screen's
+   own size. *@
+<main class="tv-view view @(Kiosk ? "kiosk" : "") @(!Kiosk || _view == View.Dashboard ? "tv-fit" : "")">
     @if (Kiosk)
     {
         <nav class="kiosk-bar" aria-label="Écran du poste">
@@ -49,7 +52,7 @@
     @switch (_view)
     {
         case View.History:
-            <ProductionHistory />
+            <ProductionHistory InKiosk="true" />
             break;
         case View.Stops:
             <Stops />

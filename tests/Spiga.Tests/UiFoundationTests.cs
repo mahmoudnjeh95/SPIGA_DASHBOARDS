@@ -429,7 +429,7 @@ public class UiFoundationTests
         Assert.Equal($"0,00{Nbsp}%", Fmt.SharePct(0));
         Assert.Equal($"0,125{Nbsp}kg", Fmt.KgExact(0.125));
         Assert.Equal($"999{Nbsp}kg", Fmt.Mass(999));
-        Assert.Equal($"1,2{Nbsp}t", Fmt.Mass(1200));
+        Assert.Equal($"1{Nbsp}200{Nbsp}kg", Fmt.Mass(1200));
         Assert.Equal("N/D", Fmt.Pct(null));
         Assert.Equal("—", Fmt.Date(default(DateTime)));
         Assert.Equal("jamais", Fmt.Ago(default(DateTime), Now));

@@ -177,7 +177,7 @@ public static class ExportService
         sheet.Cell(1, 1).Value = "SPIGA - Rapport de production";
         sheet.Cell(1, 1).Style.Font.Bold = true;
         sheet.Cell(1, 1).Style.Font.FontSize = 16;
-        sheet.Cell(2, 1).Value = "Période : " + report.PeriodText;
+        sheet.Cell(2, 1).Value = "Période : " + report.PeriodText + (report.DayRule.Length > 0 ? $" ({report.DayRule})" : "");
         sheet.Cell(3, 1).Value = "Filtres : " + (report.FilterLabel.Length == 0 ? "aucun" : report.FilterLabel);
         sheet.Cell(4, 1).Value = $"Généré le {report.GeneratedAt:dd/MM/yyyy HH:mm}";
 
@@ -216,7 +216,7 @@ public static class ExportService
     {
         var k = report.Summary;
         yield return ("TRS", Pct(k.TrsPercent) + $" (cible {report.TrsTarget:0} %)");
-        yield return ("Disponibilité", Pct(k.AvailabilityPercent));
+        yield return ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null));
         yield return ("Performance", Pct(k.PerformancePercent));
         yield return ("Qualité (conformité)", Pct(k.QualityPercent));
         yield return ("Vitesse moyenne", Speed(k.SpeedBagsPerMinute) + " sacs/min");
@@ -313,7 +313,7 @@ public static class ExportService
         var boxes = new (string, string)[]
         {
             ("TRS (cible " + report.TrsTarget.ToString("0", Numbers) + " %)", Pct(k.TrsPercent)),
-            ("Disponibilité", Pct(k.AvailabilityPercent)),
+            ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null)),
             ("Performance", Pct(k.PerformancePercent)),
             ("Qualité", Pct(k.QualityPercent)),
             ("Vitesse moy. / max", Speed(k.SpeedBagsPerMinute) + " / " + Speed(k.MaxSpeedBagsPerMinute)),
@@ -409,7 +409,7 @@ public static class ExportService
             page.Height = XUnit.FromPoint(PageHeight);
             _gfx = XGraphics.FromPdfPage(page);
             _gfx.DrawString("SPIGA - Rapport de production", TitleFont, XBrushes.Black, new XRect(Margin, 18, 500, 20), XStringFormats.TopLeft);
-            var subtitle = $"Période {_report.PeriodText}  -  Filtres : {(_report.FilterLabel.Length == 0 ? "aucun" : _report.FilterLabel)}"
+            var subtitle = $"Période {_report.PeriodText}{(_report.DayRule.Length > 0 ? $" ({_report.DayRule})" : "")}  -  Filtres : {(_report.FilterLabel.Length == 0 ? "aucun" : _report.FilterLabel)}"
                            + $"  -  Généré le {_report.GeneratedAt:dd/MM/yyyy HH:mm}";
             _gfx.DrawString(subtitle, SubtitleFont, XBrushes.DimGray, new XRect(Margin, 38, PageWidth - 2 * Margin, 12), XStringFormats.TopLeft);
             _gfx.DrawLine(XPens.LightGray, Margin, 54, PageWidth - Margin, 54);

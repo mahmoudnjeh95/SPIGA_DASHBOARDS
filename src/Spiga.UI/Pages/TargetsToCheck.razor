@@ -87,12 +87,8 @@
 
     @if (_open is { } o)
     {
-        <div class="emp-modal" @onclick="Close">
-            <div class="emp-box tc-box" role="dialog" aria-modal="true" aria-label="Choisir la cible" tabindex="-1" @ref="_box" @onclick:stopPropagation="true" @onkeydown="Key">
-                <header class="tc-head">
-                    <h2>Cible à confirmer : @o.Machine.Name</h2>
-                    <button type="button" class="bar small" aria-label="Fermer" @onclick="Close">✕</button>
-                </header>
+        <Dialog Open="true" Title="@($"Cible à confirmer : {o.Machine.Name}")" OnClose="Close" CloseOnBackdrop="@(!_adding)">
+            <ChildContent>
                 <dl class="tc-facts">
                     <div><dt>Cible reçue</dt><dd>@TargetCheckService.Grams(o.Run.Received)</dd></div>
                     <div><dt>Poids mesuré (avec sachet)</dt><dd>@(o.Run.MeasuredWeight is { } w ? Whole(w) : "inconnu")</dd></div>
@@ -146,12 +142,12 @@
                 }
 
                 <p class="nd">Le choix recalcule le TRS et l'écart de poids @(o.Run.Ongoing ? o.Run.ByWeight ? "depuis le début, jusqu'au prochain changement de cible ou de paquets" : "depuis le début, jusqu'au prochain changement de cible" : "de cette période"). Il ne change pas le réglage de la machine : corrigez-le aussi sur son écran si besoin.</p>
-                <div class="tc-foot">
-                    <button type="button" class="bar" @onclick="Close">Fermer</button>
-                    <button type="button" class="bar acc" disabled="@(_busy || !_adding && _chosen == null)" @onclick="SaveAsync">@(_adding ? "Ajouter cette cible" : "Valider la cible")</button>
-                </div>
-            </div>
-        </div>
+            </ChildContent>
+            <Actions>
+                <button type="button" class="bar" @onclick="Close">Fermer</button>
+                <button type="button" class="bar acc" disabled="@(_busy || !_adding && _chosen == null)" @onclick="SaveAsync">@(_adding ? "Ajouter cette cible" : "Valider la cible")</button>
+            </Actions>
+        </Dialog>
     }
 </RequireAccess>
 
@@ -163,8 +159,6 @@
     private List<TargetChoiceRow> _recent = new();
     private TargetAlert? _open;
     private string? _openedFor;
-    private ElementReference _box;
-    private bool _focus;
     private bool _busy;
 
     private double? _chosen;
@@ -192,27 +186,18 @@
     {
         if (!Session.Can(TargetCheckService.Permission))
             return;
-        try
+        await Load(async () =>
         {
-            await Run(async () =>
-            {
-                var alerts = await Targets.AlertsAsync(Actor);
-                _recent = await Targets.RecentAsync(Actor);
-                _alerts = alerts;
-            });
-        }
-        catch (Exception ex)
-        {
-            SpigaDashboards.App.Services.AppLogger.Log("Cibles à vérifier : " + ex.Message);
-            Error = "Base de production injoignable : " + ex.Message;
-        }
+            var alerts = await Targets.AlertsAsync(Actor);
+            _recent = await Targets.RecentAsync(Actor);
+            _alerts = alerts;
+        });
     }
 
     private void Open(TargetAlert alert)
     {
         Error = Info = null;
         _open = alert;
-        _focus = true;
         _adding = alert.CanAdd && (alert.SuggestAdd || alert.Accepted.Count == 0);
         _chosen = _adding ? null : alert.Suggested;
         _weight = alert.Run.ByWeight ? "" : Text(alert.Run.Received);
@@ -228,20 +213,6 @@
     {
         _open = null;
         Error = null;
-    }
-
-    private void Key(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape")
-            Close();
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!_focus || _open == null)
-            return;
-        _focus = false;
-        await _box.FocusAsync();
     }
 
     private void Pick(double target) => (_chosen, _adding) = (target, false);
@@ -288,7 +259,9 @@
 
     private async Task CancelAsync(TargetChoiceRow row)
     {
-        if (_busy)
+        if (_busy || !await ConfirmAsync($"Annuler le choix de {row.Machine.Name} ?",
+                $"La cible {TargetCheckService.Grams(row.Choice.ChosenTarget)} n'est plus utilisée : le TRS et l'écart de poids de ces sacs ne sont plus calculés jusqu'à un nouveau choix.",
+                "Annuler ce choix"))
             return;
         _busy = true;
         try

@@ -1,0 +1,27 @@
+@* The machines of a slide by state: « 8 en marche · 1 à l'arrêt · 1 arrêt
+   planifié ». Every machine is in one chip. *@
+<span class="chip ok">@Counts.Running en marche</span>
+@if (Counts.Stopped > 0)
+{
+    <span class="chip bad">@Counts.Stopped à l'arrêt</span>
+}
+@if (Counts.OnBreak > 0)
+{
+    <span class="chip">@Counts.OnBreak en pause</span>
+}
+@if (Counts.Scheduled > 0)
+{
+    <span class="chip warn">@Plural.Of(Counts.Scheduled, "arrêt planifié", "arrêts planifiés")</span>
+}
+@if (Counts.Offline > 0)
+{
+    <span class="chip">@Counts.Offline sans données</span>
+}
+@if (Counts.TargetsToCheck > 0)
+{
+    <span class="chip warn">@Plural.Of(Counts.TargetsToCheck, "cible") à vérifier</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public StateCounts Counts { get; set; } = StateCounts.None;
+}

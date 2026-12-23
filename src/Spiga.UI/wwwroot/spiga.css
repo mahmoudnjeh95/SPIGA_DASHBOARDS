@@ -2115,6 +2115,41 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .page-live { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 2px; }
 .page-error { max-width: 640px; }
 
+
+/* --- tableau de bord --- */
+/* tables of the slides: wider than their card, they scroll inside it */
+.tbl-wrap { overflow-x: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.target-flag { margin-left: 6px; font-size: 11.5px; white-space: nowrap; vertical-align: middle; }
+/* the note above the slide for who writes it: it covers nothing */
+.dk-note.edit { position: static; margin-top: 0; flex-wrap: wrap; }
+.dk-note.edit textarea { flex: 1 1 240px; field-sizing: content; max-height: 9em; }
+.dk-note:not(.edit) p { flex: 1; }
+.dk-goto { max-width: 260px; }
+.dk-none { align-items: center; gap: 12px; }
+.dk-down { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dk-down > span { flex: 1 1 300px; }
+/* figures of a plant that no longer writes: never in the colours of live ones */
+.dk-old .dk-kpis, .dk-old .dk-mstats, .dk-old .dk-pline .chip, .dk-old .tbl-wrap, .dk-old .dk-charts { filter: grayscale(1); }
+.dk-old .dk-kpis .kpi { animation: none !important; }
+.dk-pline.clickable, .dk-stile.clickable { cursor: pointer; }
+.dk-stile.clickable:hover b, .dk-pline.clickable:hover h3 { text-decoration: underline; }
+.dk-filters-toggle { display: none; }
+@media (max-width: 700px) {
+    .dk-filters-toggle { display: inline-flex; align-self: flex-start; }
+    .dk-filters:not(.open) { display: none; }
+    .dk-dots { display: none; }
+    .dk-goto { flex: 1 1 100%; max-width: none; order: 5; }
+}
+.tv-tools { display: flex; align-items: center; gap: 8px; }
+/* line colours as text: darker in light, lighter in dark, to be readable */
+.dk-pline .pre, .dk-sgroup-head h3 { color: color-mix(in srgb, var(--lc, var(--accent)) 80%, #000); }
+.spiga-root[data-theme="dark"] :is(.dk-pline .pre, .dk-sgroup-head h3) { color: color-mix(in srgb, var(--lc, var(--accent)) 50%, #fff); }
+/* the notice of missing sheets inside the half-width card */
+.card > .gaps { flex-wrap: wrap; }
+.card > .gaps > span { flex: 1 1 100%; }
+.card > .gaps .bar { white-space: nowrap; flex: none; }
+/* --- fin tableau de bord --- */
 /* --- dechets --- */
 /* Product waste beside packaging waste (blue): two hues, not two blues. */
 .spiga-root { --waste-product: #C2710C; }
@@ -2160,6 +2195,7 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .sheet-in .confirm-card { flex-direction: column; text-align: center; padding: 16px; }
     .sheet-in .confirm-actions .bar { flex: 1 1 100%; justify-content: center; }
 }
+
 
 /* --- teams (Pointage, Heures sup., Absences, Calendrier, Polyvalence, Règles) --- */
 /* Overtime per person: lying bars, the limit as a red line. */

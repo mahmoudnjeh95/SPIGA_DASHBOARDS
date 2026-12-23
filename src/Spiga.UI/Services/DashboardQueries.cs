@@ -43,7 +43,15 @@ public sealed class PlantSnapshot
     public double ProductWasteKg { get; init; }
     public int PackagingEntries { get; init; }
     public int ProductEntries { get; init; }
-    public int DraftEntries { get; init; }
+    // Not validated yet: still to validate, or sent back to be corrected.
+    public (int ToValidate, int Returned) PackagingPending { get; init; }
+    public (int ToValidate, int Returned) ProductPending { get; init; }
+    public string PackagingOpen => Open(PackagingPending);
+    public string ProductOpen => Open(ProductPending);
+
+    // " · 7 à valider · 2 renvoyées", nothing when all is validated.
+    private static string Open((int ToValidate, int Returned) p)
+        => WasteStatuses.Open(p.ToValidate, p.Returned) is { } open ? " · " + open : "";
 
     public double? PackagingWastePercent
         => Total is { ProductionKg: > 0 } t ? PackagingWasteKg / (t.ProductionKg + PackagingWasteKg) * 100 : null;
@@ -112,7 +120,9 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
 
         var sectors = Core.Plant.Sectors.All
             .Where(s => (sector == null || s == sector) && actor.Allows(permission, s))
-            .Where(s => selection == null || machines.Any(m => m.Sector == s))
+            // A sector without machine nor entry says nothing (kept when the
+            // machines could not be read).
+            .Where(s => machines.Any(m => m.Sector == s) || selection == null && (error != null || entries.Any(e => e.Sector == s)))
             .Select(s =>
             {
                 var sectorMachines = machines.Where(m => m.Sector == s).ToList();
@@ -131,6 +141,10 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
             })
             .ToList();
 
+        (int, int) Pending(WasteKind kind)
+            => (entries.Count(e => e.Kind == kind && e.Status is not (WasteStatus.Validee or WasteStatus.Renvoyee)),
+                entries.Count(e => e.Kind == kind && e.Status == WasteStatus.Renvoyee));
+
         return new PlantSnapshot
         {
             From = from,
@@ -146,7 +160,8 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
             ProductWasteKg = entries.Where(e => e.Kind == WasteKind.Produit).Sum(e => e.QuantityKg),
             PackagingEntries = entries.Count(e => e.Kind == WasteKind.Emballage),
             ProductEntries = entries.Count(e => e.Kind == WasteKind.Produit),
-            DraftEntries = entries.Count(e => e.Status != WasteStatus.Validee),
+            PackagingPending = Pending(WasteKind.Emballage),
+            ProductPending = Pending(WasteKind.Produit),
         };
     }
 }

@@ -30,6 +30,15 @@ public sealed class ProductionReport
     public IReadOnlyList<DashboardCharts.Step> ChartSteps { get; init; } = Array.Empty<DashboardCharts.Step>();
     public IReadOnlyList<HistoryRow> Detail { get; init; } = Array.Empty<HistoryRow>();
 
+    // Hour a day of the report starts at: 0 = calendar days (WPF history),
+    // 6 = production days (web Historique), said next to the period.
+    public int DayStartHour { get; init; }
+    public string DayRule => DayStartHour == 0 ? "" : $"journées de production, de {DayStartHour:00} h à {DayStartHour:00} h";
+
+    // Nothing was read at all (dates to come, before the data): its
+    // disponibilité is unknown, not 0 %.
+    public bool HasData { get; init; } = true;
+
     public string PeriodText => $"du {From:dd/MM/yyyy} au {To.AddDays(-1):dd/MM/yyyy}";
 
     public static ProductionReport Build(
@@ -40,7 +49,8 @@ public sealed class ProductionReport
         AppSettings settings,
         DateTime from,
         DateTime to,
-        string filterLabel)
+        string filterLabel,
+        int dayStartHour = 0)
     {
         var byMachine = lots.ToLookup(l => l.MachineId);
         var machineRows = machines
@@ -69,17 +79,21 @@ public sealed class ProductionReport
         // Hour steps don't read well over a single exported day: days at least.
         if (grain == TimeGrain.Hour)
             grain = TimeGrain.Day;
-        var groups = PeriodRanges.Group(lots, from, to, grain, DateTime.Now);
+        var groups = PeriodRanges.Group(lots, from, to, grain, DateTime.Now, dayStartHour);
         var stepRows = groups
             .Select(g => new GroupReportRow(StepLabel(g.Key, grain), KpiCalculator.Summarize(g.Lots, KpiCalculator.AvailabilityPercent(g.Lots))))
             .ToList();
 
-        var trsBand = TrsBand.Average(machineRows.Select(m => settings.TrsBandFor(m.MachineId)).ToList());
+        // No production: the target of the machines searched, not a default one.
+        var targetIds = machineRows.Count > 0 ? machineRows.Select(m => m.MachineId) : machines.Select(m => m.MachineId);
+        var trsBand = TrsBand.Average(targetIds.Select(settings.TrsBandFor).ToList());
         var trsTarget = trsBand.Target;
         return new ProductionReport
         {
             From = from,
             To = to,
+            DayStartHour = dayStartHour,
+            HasData = lots.Count > 0,
             FilterLabel = filterLabel,
             Summary = KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots), trsBand),
             TrsTarget = trsTarget,

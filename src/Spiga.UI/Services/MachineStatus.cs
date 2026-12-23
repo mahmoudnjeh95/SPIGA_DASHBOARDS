@@ -13,16 +13,23 @@ public sealed record MachineStatus(MachineRunState State, OngoingStop? Stop = nu
 {
     // state: PlantData.StateAsync; stop: this machine in
     // PlantData.OngoingStopsAsync (null: none). The planned stop comes first:
-    // a machine switched off for a planned cleaning is not « sans données ».
+    // a machine switched off for a planned cleaning is not « sans données »,
+    // nor is one switched off for a cause somebody gave (panne). Standing
+    // still in a planned break is planned too.
     public static MachineStatus Of(MachineState? state, OngoingStop? stop)
     {
         var last = state?.LastData is { Year: > 1 } at ? at : (DateTime?)null;
         var run = stop is { TakesWholeView: true } ? MachineRunState.Planned
-            : stop is { IsNoData: true } || state is not { Connected: true } ? MachineRunState.NoData
-            : stop != null || !state.Running ? MachineRunState.Stopped
-            : MachineRunState.Running;
-        return new MachineStatus(run, stop, last);
+            : stop is { IsNoData: true, IsUnqualified: true } || stop == null && state is not { Connected: true } ? MachineRunState.NoData
+            : stop != null ? MachineRunState.Stopped
+            : state!.Running ? MachineRunState.Running
+            : state.BreakUntil != null ? MachineRunState.Planned
+            : MachineRunState.Stopped;
+        return new MachineStatus(run, stop, last) { BreakUntil = run == MachineRunState.Planned && stop == null ? state?.BreakUntil : null };
     }
+
+    // End of the planned break the machine stands still in.
+    public DateTime? BreakUntil { get; init; }
 
     public string Label => LabelOf(State);
 
@@ -48,6 +55,7 @@ public sealed record MachineStatus(MachineRunState State, OngoingStop? Stop = nu
     public string? Detail(DateTime now) => State switch
     {
         MachineRunState.Running => null,
+        MachineRunState.Planned when BreakUntil is { } end => $"pause · jusqu'à {end:HH:mm}",
         MachineRunState.NoData => LastData == null ? "aucune donnée récente" : "dernière donnée " + Fmt.Ago(LastData, now),
         _ => Stop is { } s ? $"{(s.IsUnqualified ? "cause à définir" : s.CauseText)} · depuis {Fmt.Since(s.Start, now)}" : null,
     };
