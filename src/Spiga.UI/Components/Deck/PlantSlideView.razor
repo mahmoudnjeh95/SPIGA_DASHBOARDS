@@ -8,7 +8,7 @@
 <section class="card dk-head plain">
     <div class="dk-title">
         <span class="pre">@(Slide.Cumulative ? $"Cumul {Slide.Scope} · mois en cours" : $"Vue {Slide.Scope}")</span>
-        <h2>@(Slide.Selection ? "Machines choisies" : "Toutes les lignes")</h2>
+        <h2>@(Slide.Selection ? "Vos machines" : "Toutes les lignes")</h2>
         <p class="dk-sub">
             <b>@Slide.PeriodLabel</b>
             @if (Slide.FilterLabel.Length > 0)
@@ -18,17 +18,13 @@
         </p>
     </div>
     <div class="dk-head-tools dk-live">
-        <span class="chip ok">@Slide.Running en marche</span>
-        @if (Slide.Stopped > 0)
-        {
-            <span class="chip bad">@Slide.Stopped à l'arrêt</span>
-        }
+        <StateChips Counts="Slide.Counts" />
     </div>
 </section>
 
 <div class="row dk-kpis">
-    <KpiTile Label="@(Slide.Cumulative ? $"TRS {Slide.Scope} du mois" : $"TRS {Slide.Scope}")" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" />
+    <KpiTile Label="@(Slide.Cumulative ? $"TRS {Slide.Scope} du mois" : $"TRS {Slide.Scope}")" Hint="@($"cible {Fmt.TargetPct(Slide.TrsTarget)}")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
+    <KpiTile Label="Production" Value="@Fmt.Mass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Machines en marche" Value="@($"{Slide.Running} / {Slide.Lines.Sum(l => l.Machines.Count)}")" />
 </div>
@@ -36,15 +32,16 @@
 <div class="dk-plant" style="--cols:@Math.Max(1, Slide.Lines.Count)">
     @foreach (var line in Slide.Lines)
     {
-        <section class="card dk-pline" style="--lc:@line.Color">
+        <section class="card dk-pline @(OnOpen.HasDelegate ? "clickable" : "")" style="--lc:@line.Color" tabindex="@(OnOpen.HasDelegate ? 0 : null)" data-sp-click="@OnOpen.HasDelegate"
+                 title="@(OnOpen.HasDelegate ? $"Ouvrir {line.Name}" : null)" @onclick="() => OnOpen.HasDelegate ? OnOpen.InvokeAsync(line.SlideKey) : Task.CompletedTask">
             <span class="pre">@line.Sector</span>
             <h3>@line.Name</h3>
             <span class="chip big @Fmt.Css(line.Figures.TrsSeverity)" title="@($"Cible {line.TrsTarget:0} %")">TRS @Fmt.Pct(line.Figures.Kpis.TrsPercent)</span>
-            <p>@KpiCalculator.FormatMass(line.Figures.ProductionKg)</p>
+            <p>@Fmt.Mass(line.Figures.ProductionKg)</p>
             <ul class="dk-pstates">
                 @foreach (var m in line.Machines)
                 {
-                    <li title="@m.StateText"><i class="dk-sdot @m.State" aria-hidden="true"></i>@m.Name</li>
+                    <li title="@m.StateText"><i class="dk-sdot @m.State" aria-hidden="true"></i>@m.Name<span class="sr-only"> : @m.StateText</span><TargetFlag Check="m.TargetCheck" /></li>
                 }
                 @if (line.Planned > 0)
                 {
@@ -101,6 +98,7 @@
 
 @code {
     [Parameter, EditorRequired] public PlantSlide Slide { get; set; } = default!;
+    [Parameter] public EventCallback<string> OnOpen { get; set; }
 
     // The TRS of that poste / team, its production under it.
     private static RenderFragment Cell(PackCell cell) => __builder =>
@@ -112,7 +110,7 @@
         else
         {
             <span class="chip @Fmt.Css(cell.TrsSeverity)">TRS @Fmt.Pct(cell.Kpis.TrsPercent, 1)</span>
-            <small class="dk-dpq">@KpiCalculator.FormatMass(cell.ProductionKg)</small>
+            <small class="dk-dpq">@Fmt.Mass(cell.ProductionKg)</small>
         }
     };
 }

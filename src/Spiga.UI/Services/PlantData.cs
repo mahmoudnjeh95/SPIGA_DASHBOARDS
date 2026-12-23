@@ -14,7 +14,11 @@ public sealed record MachineFigures(PlantMachine Machine, KpiSummary Kpi, double
     public bool HasProduction => Kpi.TotalBags > 0;
 }
 
-public sealed record MachineState(bool Connected, bool Running, DateTime? LastData, string? Product);
+public sealed record MachineState(bool Connected, bool Running, DateTime? LastData, string? Product)
+{
+    // The planned break going on (Paramètres > Pauses), whatever the machine does.
+    public DateTime? BreakUntil { get; init; }
+}
 
 // Read-only access to the production database (Stiavelli "stats"):
 // machines, team roster, KPIs. Also the plant referential the core
@@ -188,8 +192,11 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
         var status = await repository.GetLatestStatusAsync(machineId);
         return status == null
             ? null
-            : new MachineState(status.IsConnected, status.IsConnected && status.BeltRunning, status.Timestamp,
-                status.CurrentProduction?.ProductName);
+            : new MachineState(status.IsConnected, status.IsConnected && status.BeltRunning,
+                // No snapshot at all: no date, never 01/01/0001.
+                status.Timestamp == default ? null : status.Timestamp,
+                status.CurrentProduction?.ProductName)
+            { BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), Now) };
     }
 
     // Lines stopped right now, each with the start of its stop (same rules

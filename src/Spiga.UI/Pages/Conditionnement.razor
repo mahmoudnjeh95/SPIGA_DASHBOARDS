@@ -119,7 +119,7 @@
                             {
                                 var k = m.Figures.Kpi;
                                 <tr>
-                                    <td><span class="machine-id">@m.Machine.Name</span><small>@Sectors.Label(m.Machine.Sector)</small></td>
+                                    <td><span class="machine-id">@m.Machine.Name</span> <TargetFlag Kpis="k" /><small>@Sectors.Label(m.Machine.Sector)</small></td>
                                     @if (_snap.IsLive)
                                     {
                                         <td>

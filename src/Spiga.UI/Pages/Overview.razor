@@ -335,7 +335,7 @@
         {
             return (await Targets.AlertsAsync(Actor, only)).Select(a => new Alert("warn", a.Title,
                 $"{(a.Run.Ongoing ? $"Depuis le {a.Run.Start:dd/MM à HH:mm}" : $"Du {a.Run.Start:dd/MM HH:mm} au {a.Run.End:dd/MM HH:mm}")}"
-                + $"{a.WeightText} · {a.AcceptedText} · TRS et écart non calculés",
+                + $"{a.WeightText} · {a.AcceptedText} · sacs laissés hors du TRS et de l'écart",
                 a.Href, a.CanChoose ? "Choisir la cible" : "Voir")).ToList();
         }
         catch (Exception ex) when (ex is not AccessDeniedException)

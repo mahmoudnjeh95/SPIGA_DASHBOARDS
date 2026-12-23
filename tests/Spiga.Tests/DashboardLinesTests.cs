@@ -239,10 +239,10 @@ public class DashboardLinesTests
         Assert.True(panne.Stopped);
         Assert.Equal("En panne", panne.StateText);
 
-        // No stop known and no data: still "Pas de données".
+        // No stop known and no data: « Sans données », as on every screen.
         var nothing = off with { Stop = null };
         Assert.True(nothing.Offline);
-        Assert.Equal("Pas de données", nothing.StateText);
+        Assert.Equal("Sans données", nothing.StateText);
         // A stop with no cause yet stays "à l'arrêt".
         var stopped = new MachineHeader("PL01", "STV 5 PL", "Pate longue", true, false, null, new OngoingStop { MachineId = "PL01", Start = DateTime.Now }, null);
         Assert.True(stopped.Stopped);

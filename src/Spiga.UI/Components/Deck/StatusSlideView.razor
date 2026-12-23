@@ -6,27 +6,7 @@
 
 <div class="dk-status-head">
     <b>État des machines</b>
-    <span class="chip ok">@Slide.Running en marche</span>
-    @if (Slide.Stopped > 0)
-    {
-        <span class="chip bad">@Slide.Stopped à l'arrêt</span>
-    }
-    @if (Slide.OnBreak > 0)
-    {
-        <span class="chip">@Slide.OnBreak en pause</span>
-    }
-    @if (Slide.Scheduled > 0)
-    {
-        <span class="chip warn">@(Slide.Scheduled == 1 ? "1 arrêt planifié / maintenance" : $"{Slide.Scheduled} arrêts planifiés / maintenances")</span>
-    }
-    @if (Slide.TargetsToCheck > 0)
-    {
-        <span class="chip warn">@(Slide.TargetsToCheck == 1 ? "1 cible à vérifier" : $"{Slide.TargetsToCheck} cibles à vérifier")</span>
-    }
-    @if (Slide.Offline > 0)
-    {
-        <span class="chip">@Slide.Offline sans données</span>
-    }
+    <StateChips Counts="Slide.Counts" />
 </div>
 
 <div class="dk-status">
@@ -46,7 +26,8 @@
             <div class="dk-stiles">
                 @foreach (var t in g.Tiles)
                 {
-                    <div class="dk-stile @(t.Planned ? "planned" : "")">
+                    <div class="dk-stile @(t.Planned ? "planned" : "") @(CanOpen(t) ? "clickable" : "")" tabindex="@(CanOpen(t) ? 0 : null)" data-sp-click="@CanOpen(t)"
+                         title="@(CanOpen(t) ? $"Ouvrir {t.Name}" : null)" @onclick="() => CanOpen(t) ? OnOpen.InvokeAsync(t.SlideKey) : Task.CompletedTask">
                         <RunStateArt State="@t.State" Label="@t.StateText" TargetToCheck="@t.TargetCheck?.Received" />
                         <b>@t.Name</b>
                         @if (t.Planned)
@@ -68,7 +49,7 @@
                         }
                         else
                         {
-                            <small>@t.StateText</small>
+                            <small>@t.StateText@(t.State == "is-off" && t.LastData is { } last ? " · " + Fmt.Ago(last, DateTime.Now) : "")</small>
                         }
                     </div>
                 }
@@ -81,6 +62,9 @@
 
 @code {
     [Parameter, EditorRequired] public StatusSlide Slide { get; set; } = default!;
+    [Parameter] public EventCallback<string> OnOpen { get; set; }
+
+    private bool CanOpen(StatusTile t) => OnOpen.HasDelegate && t.SlideKey != null;
 
     // Two rows of lines, in line order, the first holding about half of
     // the machines (CC1, CC2, PC1 | PC2, PL1+PL2): every tile stays large
