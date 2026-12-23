@@ -97,7 +97,7 @@ public static class DeckCharts
             new[]
             {
                 new ChartSeries("TRS", trs, Blue),
-                new ChartSeries($"Cible {target:0} %", steps.Select(_ => (double?)target).ToList(), Green, ChartKind.Line, Reference: true),
+                new ChartSeries($"Cible {Fmt.TargetPct(target)}", steps.Select(_ => (double?)target).ToList(), Green, ChartKind.Line, Reference: true),
             },
             v => $"{v:0} %", 0, Math.Max(100, Math.Ceiling(trs.Max(v => v ?? 0) / 10) * 10));
     }
@@ -158,7 +158,7 @@ public static class DeckCharts
             return DeckChart.Empty;
         var series = new List<ChartSeries> { new(name, values, Blue) };
         if (target is { } t)
-            series.Add(new ChartSeries(targetName ?? $"Cible {t:0} %", labels.Select(_ => (double?)t).ToList(), Green, ChartKind.Line, Reference: true));
+            series.Add(new ChartSeries(targetName ?? $"Cible {Fmt.TargetPct(t)}", labels.Select(_ => (double?)t).ToList(), Green, ChartKind.Line, Reference: true));
         return new DeckChart(labels, series, format, 0);
     }
 
@@ -172,7 +172,7 @@ public static class DeckCharts
         var series = labels.Select((label, i) => new ChartSeries(label,
             labels.Select((_, j) => j == i ? values[i] : null).ToList(), colors[i], Stack: "lines")).ToList();
         if (target is { } t)
-            series.Add(new ChartSeries($"Cible {t:0} %", labels.Select(_ => (double?)t).ToList(), Green, ChartKind.Line, Reference: true));
+            series.Add(new ChartSeries($"Cible {Fmt.TargetPct(t)}", labels.Select(_ => (double?)t).ToList(), Green, ChartKind.Line, Reference: true));
         return new DeckChart(labels, series, format, 0);
     }
 

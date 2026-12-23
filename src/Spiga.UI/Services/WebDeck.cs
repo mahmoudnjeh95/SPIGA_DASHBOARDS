@@ -68,10 +68,6 @@ public static class WebDeck
     public static DashboardLine? LineOf(IReadOnlyList<DashboardLine> lines, string machineId)
         => lines.FirstOrDefault(l => l.MachineIds.Contains(machineId, StringComparer.OrdinalIgnoreCase));
 
-    // A machine's sector on the dashboard: its line's, else its own.
-    public static string SectorOf(IReadOnlyList<DashboardLine> lines, Machine machine)
-        => LineOf(lines, machine.MachineId)?.Sector is { Length: > 0 } sector ? sector : machine.Sector;
-
     // The default order. `all` = every machine the account sees, `shown` =
     // those the filters keep: a line's planned machines only come with the
     // whole line. Machines in no line come after the lines, by sector.

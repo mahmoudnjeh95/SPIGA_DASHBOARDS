@@ -71,7 +71,7 @@ public sealed class PlanningBoardService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             AppLogger.Log("Planification : avancement des ordres illisible : " + ex.Message);
-            productionError = "Base de production injoignable : l'état des lignes, l'avancement des ordres et les règles d'usage ne sont pas calculés. " + ex.Message;
+            productionError = "Base de production injoignable : l'état des lignes, l'avancement des ordres et les règles d'usage ne sont pas calculés.";
         }
         cancel.ThrowIfCancellationRequested();
 

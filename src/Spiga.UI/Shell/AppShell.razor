@@ -368,6 +368,9 @@
                 steps.Add("Production");
             steps.Add(inner.Name);
         }
+        // An address of no screen: said in the crumb and in the browser tab.
+        if (steps.Count == 1 && path.Length > 0)
+            steps.Add("Page introuvable");
         return steps;
     }
 

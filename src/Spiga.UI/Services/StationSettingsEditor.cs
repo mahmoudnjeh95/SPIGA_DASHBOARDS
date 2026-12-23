@@ -118,7 +118,7 @@ public sealed class StationSettingsEditor(
         }
         catch (Exception ex)
         {
-            Problems[SettingsTab.Machines] = $"Impossible de charger la liste des machines : {ex.Message}";
+            Problems[SettingsTab.Machines] = PlainError.Of(ex, "Liste des machines non lue");
         }
         Machines.Clear();
         _activeMachines = machines?.Where(m => m.IsActive).ToList() ?? new();
@@ -625,7 +625,7 @@ public sealed class StationSettingsEditor(
             catch (Exception ex)
             {
                 kept[machine.MachineId] = machine.Name;
-                refused.Add($"{machine.OriginalName} n'a pas été renommée : {ex.Message}");
+                refused.Add(PlainError.Of(ex, $"{machine.OriginalName} n'a pas été renommée"));
             }
         }
         station?.Applied();

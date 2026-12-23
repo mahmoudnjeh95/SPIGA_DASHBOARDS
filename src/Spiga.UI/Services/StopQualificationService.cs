@@ -82,7 +82,7 @@ public sealed class StopQualificationService(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 AppLogger.Log("Qualification des arrêts : base de production illisible : " + ex.Message);
-                productionError = "Base de production injoignable : les arrêts détectés ne sont pas listés, seules les pannes déclarées le sont. " + ex.Message;
+                productionError = "Base de production injoignable : les arrêts détectés ne sont pas listés, seules les pannes déclarées le sont.";
             }
         }
         cancel.ThrowIfCancellationRequested();

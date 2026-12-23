@@ -115,7 +115,8 @@ public sealed class DashboardQueries(PlantData plant, WasteService waste, TimePr
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
-            error = "Base de production injoignable : " + ex.Message;
+            SpigaDashboards.App.Services.AppLogger.Log("Indicateurs, base de production illisible : " + ex.Message);
+            error = "Base de production injoignable : les indicateurs de production ne sont pas calculés.";
         }
 
         var sectors = Core.Plant.Sectors.All

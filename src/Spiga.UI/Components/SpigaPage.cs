@@ -181,20 +181,27 @@ public abstract class SpigaPage : ComponentBase, IHandleEvent
     private static bool IsCancelled(Exception ex)
         => ex is OperationCanceledException or SqlException { Number: 0, Class: 11 };
 
-    private static bool IsDatabase(Exception? ex)
-        => ex is DbException or TimeoutException || ex?.InnerException is { } inner && IsDatabase(inner);
-
     private void Fail(Exception ex, bool writing, Func<Task>? retry, object what)
     {
         AppLogger.Log($"{GetType().Name} : {ex}");
-        var text = IsDatabase(ex)
-            ? (writing ? "Rien n'a été enregistré : la base de données ne répond pas. Votre saisie est toujours là, réessayez dans un instant."
-                : "La base de données ne répond pas.") + $" ({ex.Message})"
-            : "Opération impossible : " + ex.Message;
+        // The words of the database or of the system stay in the log.
+        var text = PlainError.IsDatabase(ex)
+            ? writing ? "Rien n'a été enregistré : la base de données ne répond pas. Votre saisie est toujours là, réessayez dans un instant."
+                : "La base de données ne répond pas. Réessayez dans un instant."
+            : "Opération impossible. " + PlainError.Log;
         // After a write, the page's own button is the retry: running it again
         // from a message could write twice.
         if (!writing)
+        {
             Feedback.SetFailure(new PageFailure(text, retry ?? RebuildAsync, () => retry != null || !_touched && !Dirty, this, what));
+            // Said once: in the page with « Réessayer » when it has a place
+            // for it (Flash), over the page otherwise.
+            if (Feedback.HasPlaceInPage)
+            {
+                _error = text;
+                return;
+            }
+        }
         Error = text;
     }
 
@@ -212,6 +219,7 @@ public abstract class SpigaPage : ComponentBase, IHandleEvent
             return;
         if (arg is EventArgs)
             _touched = true;
+        Feedback.BeginOperation();
         try
         {
             var task = callback.InvokeAsync(arg);

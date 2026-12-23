@@ -43,7 +43,38 @@ public sealed class Feedback
     public Question? Asked { get; private set; }
     public PageFailure? Failure { get; private set; }
 
-    public void Success(string text, string? actionLabel = null, Func<Task>? action = null) => Show(ToastKind.Success, text, actionLabel, action);
+    // What was shown before the click in progress: a success removes these
+    // errors (they were about the try before), never one of the same click
+    // (« 3 validées », « n°5 refusée »).
+    private long _before;
+
+    public void BeginOperation()
+    {
+        lock (_lock)
+            _before = _next;
+    }
+
+    // Pages with a <Flash>: a failed read is said there, not twice.
+    private int _places;
+    public bool HasPlaceInPage => _places > 0;
+    public void AddPlace() => Interlocked.Increment(ref _places);
+    public void RemovePlace() => Interlocked.Decrement(ref _places);
+
+    public void Success(string text, string? actionLabel = null, Func<Task>? action = null)
+    {
+        lock (_lock)
+            _toasts.RemoveAll(t => t.Kind == ToastKind.Error && t.Id <= _before);
+        Show(ToastKind.Success, text, actionLabel, action);
+    }
+
+    // An error said better elsewhere (the notice of a conflict).
+    public void DismissError(string text)
+    {
+        lock (_lock)
+            if (_toasts.RemoveAll(t => t.Kind == ToastKind.Error && t.Text == text) == 0)
+                return;
+        Changed?.Invoke();
+    }
     public void Inform(string text) => Show(ToastKind.Info, text);
     public void Warn(string text) => Show(ToastKind.Warning, text);
     public void Fail(string text, string? actionLabel = null, Func<Task>? action = null) => Show(ToastKind.Error, text, actionLabel, action);

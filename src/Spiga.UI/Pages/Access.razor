@@ -646,8 +646,7 @@
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Accès, écran du compte : " + ex);
-            Error = "Écran du compte illisible : " + ex.Message;
+            Error = PlainError.Of(ex, "Écran du compte illisible");
         }
     }
 
@@ -662,9 +661,7 @@
         }
         catch (Exception ex)
         {
-            if (ex is not (AccessDeniedException or RuleViolationException))
-                SpigaDashboards.App.Services.AppLogger.Log("Accès, écran du compte : " + ex);
-            _screenError = "Choix non enregistré : " + ex.Message;
+            _screenError = PlainError.Of(ex, "Choix non enregistré");
             return;
         }
         _screen = null;

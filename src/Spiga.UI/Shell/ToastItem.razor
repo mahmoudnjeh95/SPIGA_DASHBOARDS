@@ -59,8 +59,7 @@
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log($"Message « {Toast.ActionLabel} » : {ex}");
-            Feedback.Fail($"« {Toast.ActionLabel} » impossible : {ex.Message}");
+            Feedback.Fail(PlainError.Of(ex, $"« {Toast.ActionLabel} » impossible"));
         }
         Feedback.Dismiss(Toast.Id);
     }

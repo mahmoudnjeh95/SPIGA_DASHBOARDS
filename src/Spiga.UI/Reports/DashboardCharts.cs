@@ -1,3 +1,4 @@
+using Spiga.UI.Services;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.Measure;
@@ -454,7 +455,7 @@ public static class DashboardCharts
             new LineSeries<double>
             {
                 Values = steps.Select(_ => target).ToArray(),
-                Name = $"Cible {target:0} %",
+                Name = $"Cible {Fmt.TargetPct(target)}",
                 Stroke = new SolidColorPaint(Green, 2),
                 Fill = null,
                 GeometrySize = 0,
@@ -649,7 +650,7 @@ public static class DashboardCharts
             series.Add(new LineSeries<double>
             {
                 Values = labels.Select(_ => t).ToArray(),
-                Name = $"Cible {t:0} %",
+                Name = $"Cible {Fmt.TargetPct(t)}",
                 Stroke = new SolidColorPaint(Green, 2),
                 Fill = null,
                 GeometrySize = 0,

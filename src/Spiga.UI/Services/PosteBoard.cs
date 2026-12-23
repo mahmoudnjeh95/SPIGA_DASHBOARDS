@@ -9,6 +9,14 @@ namespace Spiga.UI.Services;
 public sealed record MachineLive(
     PlantMachine Machine, MachineState? State, OngoingStop? Stop, MachineFigures? Figures, double WasteKg, int WasteEntries)
 {
+    // What it makes now, or the last thing it made in the poste; null when
+    // nothing is known (the card then says nothing).
+    public string? Product { get; init; }
+
+    public static string? ProductOf(string machineId, MachineState? state, IEnumerable<ProductionBucket> lots)
+        => state?.Product is { Length: > 0 } now ? now
+            : lots.Where(l => l.MachineId == machineId && !string.IsNullOrWhiteSpace(l.ProductName)).MaxBy(l => l.StartTime)?.ProductName;
+
     public bool Running => State is { Connected: true, Running: true } && Stop == null;
     public bool Connected => State?.Connected == true;
     public double? WasteShare => Figures is { } f ? WastePercent.Of(WasteKg, f.Kpi.ProductionKg) : null;
@@ -59,12 +67,14 @@ public sealed class PosteBoard(PlantData plant, WasteService waste, TimeProvider
             {
                 var state = now < end ? await plant.StateAsync(m.Id) : null;
                 rows.Add(new MachineLive(m, state, stops.GetValueOrDefault(m.Id), plant.Figures(m, lots),
-                    entries.Where(e => e.MachineId == m.Id).Sum(e => e.QuantityKg), entries.Count(e => e.MachineId == m.Id)));
+                    entries.Where(e => e.MachineId == m.Id).Sum(e => e.QuantityKg), entries.Count(e => e.MachineId == m.Id))
+                    { Product = MachineLive.ProductOf(m.Id, state, lots) });
             }
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
-            error = "Base de production injoignable : état des machines indisponible. " + ex.Message;
+            SpigaDashboards.App.Services.AppLogger.Log("Mon poste, base de production illisible : " + ex.Message);
+            error = "Base de production injoignable : état des machines indisponible.";
             rows = machines.Select(m => new MachineLive(m, null, null, null,
                 entries.Where(e => e.MachineId == m.Id).Sum(e => e.QuantityKg), entries.Count(e => e.MachineId == m.Id))).ToList();
         }

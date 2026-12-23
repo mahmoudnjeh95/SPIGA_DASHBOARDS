@@ -106,7 +106,7 @@
                             {
                                 <PastaTrio Class="lc-pasta" />
                             }
-                            <span>@(m.State?.Product ?? "Produit inconnu")</span>
+                            <span>@m.Product</span>
                         </div>
                     </div>
                     <div class="lc-stats">
@@ -118,7 +118,7 @@
                             <span class="lc-bar"><span style="width:@Math.Clamp(k?.TrsPercent ?? 0, 0, 100).ToString("0", CultureInfo.InvariantCulture)%"></span>
                                 @if (m.Figures != null)
                                 {
-                                    <i style="left:@m.Figures.TrsTarget.ToString("0", CultureInfo.InvariantCulture)%" title="Cible @Fmt.Num(m.Figures.TrsTarget) %"></i>
+                                    <i style="left:@m.Figures.TrsTarget.ToString("0", CultureInfo.InvariantCulture)%" title="Cible @Fmt.TargetPct(m.Figures.TrsTarget)"></i>
                                 }
                             </span>
                         </div>
