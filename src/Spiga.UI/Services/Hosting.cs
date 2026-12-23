@@ -296,6 +296,8 @@ public static class SpigaServices
         services.AddScoped<StationSettingsEditor>();
         services.AddScoped<TargetCheckService>();
         services.AddScoped<UiState>();
+        services.AddScoped<Feedback>();
+        services.AddScoped<UnsavedChanges>();
         services.TryAddScoped<ISessionStore, NoSessionStore>();
         return services;
     }
@@ -331,6 +333,9 @@ public sealed class UiState
     // Menu folded to its icons (more room for the sheets).
     public bool RailMini { get; set; }
 
+    // Groups of the menu folded by the user (kept in the browser, AppShell).
+    public HashSet<string> FoldedGroups { get; } = new();
+
     // The figures of the dashboard tiles last shown, by slide scope and
     // metric (TileFlash): the change since then glows on the tile.
     public Dictionary<string, double> TileValues { get; } = new();
@@ -341,6 +346,26 @@ public sealed class UiState
     // The charts enlarged right now (SpigaChart): the slide rotation holds
     // while one is open, and resumes from the same second when it closes.
     public HashSet<object> Enlarged { get; } = new();
+
+    // Sign-out: the next person starts from the default filters, nothing of
+    // the previous one is left (UiFoundationTests checks every property).
+    public void Reset()
+    {
+        OverviewPeriod = PackagingPeriod = WastePeriod = PresencePeriod = null;
+        PackagingSector = null;
+        PackagingShift = null;
+        WasteFilter = null;
+        StopStats = null;
+        Stops = null;
+        Qualification = null;
+        Planning = null;
+        PlanningHidden.Clear();
+        ShowUpcoming = RailMini = false;
+        FoldedGroups.Clear();
+        TileValues.Clear();
+        Charts.Clear();
+        Enlarged.Clear();
+    }
 }
 
 // Stacked: the bars of every series piled up (production per weight...).

@@ -1,13 +1,46 @@
+@* The messages of a page (SpigaPage.Error, .Info). They are shown over the
+   page by ToastHost, wherever it is scrolled; the error also stays here, with
+   « Réessayer » when the data could not be read. Info is accepted and left to
+   the toast: a success repeated at the top of the page would outlive what it
+   speaks of. *@
+@implements IDisposable
+@inject Feedback Feedback
+
 @if (!string.IsNullOrEmpty(Error))
 {
-    <div class="notice error" role="alert">@Error</div>
-}
-@if (!string.IsNullOrEmpty(Info))
-{
-    <div class="notice ok" role="status">@Info</div>
+    <div class="notice error">
+        <span>@Error</span>
+        @if (Failure is { } f)
+        {
+            <button type="button" class="bar small" disabled="@_busy" @onclick="() => RetryAsync(f)">@(_busy ? "Nouvel essai…" : "Réessayer")</button>
+        }
+    </div>
 }
 
 @code {
     [Parameter] public string? Error { get; set; }
     [Parameter] public string? Info { get; set; }
+
+    private bool _busy;
+
+    private PageFailure? Failure => Feedback.Failure is { } f && f.Text == Error ? f : null;
+
+    protected override void OnInitialized() => Feedback.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task RetryAsync(PageFailure failure)
+    {
+        _busy = true;
+        try
+        {
+            await failure.Retry();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => Feedback.Changed -= OnChanged;
 }

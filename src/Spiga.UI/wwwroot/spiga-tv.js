@@ -371,7 +371,7 @@ window.spigaTvKeys = (function () {
         if (!document.querySelector(".tv-view.tv-fit")) return;
         var a = document.activeElement;
         if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return;
-        if (document.querySelector(".sp-pick, .emp-box, .chart-modal")) return;
+        if (document.querySelector(".sp-pick, .emp-box, .chart-modal, dialog[open]")) return;
         var action = KEYS[e.key] || CODES[e.keyCode];
         if (!action) return;
         e.preventDefault();

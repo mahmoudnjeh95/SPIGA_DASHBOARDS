@@ -4,26 +4,62 @@
     <form class="gate-card" @onsubmit="UnlockAsync">
         <Brand />
         <h1>Session verrouillée</h1>
-        <p>@Session.Actor?.DisplayName (@Session.Actor?.Login) · verrouillée après @Session.Policy.SessionTimeoutMinutes min sans activité.</p>
+        <p>@Session.Actor?.DisplayName (@Session.Actor?.Login) · verrouillée après @Session.Policy.SessionTimeoutMinutes min sans activité. La page ouverte et ce que vous avez saisi sont gardés.</p>
         @if (_error != null)
         {
             <div class="notice error" role="alert">@_error</div>
         }
-        <div class="f"><label for="unlock">Mot de passe</label><input id="unlock" type="password" @bind="_password" @bind:event="oninput" autocomplete="current-password" autofocus /></div>
-        <button class="bar acc" type="submit">Déverrouiller</button>
+        <div class="f"><label for="unlock">Mot de passe</label><input id="unlock" @ref="_input" type="password" @bind="_password" @bind:event="oninput" autocomplete="current-password" /></div>
+        <button class="bar acc" type="submit" disabled="@_busy">Déverrouiller</button>
         <button class="link" type="button" @onclick="Session.SignOutAsync">Changer d'utilisateur</button>
+        <p class="gate-foot">« Changer d'utilisateur » ferme cette session : la saisie non enregistrée est perdue.</p>
     </form>
 </div>
 
 @code {
+    private ElementReference _input;
     private string _password = "";
     private string? _error;
+    private bool _busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            await _input.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
+    }
 
     private async Task UnlockAsync()
     {
-        var result = await Session.UnlockAsync(_password);
-        _password = "";
-        if (result.Status != LoginStatus.Success)
-            _error = result.Message;
+        if (_busy)
+            return;
+        _busy = true;
+        try
+        {
+            var result = await Session.UnlockAsync(_password);
+            _error = result.Status switch
+            {
+                LoginStatus.Success => null,
+                LoginStatus.InvalidCredentials => "Mot de passe incorrect.",
+                _ => result.Message,
+            };
+        }
+        catch (Exception ex)
+        {
+            // The database is down: the lock stays, the page under it too.
+            SpigaDashboards.App.Services.AppLogger.Log("Déverrouillage : " + ex);
+            _error = "Déverrouillage impossible, la base de données ne répond pas. Réessayez dans un instant.";
+        }
+        finally
+        {
+            _password = "";
+            _busy = false;
+        }
     }
 }
