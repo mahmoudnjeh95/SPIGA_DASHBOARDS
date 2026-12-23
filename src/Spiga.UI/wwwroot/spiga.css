@@ -2114,3 +2114,40 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .refreshed { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--fg3); font-variant-numeric: tabular-nums; }
 .page-live { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 2px; }
 .page-error { max-width: 640px; }
+
+/* --- dechets --- */
+/* Entries as cards where the table would have to scroll: phones and the line's
+   tablets. By the width of the list, not of the screen. */
+.waste-list { container-type: inline-size; }
+.waste-list td small.warn { color: var(--warn); font-weight: 700; }
+.waste-list .actions .link.apart { margin-left: 14px; }
+.waste-form { scroll-margin-top: calc(var(--ctx-h) + 12px); }
+.waste-form #w-qty { scroll-margin-block: calc(var(--ctx-h) + 60px); }
+.segs.quick { flex-wrap: wrap; margin-bottom: 6px; }
+@container (max-width: 760px) {
+    .waste-list .t, .waste-list .t tbody { display: block; }
+    .waste-list .t thead { display: none; }
+    .waste-list .t tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; }
+    .waste-list .t tbody td, .waste-list .t tbody td:first-child { display: block; padding: 0; border: 0; text-align: left; white-space: normal; width: auto; min-width: 0; overflow-wrap: anywhere; }
+    .waste-list .t tbody td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; font-weight: 700; color: var(--fg3); }
+    .waste-list .t tbody td:not([data-l]) { grid-column: 1 / -1; }
+    .waste-list .t .actions { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+    .waste-list .t .actions .link { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background-image: none; }
+    .waste-list .t .actions .link.apart { margin-left: auto; }
+}
+/* Mon poste: read at arm's length, touched with gloves. */
+.sheet-in { display: flex; flex-direction: column; gap: 18px; }
+.sheet-in .qty-adds .seg { min-height: 52px; min-width: 60px; }
+.sheet-in .qty-adds { gap: 12px; }
+.sheet-in input:not(#q-qty) { min-height: 48px; font-size: 16px; }
+.sheet-in .confirm-actions { flex-wrap: wrap; }
+.lc-stats .l, .lc-waste small, .lc-head small { font-size: 14px; }
+@media (max-width: 600px) {
+    .dlg-head .steps li:not(.on) { display: none; }
+    .dlg-head .steps li.on:has(+ .on) { display: none; }
+    .sheet-in .key { min-height: 50px; }
+    .sheet-in .motif-chosen { flex-direction: row; width: 100%; padding: 8px 14px; }
+    .sheet-in .motif-chosen .motif-art { width: 44px !important; height: 44px !important; }
+    .sheet-in .confirm-card { flex-direction: column; text-align: center; padding: 16px; }
+    .sheet-in .confirm-actions .bar { flex: 1 1 100%; justify-content: center; }
+}

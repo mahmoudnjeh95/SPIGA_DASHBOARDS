@@ -1,6 +1,5 @@
 @page "/poste"
 @inherits SpigaPage
-@implements IDisposable
 @inject PosteBoard Board
 @inject WasteService Waste
 
@@ -14,34 +13,47 @@
         <div class="head">
             <div>
                 <span class="pre">Saisie</span><h1>Mon poste</h1>
-                <p>@Shifts.Label(v.ShiftId) du @v.Date.ToString("dd/MM/yyyy") · @v.Team</p>
+                <p>@(v.OffDuty ? Actor.Team : $"{Shifts.Label(v.ShiftId)} du {v.Date:dd/MM/yyyy} · {v.Team}")</p>
             </div>
-            <span class="live-pill" title="Actualisé toutes les @RefreshSeconds secondes">
-                <span class="live-dot"></span>En direct · @v.LoadedAt.ToString("HH:mm:ss")
-            </span>
+            <AutoRefresh At="v.LoadedAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="RefreshSeconds" />
         </div>
 
+        @if (!v.OffDuty)
+        {
         <div class="poste-progress" title="Avancement du poste">
             <span class="pp-fill" style="width:@((v.Elapsed * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></span>
             <span class="pp-label">@Shifts.Start(v.Date, v.ShiftId).ToString("HH\\hmm")</span>
             <span class="pp-label pp-mid">@PosteLeft(v)</span>
             <span class="pp-label">@v.End.ToString("HH\\hmm")</span>
         </div>
+        }
     }
 
-    <Flash Error="@Error" Info="@Info" />
+    @* While the window is open its own error is shown in it. *@
+    <Flash Error="@(_quick == null ? Error : null)" />
 
-    @if (_returned.Count > 0)
+    @if (_returned.Count > 0 && _returned[0] is { } back)
     {
         <div class="notice warn" role="status">
-            <span>@_returned.Count de vos saisies @Plural.Word(_returned.Count, "renvoyée") par un validateur : « @_returned[0].ReturnComment »</span>
-            <a class="link" style="margin-left:auto" href="production/dechets/emballage">Corriger</a>
+            <span>@Plural.Of(_returned.Count, "saisie renvoyée", "saisies renvoyées") à corriger. @(back.ReturnedBy) : « @back.ReturnComment »</span>
+            <a class="bar small" style="margin-left:auto" href="@WasteQuery.EntryLink(back)">Corriger</a>
         </div>
     }
 
     @if (_view == null)
     {
         <Loader Text="Connexion à vos machines…" />
+    }
+    else if (_view.OffDuty)
+    {
+        <div class="card">
+            <h2>Votre équipe (@Actor.Team) n'est pas de service</h2>
+            <p>
+                @(_view.Next is { } n ? $"Prochain poste : {Shifts.Label(n.ShiftId)} du {n.Date.ToString("dddd d MMMM", Fmt.French)}, {Shifts.Hours(n.ShiftId)}." : "Aucun poste prévu dans les deux prochaines semaines.")
+                Vos machines et la saisie des déchets s'ouvrent au début de ce poste.
+            </p>
+            <p class="nd">Poste en cours : @Shifts.Label(_view.ShiftId), @_view.Team.</p>
+        </div>
     }
     else
     {
@@ -124,7 +136,7 @@
                     </div>
                     @* A validator (chef, responsable) mostly checks the others' entries:
                        a quieter button there, the big one for the operators. *@
-                    <button type="button" class="bar lc-go @(Session.Can(Perm.DechetsValider) ? "compact" : "acc")" @onclick="() => OpenQuick(m.Machine)" disabled="@(!CanEnterNow)">
+                    <button type="button" class="bar lc-go @(Session.Can(Perm.DechetsValider) ? "compact" : "acc")" @onclick="() => OpenQuick(m.Machine)" disabled="@(!CanEnterNow)" title="@(CanEnterNow ? null : "Ce poste est terminé pour votre équipe : la page passe au suivant à la prochaine actualisation")">
                         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>Déclarer un déchet
                     </button>
                 </section>
@@ -133,36 +145,39 @@
 
         <section class="card">
             <div class="card-head">
-                <h2>Mes saisies du poste <small>@Plural.Of(_mine.Count, "saisie") · total @Fmt.Kg(_mine.Where(e => e.Counts).Sum(e => e.QuantityKg))</small></h2>
+                <h2>Saisies du poste <small>@Plural.Of(_mine.Count, "saisie") · total @Fmt.Kg(_mine.Where(e => e.Counts).Sum(e => e.QuantityKg))</small></h2>
                 <a class="link" href="production/dechets/emballage">Saisie détaillée</a>
             </div>
             <WasteEntryTable Entries="_mine" OnEdit="EditDetailed" OnChanged="LoadAsync" Empty="Aucune saisie pour ce poste : utilisez « Déclarer un déchet » sur une machine." />
         </section>
     }
 
-    @if (_quick != null)
-    {
-        <div class="sheet-backdrop" @onclick="CloseQuick">
-            <div class="sheet" role="dialog" aria-modal="true" aria-label="Déclarer un déchet" @onclick:stopPropagation="true">
-                <div class="sheet-head">
-                    <div>
-                        <span class="pre">Déclarer un déchet emballage</span>
-                        <h2>@_quick.Name <small>@Sectors.Label(_quick.Sector) · @Shifts.Label(_view!.ShiftId) du @_view.Date.ToString("dd/MM")</small></h2>
-                    </div>
-                    <ol class="steps">
-                        <li class="@(_step >= 1 ? "on" : "")">Motif</li>
-                        <li class="@(_step >= 2 ? "on" : "")">Quantité</li>
-                        <li class="@(_step >= 3 ? "on" : "")">Confirmation</li>
-                    </ol>
-                    <button type="button" class="bar small" @onclick="CloseQuick" aria-label="Fermer">Fermer</button>
-                </div>
-
+    <Dialog Open="_quick != null" Size="large" Title="@($"Déclarer un déchet · {_quick?.Name}")" OnClose="CloseQuickAsync" CloseOnBackdrop="@(_saved || !Dirty)">
+        <HeadExtra>
+            <ol class="steps">
+                <li class="@(_step >= 1 ? "on" : "")">Motif</li>
+                <li class="@(_step >= 2 ? "on" : "")">Quantité</li>
+                <li class="@(_step >= 3 ? "on" : "")">Confirmation</li>
+            </ol>
+        </HeadExtra>
+        <ChildContent>
+            <div class="sheet-in">
+                <p class="sheet-hint">Emballage · @Sectors.Label(_quick!.Sector) · @Shifts.Label(_poste.ShiftId) du @_poste.Date.ToString("dd/MM")</p>
+                @if (_refused != null)
+                {
+                    <div class="notice error" role="alert">@_refused</div>
+                }
                 @if (_saved)
                 {
                     <div class="sheet-done">
                         <svg viewBox="0 0 52 52" class="done-check"><circle cx="26" cy="26" r="24" /><path d="M15 27l7 7 15-16" /></svg>
                         <h2>Déchet enregistré</h2>
-                        <p>@Fmt.Kg(_savedKg) sur @_quick.Name · en attente de validation</p>
+                        <p>@Fmt.KgExact(_savedKg) sur @_quick.Name · à valider par une autre personne</p>
+                        <div class="confirm-actions">
+                            <button type="button" class="bar big danger" disabled="@_busy" @onclick="UndoAsync">Annuler cette saisie</button>
+                            <button type="button" class="bar big" @onclick="() => OpenQuick(_quick)">Autre déchet sur cette machine</button>
+                            <button type="button" class="bar acc big" @onclick="CloseQuick">Terminé</button>
+                        </div>
                     </div>
                 }
                 else if (_step == 1)
@@ -191,13 +206,13 @@
                             <div class="f grow" style="width:100%">
                                 <label for="q-comment">Commentaire@(WasteReasons.NeedsComment(_reason) ? " (obligatoire)" : " (facultatif)")</label>
                                 <input id="q-comment" maxlength="500" class="@(check.Missing.Count > 0 && WasteReasons.NeedsComment(_reason) && string.IsNullOrWhiteSpace(_comment) ? "missing" : "")"
-                                       @bind="_comment" @bind:event="oninput" />
+                                       @bind="_comment" @bind:event="oninput" @bind:after="Typed" />
                             </div>
                         </div>
                         <div class="qty-main">
                             <div class="qty-display @(check.QuantityError != null ? "invalid" : "")">
                                 <input id="q-qty" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="0" aria-label="Quantité en kg"
-                                       @bind="_qty" @bind:event="oninput" />
+                                       @bind="_qty" @bind:event="oninput" @bind:after="Typed" />
                                 <span>kg</span>
                             </div>
                             <div class="qty-adds">
@@ -205,7 +220,7 @@
                                 {
                                     <button type="button" class="seg" @onclick="() => Add(add)">+@add.ToString("0.#", Fmt.French)</button>
                                 }
-                                <button type="button" class="seg" @onclick="() => _qty = string.Empty">Effacer</button>
+                                <button type="button" class="seg" @onclick="Clear">Effacer</button>
                             </div>
                             <div class="keypad">
                                 @foreach (var key in new[] { "7", "8", "9", "4", "5", "6", "1", "2", "3", ",", "0", "⌫" })
@@ -223,7 +238,7 @@
                                     <span>À compléter : @string.Join(", ", check.Missing).</span>
                                 }
                             </div>
-                            <button type="button" class="bar acc big" disabled="@(!check.Complete)" @onclick="() => _step = 3">Valider →</button>
+                            <button type="button" class="bar acc big" disabled="@(!check.Complete)" @onclick="() => _step = 3">Suivant →</button>
                         </div>
                     </div>
                 }
@@ -233,9 +248,9 @@
                     <div class="confirm-card @(check.Unusual ? "unusual" : "")">
                         <MotifArt Reason="@_reason" Size="110" />
                         <div>
-                            <span class="confirm-qty">@Fmt.Kg(check.QuantityKg ?? 0)</span>
+                            <span class="confirm-qty">@Fmt.KgExact(check.QuantityKg ?? 0)</span>
                             <span class="confirm-what">@_quick.Name · @_reason</span>
-                            <span class="confirm-when">@Shifts.Label(_view!.ShiftId) du @_view.Date.ToString("dd/MM/yyyy") · @_view.Team</span>
+                            <span class="confirm-when">@Shifts.Label(_poste.ShiftId) du @_poste.Date.ToString("dd/MM/yyyy") · @_posteTeam</span>
                             @if (!string.IsNullOrWhiteSpace(_comment))
                             {
                                 <span class="confirm-comment">« @_comment »</span>
@@ -246,15 +261,15 @@
                             }
                         </div>
                     </div>
-                    <p class="sheet-hint">Vérifiez : une fois confirmée, la saisie part en validation.</p>
+                    <p class="sheet-hint">Vérifiez : une fois confirmée, la saisie attend sa validation.</p>
                     <div class="confirm-actions">
                         <button type="button" class="bar big" @onclick="() => _step = 2">← Modifier</button>
-                        <button type="button" class="bar ok big" disabled="@(_busy || !check.Complete)" @onclick="ConfirmAsync">✔ Confirmer</button>
+                        <button type="button" class="bar ok big" disabled="@(_busy || !check.Complete)" @onclick="SaveQuickAsync">✔ Confirmer</button>
                     </div>
                 }
             </div>
-        </div>
-    }
+        </ChildContent>
+    </Dialog>
 </RequireAccess>
 
 @code {
@@ -264,7 +279,6 @@
     private IReadOnlyList<WasteEntry> _mine = Array.Empty<WasteEntry>();
     private IReadOnlyList<WasteEntry> _returned = Array.Empty<WasteEntry>();
     private IReadOnlyList<WasteReason> _reasons = Array.Empty<WasteReason>();
-    private readonly CancellationTokenSource _stop = new();
     private int _loads;
 
     // Quick entry.
@@ -276,6 +290,17 @@
     private bool _busy;
     private bool _saved;
     private double _savedKg;
+    private WasteEntry? _added;
+    private int _savedCount;
+
+    // The poste the window was opened for: the page may pass to the next one
+    // meanwhile, the entry must not.
+    private (DateTime Date, int ShiftId) _poste;
+    private string _posteTeam = "";
+
+    // Why the entry was refused: shown in the window, which keeps it.
+    private string? _refused;
+    private const int DoneSeconds = 10;
 
     // Entries go to the operator's poste; after its end they are refused (a
     // later poste of his team will be offered).
@@ -287,44 +312,27 @@
     {
         if (!Session.Can(Perm.DechetsSaisir))
             return;
-        await Run(async () => _reasons = await Waste.ReasonsAsync(WasteKind.Emballage));
+        await Load(async () => _reasons = await Waste.ReasonsAsync(WasteKind.Emballage));
         await LoadAsync();
-        _ = RefreshLoopAsync();
     }
 
-    private async Task RefreshLoopAsync()
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(RefreshSeconds));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(_stop.Token))
-                await InvokeAsync(async () =>
-                {
-                    await LoadAsync();
-                    StateHasChanged();
-                });
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+    private Task LoadAsync() => Load(ReadAsync);
 
-    private async Task LoadAsync()
+    private async Task ReadAsync()
     {
         var load = ++_loads;
         var actor = Actor;
-        await Run(async () =>
-        {
-            // Off the UI thread: the production reads are synchronous.
-            var view = await Task.Run(() => Board.LoadAsync(actor));
-            var mine = await Waste.ListAsync(actor, WasteKind.Emballage, view.Date, view.ShiftId);
-            var returned = await Waste.ReturnedToAsync(actor);
-            if (load != _loads)
-                return;
-            _view = view;
-            _mine = mine;
-            _returned = returned;
-        });
+        // Off the UI thread: the production reads are synchronous.
+        var view = await Task.Run(() => Board.LoadAsync(actor));
+        var mine = view.OffDuty ? Array.Empty<WasteEntry>() : await Waste.ListAsync(actor, WasteKind.Emballage, view.Date, view.ShiftId);
+        // Only those the account can still correct (its scope may have changed).
+        var returned = (await Waste.ReturnedToAsync(actor)).Where(e => Waste.CanEdit(actor, e)).ToList();
+        if (load != _loads)
+            return;
+        _view = view;
+        _mine = mine;
+        _returned = returned;
+        StateHasChanged();
     }
 
     private static string StateCss(MachineLive m)
@@ -333,7 +341,7 @@
 
     private static string StateText(MachineLive m)
         => m.Stop is { } s ? s.Title switch { "EN PANNE" => "En panne", "ARRÊT PLANIFIÉ" => "Arrêt planifié", "MAINTENANCE" => "Maintenance", _ => "À l'arrêt" }
-            : m.Running ? "En marche" : m.State == null ? "Poste terminé" : !m.Connected ? "Déconnectée" : "À l'arrêt";
+            : m.State == null ? "Poste terminé" : MachineStatus.Of(m.State, null).Label;
 
     private string PosteLeft(PosteView v)
     {
@@ -347,14 +355,43 @@
 
     private void OpenQuick(PlantMachine m)
     {
+        if (_view == null)
+            return;
         _quick = m;
+        _poste = (_view.Date, _view.ShiftId);
+        _posteTeam = _view.Team;
         _step = 1;
         _reason = _qty = _comment = "";
+        _refused = null;
         _saved = false;
+        Dirty = false;
         Error = Info = null;
     }
 
-    private void CloseQuick() => _quick = null;
+    private void Typed() => Dirty = _qty.Length > 0 || _comment.Length > 0;
+
+    private void CloseQuick()
+    {
+        _quick = null;
+        _refused = null;
+        Dirty = false;
+    }
+
+    // Escape, the cross: a typed quantity is not lost by a slip of the hand.
+    private async Task CloseQuickAsync()
+    {
+        if (_busy)
+            return;
+        if (!_saved && Dirty && !await ConfirmAsync("Abandonner cette saisie ?", "Rien n'est encore enregistré : la quantité tapée sera perdue.", yes: "Abandonner"))
+            return;
+        CloseQuick();
+    }
+
+    private void Clear()
+    {
+        _qty = "";
+        Typed();
+    }
 
     private void PickReason(string label)
     {
@@ -368,6 +405,7 @@
             _qty = _qty.Length > 0 ? _qty[..^1] : "";
         else if (_qty.Length < 9)
             _qty += key;
+        Typed();
     }
 
     private void Add(double kg)
@@ -376,32 +414,65 @@
         if (error != null && _qty.Length > 0)
             return;
         _qty = ((current ?? 0) + kg).ToString("0.###", Fmt.French);
+        Typed();
     }
 
-    private async Task ConfirmAsync()
+    private async Task SaveQuickAsync()
     {
         var check = Check;
-        if (_quick == null || _view == null || !check.Complete || _busy)
+        if (_quick == null || !check.Complete || _busy)
+            return;
+        _busy = true;
+        _refused = null;
+        try
+        {
+            var draft = new WasteDraft(WasteKind.Emballage, _poste.Date, _poste.ShiftId, _quick.Id, null,
+                check.Quantity!.Value, WasteUnits.Kg, _reason, _comment);
+            WasteEntry? added = null;
+            if (!await Run(async () => added = await Waste.AddAsync(Actor, draft)) || added == null)
+            {
+                _refused = "Déchet non enregistré : " + (Error ?? "réessayez dans un instant.");
+                return;
+            }
+            _added = added;
+            _saved = true;
+            _savedKg = added.QuantityKg;
+            Dirty = false;
+            _ = CloseLaterAsync(++_savedCount);
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // The « enregistré » window closes by itself, unless used meanwhile.
+    private async Task CloseLaterAsync(int saved)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(DoneSeconds));
+        await InvokeAsync(() =>
+        {
+            if (_saved && saved == _savedCount && !_busy)
+            {
+                CloseQuick();
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task UndoAsync()
+    {
+        if (_added is not { } e || _busy)
             return;
         _busy = true;
         try
         {
-            var draft = new WasteDraft(WasteKind.Emballage, _view.Date, _view.ShiftId, _quick.Id, null,
-                check.Quantity!.Value, WasteUnits.Kg, _reason, _comment);
-            if (await Run(() => Waste.AddAsync(Actor, draft)))
-            {
-                _saved = true;
-                _savedKg = check.QuantityKg ?? 0;
-                await LoadAsync();
-                StateHasChanged();
-                await Task.Delay(1800);
-                if (_saved)
-                    _quick = null;
-            }
+            if (await Run(() => Waste.DeleteAsync(Actor, e.Id, e.Version), "Saisie retirée : rien n'est compté."))
+                CloseQuick();
             else
-            {
-                _quick = null; // the refusal shows on the page
-            }
+                _refused = Error;
+            await LoadAsync();
         }
         finally
         {
@@ -410,10 +481,4 @@
     }
 
     private void EditDetailed(WasteEntry e) => Nav.NavigateTo(WasteQuery.EntryLink(e));
-
-    public void Dispose()
-    {
-        _stop.Cancel();
-        _stop.Dispose();
-    }
 }
