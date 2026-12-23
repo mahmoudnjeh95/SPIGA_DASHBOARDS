@@ -249,7 +249,9 @@ def build(out_path, now, seed):
                 minutes = rnd.randint(lo, hi)
             fine = t >= fine_from
             step = 1 if fine else 5
-            start = t.replace(second=0) - timedelta(minutes=t.minute % step)
+            # On the snapshots' minutes exactly: microseconds left here made the
+            # first interval of the stop count as production.
+            start = t.replace(second=0, microsecond=0) - timedelta(minutes=t.minute % step)
             minutes = max(step, round(minutes / step) * step)
             end = start + timedelta(minutes=minutes)
             if end < quiet_from and (fine or cause != "MICRO"):
