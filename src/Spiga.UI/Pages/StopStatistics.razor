@@ -155,8 +155,15 @@ else
 
         <div class="row">
             <section class="card" style="flex:2 1 380px">
-                @Chart("Tendance sur 12 semaines", "stats-weeks", s.Weeks, 240)
+                @Chart("Tendance sur 12 semaines", "stats-weeks", s.Weeks, 190, counts: false)
                 <p class="nd stat-cap">Temps d'arrêt par semaine (la dernière est en cours), quelle que soit la période choisie</p>
+                @if (s.Weeks.Any(g => g.Count > 0))
+                {
+                    <SpigaChart Title="Nombre d'arrêts par semaine" Key="stats-weeks-count" Height="150" YMin="0" Integer="true"
+                                Labels="@s.Weeks.Select(g => g.Label).ToList()"
+                                Series="@(new List<ChartSeries> { new("Nombre d'arrêts", s.Weeks.Select(g => (double?)g.Count).ToList(), "#F59E0B") })"
+                                Format="@(v => v.ToString("0", Fmt.French))" />
+                }
             </section>
             <section class="card" style="flex:3 1 480px">
                 <h2>Pannes répétitives</h2>
@@ -261,6 +268,8 @@ else
             return false;
         _loading = false;
         await ReadProductionAsync(version);
+        // Drawn again here: AutoRefresh only draws itself.
+        StateHasChanged();
         return true;
     }
 
@@ -352,9 +361,12 @@ else
             : $"Du {from:dd/MM/yyyy} jusqu'à aujourd'hui ({Plural.Of(_days, "jour")})";
     }
 
-    // Stop time (bars, hours axis), number of stops (line, own scale) and,
-    // for a Pareto, the cumulated share (line, 0-100 %).
-    private RenderFragment Chart(string title, string key, List<StatGroup> groups, int height) => __builder =>
+    // Stop time, in hours. A Pareto: each bar as its share of the time, on
+    // the same axis (%) as the cumulated line, its label in hours. The number
+    // of stops has another scale: under the chart, not as a line across it.
+    // The cumulated line starts at the second bar: at the first it is the bar
+    // itself, and would cross its label.
+    private RenderFragment Chart(string title, string key, List<StatGroup> groups, int height, bool counts = true) => __builder =>
     {
         if (groups.Count == 0 || groups.All(g => g.Minutes <= 0))
         {
@@ -362,18 +374,31 @@ else
             <p class="empty">Aucun arrêt qualifié sur la période.</p>
             return;
         }
-        var series = new List<ChartSeries>
-        {
-            new("Temps d'arrêt", groups.Select(g => (double?)Math.Round(g.Minutes / 60, 2)).ToList(), "var(--bar)",
-                Format: StopStatsService.Hours),
-            new("Nombre d'arrêts", groups.Select(g => (double?)g.Count).ToList(), "#F59E0B", ChartKind.Line,
-                ScaleMax: Math.Max(1, groups.Max(g => g.Count)) * 1.5, Format: v => $"{v:0} arrêt{(v > 1 ? "s" : "")}"),
-        };
+        var labels = groups.Select(g => g.Label).ToList();
         if (groups.Any(g => g.Cumul != null))
-            series.Add(new("Cumul (%)", groups.Select(g => (double?)Math.Round(g.Cumul ?? 0)).ToList(), "var(--ok)", ChartKind.Line,
-                ScaleMax: 125, Format: v => $"{v:0} %"));
-        <SpigaChart Title="@title" Key="@key" Height="height" YMin="0"
-                    Labels="@groups.Select(g => g.Label).ToList()" Series="@series"
-                    Format="@(v => v.ToString("0.#", Fmt.French) + " h")" />
+        {
+            var total = groups.Sum(g => g.Minutes);
+            var series = new List<ChartSeries>
+            {
+                new("Temps d'arrêt", groups.Select(g => (double?)(g.Minutes / total * 100)).ToList(), "var(--bar)",
+                    Format: v => StopStatsService.Hours(v / 100 * total / 60)),
+                new("Cumul (%)", groups.Select((g, i) => i == 0 && groups.Count > 1 ? null : (double?)Math.Round(g.Cumul ?? 0)).ToList(), "var(--ok)", ChartKind.Line,
+                    ScaleMax: 100, Format: v => $"{v:0} %"),
+            };
+            <SpigaChart Title="@title" Key="@key" Height="height" YMin="0" YMax="100" Labels="@labels" Series="@series" Format="@(v => $"{v:0} %")" />
+        }
+        else
+        {
+            var series = new List<ChartSeries>
+            {
+                new("Temps d'arrêt", groups.Select(g => (double?)Math.Round(g.Minutes / 60, 2)).ToList(), "var(--bar)", Format: StopStatsService.Hours),
+            };
+            <SpigaChart Title="@title" Key="@key" Height="height" YMin="0" Labels="@labels" Series="@series"
+                        Format="@(v => v.ToString("0.#", Fmt.French) + " h")" />
+        }
+        if (counts)
+        {
+            <p class="nd stat-cap">Nombre d'arrêts : @string.Join(" · ", groups.Select(g => $"{g.Label} {g.Count}"))</p>
+        }
     };
 }
