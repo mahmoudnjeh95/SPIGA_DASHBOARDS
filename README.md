@@ -29,6 +29,34 @@ dotnet run --project src/Spiga.Web                      # same screens in a brow
 dotnet test tests/Spiga.Tests
 ```
 
+### Demo data
+
+A clone has no accounts, staff or entries, and its production data get old.
+One command (Python 3, nothing to install) fills both development databases
+with a fictional plant, up to this minute:
+
+```powershell
+python database/seed.py            # first time; --reset to start again
+python database/seed.py --live     # then keep the lines producing (Ctrl+C)
+tools\run-dev.ps1 -Web             # or: seed if the data are old, start, live data
+```
+
+Stop the application first. `--out-dir DIR` writes elsewhere, `--days N`
+changes the length of the history (45 days). It only writes SQLite files,
+never SQL Server, and never replaces an existing `spiga_suivi.db` without
+`--reset`. Every account has the password `Admin2026secure` (development
+only): `admin`, `direction`, `prod`, `qualite`, `maint`, `rh`, `chef.a` to
+`chef.d`, `oper.a` to `oper.d`, `chef.multi`, `oper.couscous`, `double` (two
+roles), the screens `ecrantv` and `ecrandash`, and the special cases
+`interim` (expired rights), `inactif`, `nouveau` (must change its password)
+and `bloque`.
+
+`database/spiga_dashboards.db` is in git: do not commit the one the command
+writes (`git restore database/spiga_dashboards.db` puts it back). The plant is
+defined once, in `database/plant.py`. `database/live_seed.py` alone keeps
+existing data alive; `database/generate_seed_data.py` builds the production
+database from a real export instead.
+
 On the first start, with an empty application database, the application
 asks for the first administrator account. On a dev PC the application
 database is `database/spiga_suivi.db` (created automatically, not in git).
