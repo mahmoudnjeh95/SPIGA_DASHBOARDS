@@ -58,7 +58,7 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
         actor.Demand(View);
 
         var entries = (await waste.ForDashboardAsync(actor, f.From, f.To.AddDays(-1)))
-            .Where(e => WasteService.Covers(actor, View, e))
+            .Where(e => waste.Covers(actor, View, e))
             .Where(e => f.Sector == null || e.Sector == f.Sector)
             .Where(e => f.MachineId == null || e.MachineId == f.MachineId)
             .Where(e => f.Team == null || e.Team == f.Team)

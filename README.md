@@ -227,7 +227,8 @@ Utilisateurs et rôles, without a developer.
   meantime is refused) and writes a revision, shown as the entry's history
   on the screens; the audit trail also keeps who, when, which PC, old and
   new value. Packaging waste is entered per machine; product waste per
-  sector (needs a scope over the whole sector). Without "Saisir pour un
+  sector (needs a scope over the whole sector: platforms must hold every
+  machine of it). Without "Saisir pour un
   autre poste", a user enters for their team's current (or just ended)
   poste only. Saisie › Saisies à valider lists every open entry. The entry
   form is checked while typing (number format, at most 3 decimals, > 0 and
