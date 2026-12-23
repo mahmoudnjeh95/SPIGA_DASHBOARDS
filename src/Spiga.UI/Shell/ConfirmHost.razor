@@ -1,0 +1,28 @@
+@* The question of Feedback.AskAsync, over any page. The focus starts on the
+   safe answer. *@
+@implements IDisposable
+@inject Feedback Feedback
+
+@if (Feedback.Asked is { } q)
+{
+    <Dialog Open="true" @key="q" Title="@q.Title" Size="small" Alert="true" ShowClose="false" Danger="@q.Danger" OnClose="() => Feedback.Answer(false)">
+        <ChildContent>
+            @if (!string.IsNullOrEmpty(q.Impact))
+            {
+                <p class="dlg-impact">@q.Impact</p>
+            }
+        </ChildContent>
+        <Actions>
+            <button type="button" class="bar" autofocus @onclick="() => Feedback.Answer(false)">@q.No</button>
+            <button type="button" class="bar @(q.Danger ? "danger" : "acc")" @onclick="() => Feedback.Answer(true)">@q.Yes</button>
+        </Actions>
+    </Dialog>
+}
+
+@code {
+    protected override void OnInitialized() => Feedback.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Feedback.Changed -= OnChanged;
+}

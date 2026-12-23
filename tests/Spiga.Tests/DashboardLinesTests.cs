@@ -176,9 +176,9 @@ public class DashboardLinesTests
     [Fact]
     public void An_average_weight_has_no_sign_a_deviation_has_one()
     {
-        Assert.Equal("802,7 g", Fmt.Grams(802.7));
-        Assert.Equal("+2,7 g", Fmt.SignedGrams(2.7));
-        Assert.Equal("-2,7 g", Fmt.SignedGrams(-2.7));
+        Assert.Equal("802,7\u00A0g", Fmt.Grams(802.7));
+        Assert.Equal("+2,7\u00A0g", Fmt.SignedGrams(2.7));
+        Assert.Equal("-2,7\u00A0g", Fmt.SignedGrams(-2.7));
         Assert.Equal(Fmt.Missing, Fmt.Grams(null));
     }
 

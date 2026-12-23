@@ -1,0 +1,18 @@
+@* « Dernière donnée à 14:32 », amber once late, red « Données arrêtées au
+   22/11 à 20:58 » when the production PCs no longer write: old figures must
+   never pass for live ones. *@
+<span class="data-age @Css" role="@(Css is "bad" or "warn" ? "status" : null)">
+    <span class="dot @Css"></span>@DataAgeText.Text(Last, Now)
+</span>
+
+@code {
+    [Parameter, EditorRequired] public DateTime? Last { get; set; }
+    [Parameter, EditorRequired] public DateTime Now { get; set; }
+
+    private string Css => DataAgeText.Of(Last, Now) switch
+    {
+        DataFreshness.Fresh => "ok",
+        DataFreshness.Late => "warn",
+        _ => "bad",
+    };
+}
