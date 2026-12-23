@@ -14,11 +14,20 @@ public sealed record WasteFilter(
 // Waste of one day / machine / sector / team / poste / reason, beside the
 // production packed there (production is 0 where it does not apply).
 public sealed record WasteGroup(
-    string Key, string Label, string? Sub, double PackagingKg, double ProductKg, double ProductionKg, int Entries, int Drafts)
+    string Key, string Label, string? Sub, double PackagingKg, double ProductKg, double ProductionKg, int Entries, int ToValidate, int Returned)
 {
+    // The production beside which the product waste is counted: that of the
+    // sectors whose product waste the account sees. An account on one machine
+    // of a sector would otherwise get a rate of two different things.
+    public double ProductBaseKg { get; init; } = ProductionKg;
+
+    // « 3 à valider · 1 renvoyée », null when all are validated.
+    public string? Open => WasteStatuses.Open(ToValidate, Returned);
+    public string EntriesText => Entries == 0 ? "—" : Open is { } open ? $"{Entries} (dont {open})" : Entries.ToString();
+
     public double TotalKg => PackagingKg + ProductKg;
     public double? PackagingPercent => WastePercent.Of(PackagingKg, ProductionKg);
-    public double? ProductPercent => WastePercent.Of(ProductKg, ProductionKg);
+    public double? ProductPercent => WastePercent.Of(ProductKg, ProductBaseKg);
     public double? TotalPercent => WastePercent.Of(TotalKg, ProductionKg);
 }
 
@@ -42,6 +51,11 @@ public sealed class WasteReport
     public List<WasteGroup> Teams { get; init; } = new();
     public List<WasteGroup> Shifts { get; init; } = new();
     public List<WasteGroup> Reasons { get; init; } = new();
+    // At least one sector shown has its product waste inside the account's right.
+    public bool ProductInScope { get; init; } = true;
+
+    // Every entry behind the figures, the latest first.
+    public List<WasteEntry> Entries { get; init; } = new();
     public List<WasteEntry> Latest { get; init; } = new();
 }
 
@@ -58,7 +72,7 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
         actor.Demand(View);
 
         var entries = (await waste.ForDashboardAsync(actor, f.From, f.To.AddDays(-1)))
-            .Where(e => WasteService.Covers(actor, View, e))
+            .Where(e => waste.Covers(actor, View, e))
             .Where(e => f.Sector == null || e.Sector == f.Sector)
             .Where(e => f.MachineId == null || e.MachineId == f.MachineId)
             .Where(e => f.Team == null || e.Team == f.Team)
@@ -82,6 +96,15 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
         }
 
         var sectorOf = machines.ToDictionary(m => m.Id, m => m.Sector);
+
+        var productSectors = Core.Plant.Sectors.All.Where(s => (f.Sector == null || s == f.Sector) && waste.CoversSector(actor, View, s)).ToHashSet();
+        var wholePlant = productSectors.Count == Core.Plant.Sectors.All.Count;
+        WasteGroup Group(string key, string label, string? sub, IEnumerable<WasteEntry> of, IEnumerable<ProductionBucket> packed)
+        {
+            var buckets = packed.ToList();
+            var group = GroupOf(key, label, sub, of, buckets);
+            return wholePlant ? group : group with { ProductBaseKg = Kg(buckets.Where(l => productSectors.Contains(sectorOf.GetValueOrDefault(l.MachineId) ?? ""))) };
+        }
 
         var days = new List<WasteGroup>();
         for (var d = f.From.Date; d < f.To.Date; d = d.AddDays(1))
@@ -127,9 +150,12 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
             .OrderByDescending(g => g.TotalKg)
             .ToList();
 
+        var sorted = entries.OrderByDescending(e => e.ProductionDate).ThenByDescending(e => e.ShiftId).ThenByDescending(e => e.CreatedAt).ToList();
         return new WasteReport
         {
             Filter = f,
+            ProductInScope = productSectors.Count > 0,
+            Entries = sorted,
             ProductionError = error,
             Total = Group("total", "Total", null, entries, lots),
             PackagingEntries = entries.Count(e => e.Kind == WasteKind.Emballage),
@@ -140,21 +166,27 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
             Teams = teamRows,
             Shifts = shiftRows,
             Reasons = reasonRows,
-            Latest = entries.OrderByDescending(e => e.ProductionDate).ThenByDescending(e => e.ShiftId).ThenByDescending(e => e.CreatedAt)
-                .Take(LatestCount).ToList(),
+            Latest = sorted.Take(LatestCount).ToList(),
         };
     }
 
-    private static WasteGroup Group(string key, string label, string? sub, IEnumerable<WasteEntry> entries, IEnumerable<ProductionBucket> lots)
+    private static WasteGroup GroupOf(string key, string label, string? sub, IEnumerable<WasteEntry> entries, IEnumerable<ProductionBucket> lots)
     {
         var list = entries.ToList();
         var lotList = lots.ToList();
         return new WasteGroup(key, label, sub,
             list.Where(e => e.Kind == WasteKind.Emballage).Sum(e => e.QuantityKg),
             list.Where(e => e.Kind == WasteKind.Produit).Sum(e => e.QuantityKg),
-            lotList.Count == 0 ? 0 : PlantData.Total(lotList).ProductionKg,
+            Kg(lotList),
             list.Count,
-            list.Count(e => e.Status != WasteStatus.Validee));
+            list.Count(e => e.Status == WasteStatus.Brouillon),
+            list.Count(e => e.Status == WasteStatus.Renvoyee));
+    }
+
+    private static double Kg(IEnumerable<ProductionBucket> lots)
+    {
+        var list = lots.ToList();
+        return list.Count == 0 ? 0 : PlantData.Total(list).ProductionKg;
     }
 }
 

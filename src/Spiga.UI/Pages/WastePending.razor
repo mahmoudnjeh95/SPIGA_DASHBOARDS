@@ -10,7 +10,7 @@
     <div class="head">
         <div>
             <span class="pre">Production › Déchets</span><h1>Saisies à valider</h1>
-            <p>Déchets emballage et produit non validés de votre périmètre, tous postes confondus. Valider, renvoyer à l'auteur avec un commentaire, ou ouvrir la saisie pour la modifier.</p>
+            <p>Déchets emballage et produit à valider ou renvoyés, dans votre périmètre, tous postes confondus. Valider, renvoyer à l'auteur avec un commentaire, ou ouvrir la saisie pour la modifier.</p>
         </div>
     </div>
 
@@ -43,12 +43,13 @@
     else
     {
         var shown = _open.Where(e => _kind == null || e.Kind == _kind).ToList();
-        var mine = shown.Where(e => Waste.CanValidate(Actor, e, Session.Policy)).ToList();
+        var mine = shown.Where(e => Waste.CanValidate(Actor, e, Session.Policy))
+            .OrderByDescending(e => e.QuantityKg > WasteFormCheck.UnusualKg(e.Kind)).ToList();
         var others = shown.Where(e => e.Status == WasteStatus.Brouillon && !mine.Contains(e)).ToList();
         var returned = shown.Where(e => e.Status == WasteStatus.Renvoyee).ToList();
 
         <section class="card">
-            <div class="card-head"><h2>À valider par vous <small>@Plural.Of(mine.Count, "saisie"), les plus anciennes d'abord</small></h2></div>
+            <div class="card-head"><h2>À valider par vous <small>@Plural.Of(mine.Count, "saisie"), total @Fmt.Kg(mine.Sum(e => e.QuantityKg)), quantités inhabituelles puis les plus anciennes d'abord</small></h2></div>
             <WasteEntryTable Entries="mine" ShowPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Rien à valider : tout est à jour." />
         </section>
 
@@ -84,7 +85,7 @@
         if (!Session.Can(Perm.DechetsValider))
             return;
         var today = Shifts.ProductionDate(Now);
-        await Run(async () => _open = await Waste.OpenAsync(Actor, today.AddDays(-_days + 1), today));
+        await Load(async () => _open = await Waste.OpenAsync(Actor, today.AddDays(-_days + 1), today));
     }
 
     private void Open(WasteEntry e) => Nav.NavigateTo(WasteQuery.EntryLink(e));

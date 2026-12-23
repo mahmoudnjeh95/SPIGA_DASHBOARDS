@@ -102,8 +102,36 @@ public sealed record WasteDraft(
     WasteKind Kind, DateTime ProductionDate, int ShiftId, string? MachineId, string? Sector,
     double Quantity, string Unit, string Reason, string Comment);
 
+// The one list of the names of a waste entry's state, for every screen that
+// shows or counts them (Déchets, Saisies à valider, Mon poste, Vue d'ensemble,
+// Conditionnement): « à valider » is never « brouillon » or « non validée »
+// elsewhere, and an entry sent back is counted apart, since it waits for its
+// author, not for a validator.
 public static class WasteStatuses
 {
+    // « 3 à valider »
+    public static string ToValidate(int count) => $"{count} à valider";
+
+    // « 1 renvoyée », « 2 renvoyées »
+    public static string Returned(int count) => Plural.Of(count, "renvoyée");
+
+    // What is still open in a total: « 3 à valider · 1 renvoyée »; null when
+    // everything is validated.
+    public static string? Open(int toValidate, int returned)
+        => (toValidate, returned) switch
+        {
+            (0, 0) => null,
+            (_, 0) => ToValidate(toValidate),
+            (0, _) => Returned(returned),
+            _ => ToValidate(toValidate) + " · " + Returned(returned),
+        };
+
+    public static string? Open(IEnumerable<WasteEntry> entries)
+    {
+        var open = entries.Where(e => e.IsOpen).ToList();
+        return Open(open.Count(e => e.Status == WasteStatus.Brouillon), open.Count(e => e.Status == WasteStatus.Renvoyee));
+    }
+
     public static string Label(WasteStatus status) => status switch
     {
         WasteStatus.Brouillon => "À valider",

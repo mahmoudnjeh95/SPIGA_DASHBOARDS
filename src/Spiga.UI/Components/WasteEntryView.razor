@@ -15,13 +15,20 @@
             <p>Le déchet produit se saisit par secteur : vos rôles (@Actor.RoleNames) ne donnent pas le droit « Saisir les déchets produit ».</p>
         </div>
     }
+    else if (Kind == WasteKind.Produit && _sectorsKnown && !Sectors.All.Any(s => Waste.CoversSector(Actor, Perm.DechetsProduit, s) || Waste.CoversSector(Actor, Perm.DechetsValider, s)))
+    {
+        <div class="card" style="max-width:640px">
+            <h2>Hors de votre périmètre</h2>
+            <p>Le déchet produit se saisit pour un secteur entier : votre périmètre (@Actor.ScopeOf(Perm.DechetsProduit)) ne couvre toutes les machines d'aucun secteur.</p>
+        </div>
+    }
     else
     {
         <div class="head">
             <div>
                 <span class="pre">Production › Déchets</span><h1>@Title</h1>
                 <p>
-                    @(Kind == WasteKind.Emballage ? "Interface A1 : par machine, équipe et poste." : "Interface A2 : par secteur.")
+                    @(Kind == WasteKind.Emballage ? "Par machine, équipe et poste." : "Par secteur, équipe et poste.")
                     Une saisie reste « à valider » jusqu'à sa validation par une autre personne, qui peut aussi vous la renvoyer
                     avec un commentaire ; validée, elle est verrouillée. Chaque changement est gardé dans son historique.
                 </p>
@@ -34,7 +41,7 @@
             {
                 <div class="f">
                     <label for="w-date">Date de production</label>
-                    <input id="w-date" type="date" value="@_date.ToString("yyyy-MM-dd")" max="@Shifts.ProductionDate(Now).ToString("yyyy-MM-dd")" @onchange="OnDateAsync" />
+                    <input @key="_dateKey" id="w-date" type="date" value="@_date.ToString("yyyy-MM-dd")" max="@Shifts.ProductionDate(Now).ToString("yyyy-MM-dd")" @onchange="OnDateAsync" />
                 </div>
                 <div class="f">
                     <span>Poste</span>
@@ -69,9 +76,17 @@
         {
             <div class="notice warn" role="status">Votre équipe (@Actor.Team) n'a pas de poste en cours ou récent : la saisie se fait pendant ou juste après son poste.</div>
         }
-        @if (_choosePoste && !Shifts.All.Any(s => Plant.IsOwnShift(Actor, _date, s)))
+        @if (_choosePoste && !OwnDay)
         {
-            <div class="notice warn" role="status">Votre équipe (@Actor.Team) n'a pas travaillé le @_date.ToString("dd/MM/yyyy").</div>
+            <div class="notice warn" role="status">
+                <span>Votre équipe (@Actor.Team) n'a pas de poste le @_date.ToString("dd/MM/yyyy") : rien à saisir ce jour-là.</span>
+                @if (LastOwnPoste() is { } last)
+                {
+                    <button type="button" class="bar small" style="margin-left:auto" @onclick="() => OpenPosteAsync(last.Date, last.ShiftId)">
+                        Son dernier poste : @Shifts.Label(last.ShiftId) du @last.Date.ToString("dd/MM")
+                    </button>
+                }
+            </div>
         }
         <Flash Error="@Error" Info="@Info" />
 
@@ -81,13 +96,13 @@
                 <div class="card-head">
                     <h2>Renvoyées à corriger <small>@Plural.Of(_returned.Count, "saisie") : un validateur vous demande une correction</small></h2>
                 </div>
-                <WasteEntryTable Entries="_returned" ShowPoste="true" EditingId="_editing?.Id" OnEdit="Edit" OnChanged="LoadAsync" />
+                <WasteEntryTable Entries="_returned" ShowPoste="true" EditingId="_editing?.Id" OnEdit="EditAsync" OnChanged="LoadAsync" />
             </section>
         }
 
-        @if (Waste.CanEnter(Actor, Kind) && (_choosePoste || _poste != null) || _editing != null)
+        @if (Waste.CanEnter(Actor, Kind) && (_choosePoste ? OwnDay : _poste != null) || _editing != null)
         {
-            <section class="card">
+            <section class="card waste-form">
                 <div class="card-head">
                     <h2>
                         @(_editing == null ? "Nouvelle saisie" : _editing.Status == WasteStatus.Validee ? $"Corriger la saisie n°{_editing.Id}" : $"Modifier la saisie n°{_editing.Id}")
@@ -102,13 +117,17 @@
                 {
                     <div class="notice warn" style="margin-bottom:10px">Renvoyée par @_editing.ReturnedBy : « @_editing.ReturnComment ». Enregistrer la soumet à nouveau à la validation.</div>
                 }
+                @if (_conflict != null)
+                {
+                    <div class="notice warn" role="alert" style="margin-bottom:10px">@_conflict</div>
+                }
                 @{ var check = Check; }
                 <form class="form" @onsubmit="SaveAsync" novalidate>
                     @if (Kind == WasteKind.Emballage)
                     {
                         <div class="f">
                             <label for="w-machine">Machine</label>
-                            <select id="w-machine" @bind="_machine" class="@Missing(check, "la machine")">
+                            <select id="w-machine" @bind="_machine" @bind:after="Typed" class="@Missing(check, "la machine")">
                                 @if (_machines.Count != 1)
                                 {
                                     <option value="">Choisir…</option>
@@ -124,7 +143,7 @@
                     {
                         <div class="f">
                             <label for="w-sector">Secteur</label>
-                            <select id="w-sector" @bind="_sector" class="@Missing(check, "le secteur")">
+                            <select id="w-sector" @bind="_sector" @bind:after="Typed" class="@Missing(check, "le secteur")">
                                 <option value="">Choisir…</option>
                                 @foreach (var s in Waste.SectorsFor(Actor))
                                 {
@@ -137,11 +156,11 @@
                         <label for="w-qty">Quantité</label>
                         <input id="w-qty" inputmode="decimal" size="8" placeholder="0,0" autocomplete="off" maxlength="12"
                                class="@(check.QuantityError != null ? "invalid" : Missing(check, "la quantité"))" aria-invalid="@(check.QuantityError != null)"
-                               aria-describedby="w-form-check" @bind="_quantity" @bind:event="oninput" />
+                               aria-describedby="w-form-check" @bind="_quantity" @bind:event="oninput" @bind:after="Typed" @ref="_qtyBox" />
                     </div>
                     <div class="f">
                         <label for="w-unit">Unité</label>
-                        <select id="w-unit" @bind="_unit">
+                        <select id="w-unit" @bind="_unit" @bind:after="Typed">
                             @foreach (var u in WasteUnits.All)
                             {
                                 <option value="@u">@u</option>
@@ -150,7 +169,7 @@
                     </div>
                     <div class="f">
                         <label for="w-reason">Motif</label>
-                        <select id="w-reason" @bind="_reason" class="@Missing(check, "le motif")">
+                        <select id="w-reason" @bind="_reason" @bind:after="Typed" class="@Missing(check, "le motif")">
                             <option value="">Choisir…</option>
                             @foreach (var r in _reasons)
                             {
@@ -160,19 +179,18 @@
                     </div>
                     <div class="f grow">
                         <label for="w-comment">Commentaire@(WasteReasons.NeedsComment(_reason) ? " (obligatoire pour « Autre »)" : "")</label>
-                        <input id="w-comment" maxlength="500" class="@Missing(check, "un commentaire (motif « Autre »)")" @bind="_comment" @bind:event="oninput" />
+                        <input id="w-comment" maxlength="500" class="@Missing(check, "un commentaire (motif « Autre »)")" @bind="_comment" @bind:event="oninput" @bind:after="Typed" />
                     </div>
                     @if (_editing?.Status == WasteStatus.Validee)
                     {
                         <div class="f grow">
                             <label for="w-fix">Motif de la correction (obligatoire)</label>
-                            <input id="w-fix" maxlength="300" class="@Missing(check, "le motif de la correction")" @bind="_correction" @bind:event="oninput" />
+                            <input id="w-fix" maxlength="300" class="@Missing(check, "le motif de la correction")" @bind="_correction" @bind:event="oninput" @bind:after="Typed" />
                         </div>
                     }
                     <button class="bar acc" type="submit" disabled="@(!check.Complete || _busy)"
                             title="@(check.Complete ? null : "À compléter : " + string.Join(", ", check.Missing))">
-                        @(NeedsConfirmation(check) ? $"Confirmer {Fmt.Kg(check.QuantityKg!.Value)}"
-                            : _editing == null ? "Ajouter" : _editing.Status == WasteStatus.Renvoyee ? "Enregistrer et soumettre à nouveau" : "Enregistrer")
+                        @(_editing == null ? "Ajouter" : _editing.Status == WasteStatus.Renvoyee ? "Enregistrer et soumettre à nouveau" : "Enregistrer")
                     </button>
                     @if (_editing != null)
                     {
@@ -185,20 +203,17 @@
                     {
                         <span class="bad">Quantité : @check.QuantityError</span>
                     }
-                    else if (NeedsConfirmation(check))
+                    else if (check.AsksConfirmation)
                     {
-                        <span class="warn">
-                            Quantité inhabituelle : @Fmt.Kg(check.QuantityKg!.Value) (au-delà de @Fmt.Kg(WasteFormCheck.UnusualKg(Kind))).
-                            Vérifiez la virgule et l'unité, puis cliquez sur « Confirmer ».
-                        </span>
+                        <span class="warn">@Doubt(check)</span>
                     }
                     else if (check.Missing.Count > 0 && Started)
                     {
                         <span>À compléter : @string.Join(", ", check.Missing).</span>
                     }
-                    else if (check.Complete && _unit == WasteUnits.Tonne && check.QuantityKg is { } t)
+                    else if (_unit == WasteUnits.Tonne && check.QuantityKg is { } t)
                     {
-                        <span>= @Fmt.Kg(t)</span>
+                        <span>= @Fmt.KgExact(t)</span>
                     }
                 </div>
             </section>
@@ -220,7 +235,7 @@
                     </small>
                 </h2>
             </div>
-            <WasteEntryTable Entries="_entries" EditingId="_editing?.Id" OnEdit="Edit" OnChanged="LoadAsync" Empty="Aucune saisie pour ce poste." />
+            <WasteEntryTable Entries="_entries" EditingId="_editing?.Id" OnEdit="EditAsync" OnChanged="LoadAsync" Empty="Aucune saisie pour ce poste." />
             @if (Session.Policy.RequireSecondValidator && Session.Can(Perm.DechetsValider))
             {
                 <p class="nd" style="font-size:12px">Vos propres saisies, et celles que vous avez modifiées, doivent être validées par une autre personne.</p>
@@ -262,7 +277,14 @@
     private string _correction = "";
     private WasteEntry? _editing;
     private bool _busy;
-    private double? _confirmedKg;
+    private bool _sectorsKnown;
+    private int _dateKey;
+    private ElementReference _qtyBox;
+    private bool _focusQuantity;
+
+    // Someone else changed the entry being edited: said above the form, which
+    // keeps what was typed.
+    private string? _conflict;
 
     private WasteFormCheck Check => WasteFormCheck.Of(new WasteFormInput(
         Kind, Kind == WasteKind.Emballage ? _machine : _sector, _quantity, _unit, _reason, _comment,
@@ -273,7 +295,29 @@
 
     private string Missing(WasteFormCheck check, string what) => Started && check.Missing.Contains(what) ? "missing" : "";
 
-    private bool NeedsConfirmation(WasteFormCheck check) => check.Complete && check.Unusual && _confirmedKg != check.QuantityKg;
+    // Why the quantity is asked before it is saved.
+    private string Doubt(WasteFormCheck check)
+    {
+        var kg = Fmt.KgExact(check.QuantityKg!.Value);
+        return (check.InTonnes ? _quantity.Trim() + " t = " + kg : "Quantité inhabituelle : " + kg)
+               + (check.Unusual ? ", au-delà de " + Fmt.Kg(WasteFormCheck.UnusualKg(Kind)) : "") + ". Vérifiez la virgule et l'unité.";
+    }
+
+    // Leaving the page asks first once a figure or a text is typed, or while
+    // an entry is being changed.
+    private void Typed() => Dirty = _quantity.Length > 0 || _comment.Length > 0 || _editing != null;
+
+    // The team of the account works at least one poste of the day shown.
+    private bool OwnDay => Shifts.All.Any(s => Plant.IsOwnShift(Actor, _date, s));
+
+    // The last poste its team worked before the day shown.
+    private (DateTime Date, int ShiftId)? LastOwnPoste()
+    {
+        for (var d = _date.AddDays(-1); d >= _date.AddDays(-WasteService.LateEntryDays); d = d.AddDays(-1))
+            if (Shifts.All.LastOrDefault(s => Plant.IsOwnShift(Actor, d, s)) is var s && s != 0)
+                return (d, s);
+        return null;
+    }
 
     // An entry keeps its own date and poste when it is changed.
     private DateTime EditDate => _editing?.ProductionDate ?? _date;
@@ -309,32 +353,42 @@
                 _machines = Kind == WasteKind.Emballage ? await Waste.MachinesFor(Actor) : Array.Empty<PlantMachine>();
             });
         }
+        await Waste.LoadSectorsAsync();
+        _sectorsKnown = true;
         await LoadAsync();
         if (EditId is { } id && _openedEditId != id)
         {
             _openedEditId = id;
             if (_entries.Concat(_returned).FirstOrDefault(e => e.Id == id) is { } target && Waste.CanEdit(Actor, target))
                 Edit(target);
+            else
+                Error = $"La saisie n°{id} n'est plus à modifier ici : elle a changé entre-temps, ou elle est hors de votre périmètre.";
         }
         ResetForm();
     }
 
     private async Task OnDateAsync(ChangeEventArgs e)
     {
-        if (DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d))
-        {
-            _date = d.Date;
-            KeepOwnShift();
-            CancelEdit();
-            await LoadAsync();
-        }
+        if (!DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d) || !await OpenPosteAsync(d.Date, _shift))
+            _dateKey++; // the box shows the date kept
     }
 
-    private async Task OnShiftAsync(int shift)
+    private Task OnShiftAsync(int shift) => OpenPosteAsync(_date, shift);
+
+    // What is typed for a new entry stays: it is saved for the poste chosen
+    // last. An entry being changed belongs to its own poste: asked first.
+    private async Task<bool> OpenPosteAsync(DateTime date, int shift)
     {
-        _shift = shift;
-        CancelEdit();
+        if (_editing != null)
+        {
+            if (!await ConfirmLeaveAsync())
+                return false;
+            CancelEdit();
+        }
+        (_date, _shift) = (date, shift);
+        KeepOwnShift();
         await LoadAsync();
+        return true;
     }
 
     // A team-bound account starts on (and comes back to) its team's poste of the day.
@@ -344,7 +398,9 @@
             _shift = own;
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => Load(ReadAsync);
+
+    private async Task ReadAsync()
     {
         _team = Plant.TeamOnShift(_date, _shift);
         var own = Plant.IsOwnShift(Actor, _date, _shift);
@@ -354,13 +410,28 @@
             ? (await Waste.ListAsync(Actor, Kind, _date, _shift)).Where(e => !_returned.Any(r => r.Id == e.Id)).ToList()
             : Array.Empty<WasteEntry>();
 
-        // The entry being edited changed meanwhile (validated, sent back...):
-        // the form closes, the list shows its new state.
+        // The entry being edited changed meanwhile (corrected, validated...):
+        // what was typed stays in the form, beside what the entry says now;
+        // saving again is then a choice made knowing it.
         if (_editing != null)
         {
-            var fresh = _entries.Concat(_returned).FirstOrDefault(e => e.Id == _editing.Id);
-            if (fresh == null || fresh.Version != _editing.Version)
-                CancelEdit();
+            var id = _editing.Id;
+            var fresh = _entries.Concat(_returned).FirstOrDefault(e => e.Id == id);
+            if (fresh != null && fresh.Version == _editing.Version)
+                return;
+            if (fresh != null && Dirty && Waste.CanEdit(Actor, fresh))
+            {
+                _conflict = $"Saisie n°{id} modifiée entre-temps par {fresh.ValidatedBy ?? fresh.UpdatedBy ?? fresh.ReturnedBy ?? "une autre personne"}. "
+                            + $"Elle est maintenant « {Plant.WithNames(fresh.Content())} » ({WasteStatuses.Label(fresh.Status).ToLowerInvariant()}). "
+                            + "Ce que vous avez tapé est resté dans le formulaire : enregistrer le met à la place, « Annuler » garde la nouvelle version.";
+                _editing = fresh;
+                return;
+            }
+            var typed = Dirty ? $" Vous aviez tapé : {_quantity} {_unit} · {_reason}" + (_comment.Length > 0 ? " · " + _comment : "") : "";
+            CancelEdit();
+            var now = fresh == null ? "elle n'est plus dans la liste" : "elle est " + WasteStatuses.Label(fresh.Status).ToLowerInvariant();
+            if (typed.Length > 0)
+                Feedback.Warn($"La saisie n°{id} ne peut plus être modifiée ici : {now}." + typed);
         }
     }
 
@@ -378,11 +449,22 @@
         var check = Check;
         if (!check.Complete || _busy)
             return;
-        // A quantity far above the usual is sent on the second click only.
-        if (NeedsConfirmation(check))
+        // A quantity far above the usual, or in tonnes: one question, whose
+        // answer saves. In a window, so that a double click on the button of
+        // the form cannot answer it.
+        if (check.AsksConfirmation)
         {
-            _confirmedKg = check.QuantityKg;
-            return;
+            _busy = true;
+            try
+            {
+                var kg = Fmt.KgExact(check.QuantityKg!.Value);
+                if (!await ConfirmAsync($"Enregistrer {kg} de déchet ?", Doubt(check), yes: $"Oui, enregistrer {kg}", danger: false))
+                    return;
+            }
+            finally
+            {
+                _busy = false;
+            }
         }
         var qty = check.Quantity!.Value;
         var draft = new WasteDraft(Kind, EditDate, EditShift,
@@ -392,10 +474,11 @@
         var editing = _editing;
         _busy = true;
         bool ok;
+        WasteEntry? added = null;
         try
         {
             ok = editing == null
-                ? await Run(() => Waste.AddAsync(Actor, draft), "Saisie enregistrée : elle attend sa validation.")
+                ? await Run(async () => added = await Waste.AddAsync(Actor, draft))
                 : await Run(() => Waste.UpdateAsync(Actor, editing.Id, editing.Version, draft, _correction),
                     editing.Status switch
                     {
@@ -408,15 +491,34 @@
         {
             _busy = false;
         }
+        var error = Error;
         if (ok)
             CancelEdit();
         await LoadAsync();
         ResetForm();
+        // A refused save stays said in the page: the reading above cleared it.
+        if (!ok && error != null)
+            Error = error;
+        if (added != null)
+            Done($"{Fmt.KgExact(added.QuantityKg)} enregistrés : la saisie n°{added.Id} attend sa validation.", undo: async () =>
+            {
+                await Run(() => Waste.DeleteAsync(Actor, added.Id, added.Version), $"Saisie n°{added.Id} retirée.");
+                await LoadAsync();
+            });
+    }
+
+    // From the lists: what is typed for another entry is not lost silently.
+    private async Task EditAsync(WasteEntry e)
+    {
+        if (await ConfirmLeaveAsync())
+            Edit(e);
     }
 
     private void Edit(WasteEntry e)
     {
         _editing = e;
+        _conflict = null;
+        _focusQuantity = true;
         _machine = e.MachineId ?? "";
         _sector = e.Sector;
         _quantity = e.Quantity.ToString("0.###", CultureInfo.GetCultureInfo("fr-FR"));
@@ -427,10 +529,29 @@
         Error = Info = null;
     }
 
+    // Back to an empty form, in kg: a « t » left from the entry before would
+    // turn the next 4 kg into 4 000.
     private void CancelEdit()
     {
         _editing = null;
+        _conflict = null;
         _quantity = _comment = _correction = "";
-        _confirmedKg = null;
+        _unit = WasteUnits.Kg;
+        Dirty = false;
+    }
+
+    // « Modifier » low in the list: the form may be far above the screen.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusQuantity || _editing == null)
+            return;
+        _focusQuantity = false;
+        try
+        {
+            await _qtyBox.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
     }
 }

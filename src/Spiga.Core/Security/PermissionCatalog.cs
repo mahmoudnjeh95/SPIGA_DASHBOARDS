@@ -144,7 +144,7 @@ public static class PermissionCatalog
 
         View(Modules.SaisieDechets, "Consulter les saisies");
         Add(Modules.SaisieDechets, "saisir", "Saisir les déchets emballage", "Par machine ; créer, modifier et soumettre à nouveau ses brouillons");
-        Add(Modules.SaisieDechets, "produit", "Saisir les déchets produit", "Par secteur ; le périmètre doit couvrir tout le secteur (pas limité à des machines)");
+        Add(Modules.SaisieDechets, "produit", "Saisir les déchets produit", "Par secteur ; le périmètre doit couvrir toutes les machines du secteur");
         Add(Modules.SaisieDechets, "autres-postes", "Saisir pour un autre poste",
             "Sans ce droit : uniquement le poste en cours de son équipe (ou son dernier poste)");
         Add(Modules.SaisieDechets, "valider", "Valider ou renvoyer les saisies d'autrui", "Renvoyer = retourner à l'auteur avec un commentaire");
