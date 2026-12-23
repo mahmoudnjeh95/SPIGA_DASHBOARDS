@@ -36,7 +36,9 @@ test.describe('access control', () => {
     await page.click('button[type=submit]:has-text("Créer le compte")');
     await expect(page.locator('.notice.error').first()).toContainText('déjà utilisé');
     // Leaving the page and coming back: the temporary password is gone.
+    // The refused account is still typed: the page asks first.
     await page.click('nav a.nav[href=""]');
+    await page.click('dialog[open] button:has-text("Quitter sans enregistrer")');
     await page.click('nav a.nav[href="admin/acces"]');
     await expect(page.locator('.notice.info .secret')).toHaveCount(0);
   });
@@ -136,7 +138,8 @@ test.describe('access control', () => {
     await admin.locator('tr', { hasText: OPERATOR.login }).locator('button').first().click();
     await admin.locator('label.check:has-text("Compte actif") input').uncheck();
     await admin.click('button[type=submit]:has-text("Enregistrer")');
-    await expect(admin.locator('.notice').first()).toBeVisible();
+    await admin.click('dialog[open] button:has-text("Désactiver")');
+    await expect(admin.locator('.toast.ok')).toBeVisible();
 
     // Next navigation of the operator: signed out.
     await page.click('nav a.nav[href="production/dechets"]');

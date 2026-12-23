@@ -232,4 +232,21 @@ public sealed class SharedSettingsTests
         Assert.Equal("Tamis", plant.NameOf("CC01"));
         Assert.False(await watch.CheckAsync());
     }
+
+    [Fact]
+    public async Task A_target_for_a_sector_and_a_machine_added_to_a_line()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var editor = await new Site(app, live).OpenAsync();
+        var sector = Row(editor, "CC01").Sector;
+        editor.SetTargets(sector, "62,5");
+        Assert.All(editor.Machines, m => Assert.Equal(m.Sector == sector, m.TrsTarget == "62,5"));
+        editor.Lines.Clear();
+        editor.AddLine();
+        editor.AddToLine(editor.Lines[0], "CC01");
+        editor.AddToLine(editor.Lines[0], "PC01");
+        Assert.Equal("CC01, PC01", editor.Lines[0].Machines);
+        Assert.DoesNotContain(editor.FreeMachines, m => m.MachineId is "CC01" or "PC01");
+    }
 }

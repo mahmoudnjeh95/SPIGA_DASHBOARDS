@@ -181,7 +181,7 @@ else
     {
         SettingsTab.Connexion => "Connexion",
         SettingsTab.Machines => "Machines",
-        SettingsTab.Lignes => "Lignes",
+        SettingsTab.Lignes => "Lignes du tableau de bord",
         SettingsTab.Affichage => "Affichage",
         SettingsTab.Cadences => "Cadences",
         SettingsTab.Pauses => "Pauses & arrêts",
@@ -386,6 +386,9 @@ else
         <p class="nd">Appliquée à l'enregistrement : le tableau de bord et l'écran TV se reconnectent.</p>
     };
 
+    private string _bulkSector = "";
+    private string _bulkTrs = "";
+
     private RenderFragment MachinesTab() => __builder =>
     {
         <div class="card-head">
@@ -396,6 +399,20 @@ else
             moins la tolérance et la cible, rouge en dessous (ex. cible 50, tolérance 5 : orange de 45 à 50 %, rouge sous 45 %). Vide = règle de l'onglet Couleurs.</p>
         <p class="nd">Écart de poids, en % du poids cible. Au-dessus de la cible : vert jusqu'à la 1re limite, orange jusqu'à la 2e, rouge au-delà.
             En dessous (sous-dosage) : de même, avec des limites plus serrées.</p>
+        <div class="form">
+            <div class="f">
+                <label for="se-bulk-sector">Même cible pour</label>
+                <select id="se-bulk-sector" @bind="_bulkSector">
+                    <option value="">Toutes les machines</option>
+                    @foreach (var sector in Editor.Machines.Select(m => m.Sector).Distinct())
+                    {
+                        <option value="@sector">@Machine.SectorLabel(sector)</option>
+                    }
+                </select>
+            </div>
+            <div class="f"><label for="se-bulk-trs">TRS cible (%)</label><input id="se-bulk-trs" size="6" inputmode="decimal" @bind="_bulkTrs" @bind:event="oninput" /></div>
+            <button type="button" class="bar small" disabled="@string.IsNullOrWhiteSpace(_bulkTrs)" @onclick="() => { Editor.SetTargets(_bulkSector, _bulkTrs); _bulkTrs = string.Empty; }">Remplir la colonne</button>
+        </div>
         <div class="scroll">
             <table class="t settings-t">
                 <thead>
@@ -463,11 +480,11 @@ else
     // the Machines tab, in display order) and machines not connected yet.
     private RenderFragment LignesTab() => __builder =>
     {
-        <h2>Lignes de production (tableau de bord web)</h2>
+        <h2>Lignes du tableau de bord web</h2>
         <p class="nd">Le tableau de bord web et l'écran TV sont organisés par ligne : chaque ligne a sa vue d'ensemble, sa synthèse et sa couleur. Les machines
             se donnent par leur code (onglet Machines), séparées par des virgules, dans l'ordre d'affichage. Une machine pas encore raccordée se met dans
             « En préparation » (son nom) : elle s'affiche grisée, sans compter dans les totaux. Le TRS d'une ligne cumule le temps utile et le temps requis
-            de ses machines.</p>
+            de ses machines. Les lignes données aux chefs d'équipe pour le pointage sont une autre liste : Personnel et lignes.</p>
         <div class="scroll">
             <table class="t settings-t">
                 <thead><tr><th></th><th>Ligne</th><th>Secteur</th><th>Machines (codes)</th><th>En préparation (noms)</th><th></th></tr></thead>
@@ -490,6 +507,16 @@ else
                             <td>
                                 <input class="input" style="min-width:16em" @bind="row.Machines" aria-label="Machines de la ligne @row.Name" placeholder="ex. CC03, CC04" />
                                 <small class="nd" style="display:block">@Editor.LinePreview(row)</small>
+                                @if (Editor.FreeMachines is { Count: > 0 } free)
+                                {
+                                    <select class="input" @key="row.Machines" aria-label="Ajouter une machine à la ligne @row.Name" @onchange="e => Editor.AddToLine(row, e.Value?.ToString())">
+                                        <option value="">+ Ajouter une machine…</option>
+                                        @foreach (var m in free)
+                                        {
+                                            <option value="@m.MachineId">@m.MachineId · @m.Label</option>
+                                        }
+                                    </select>
+                                }
                             </td>
                             <td><input class="input" style="min-width:10em" @bind="row.Planned" aria-label="Machines en préparation de la ligne @row.Name" placeholder="aucune" /></td>
                             <td class="r">
@@ -507,7 +534,7 @@ else
         <div class="form"><button type="button" class="bar small" @onclick="Editor.AddLine">Ajouter une ligne</button></div>
         @if (Editor.Machines.Count > 0)
         {
-            var free = Editor.Machines.Where(m => Editor.Lines.All(l => !WebDeck.Split(l.Machines).Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))).ToList();
+            var free = Editor.FreeMachines;
             @if (free.Count > 0)
             {
                 <p class="nd">Machines dans aucune ligne (affichées après les lignes, sans vue d'ensemble) :
@@ -546,7 +573,7 @@ else
             <p class="nd">Réglages par défaut de tous les comptes et écrans. Chacun peut les arranger pour lui seul avec « Mes diapositives » (tableau de bord,
                 écran TV), chaque écran sans connexion avec « Diapositives » : machines affichées (TRS, synthèses, vue et cumul ne comptent alors que celles-ci),
                 diapositives, ordre, durées et bandeau des arrêts. Un administrateur règle l'écran d'un compte dans Accès (« Écran du compte »).
-                Ce choix personnel n'est pas changé par cette page ; cadences, TRS cibles, pauses, équipes et lignes restent communs à tous. Organisé par ligne (onglet Lignes) : la vue d'ensemble de chaque ligne puis ses machines, la synthèse
+                Ce choix personnel n'est pas changé par cette page ; cadences, TRS cibles, pauses, équipes et lignes restent communs à tous. Organisé par ligne (onglet Lignes du tableau de bord) : la vue d'ensemble de chaque ligne puis ses machines, la synthèse
                 de chaque ligne et la vue usine. Décocher une diapositive la retire de la rotation, les flèches changent sa place, durée vide = durée par
                 défaut ci-dessus. Une ligne modifiée apparaît ici une fois enregistrée.</p>
             @SlideTable(Editor.WebSlides)
@@ -812,6 +839,7 @@ else
         <div class="f">
             <label for="@id">@label</label>
             <span class="color-in">
+                <input type="color" class="color-pick" aria-label="@label : choisir la couleur" value="@(value.StartsWith('#') && css != null ? css : "#000000")" @oninput="e => set((e.Value as string ?? string.Empty).ToUpperInvariant())" />
                 <i style="background:@(css ?? "transparent")" class="@(css == null ? "bad" : "")"></i>
                 <input id="@id" class="@(css == null ? "invalid" : "")" value="@value" @oninput="e => set(e.Value as string ?? string.Empty)" />
             </span>

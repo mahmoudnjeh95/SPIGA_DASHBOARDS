@@ -84,7 +84,9 @@ export async function createUser(page: Page, login: string, name: string, roleNa
   await page.click('button[type=submit]:has-text("Créer le compte")');
   const secret = page.locator('.notice.info .secret');
   await expect(secret).toBeVisible();
-  return (await secret.innerText()).trim();
+  const password = (await secret.innerText()).trim();
+  await page.click('button:has-text("C\'est noté")');
+  return password;
 }
 
 // Sign-out from the shell (account menu) or from a gate card.

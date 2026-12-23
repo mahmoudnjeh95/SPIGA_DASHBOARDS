@@ -336,6 +336,24 @@ public sealed class StationSettingsEditor(
 
     public void AddLine() => Lines.Add(new LineRow { Sector = SlideDeck.SectorOrder[0] });
 
+    // In no line of the dashboard yet.
+    public IReadOnlyList<MachineSettingsRow> FreeMachines
+        => Machines.Where(m => Lines.All(l => !WebDeck.Split(l.Machines).Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))).ToList();
+
+    public void AddToLine(LineRow row, string? machineId)
+    {
+        if (!string.IsNullOrEmpty(machineId))
+            row.Machines = string.Join(", ", WebDeck.Split(row.Machines).Append(machineId));
+    }
+
+    // The same target typed for a whole sector ("" = every machine); saved
+    // with the rest of the form.
+    public void SetTargets(string sector, string target)
+    {
+        foreach (var m in Machines.Where(m => sector.Length == 0 || m.Sector == sector))
+            m.TrsTarget = target.Trim();
+    }
+
     public void MoveLine(LineRow row, int offset)
     {
         var from = Lines.IndexOf(row);
