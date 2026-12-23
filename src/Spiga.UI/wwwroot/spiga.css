@@ -2152,8 +2152,8 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .sheet-in .confirm-actions { flex-wrap: wrap; }
 .lc-stats .l, .lc-waste small, .lc-head small { font-size: 14px; }
 @media (max-width: 600px) {
-    .dlg-head .steps li:not(.on) { display: none; }
-    .dlg-head .steps li.on:has(+ .on) { display: none; }
+    .dlg-head .steps { display: none; }
+    .sheet-in .qty-main > .bar.big { position: sticky; bottom: 0; }
     .sheet-in .key { min-height: 50px; }
     .sheet-in .motif-chosen { flex-direction: row; width: 100%; padding: 8px 14px; }
     .sheet-in .motif-chosen .motif-art { width: 44px !important; height: 44px !important; }
