@@ -23,7 +23,7 @@ else
         </div>
         @if (CanExport)
         {
-            <div class="head-tools">
+            <div class="head-tools" style="margin-left:auto">
                 <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(false)">Excel</button>
                 <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(true)">PDF</button>
             </div>
