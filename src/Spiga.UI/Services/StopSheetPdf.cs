@@ -128,8 +128,8 @@ public static class StopSheetPdf
         {
             stop.MachineName,
             stop.Start.ToString("HH:mm"), stop.EndText, stop.DurationText, stop.BreakText, stop.TypeLabel,
-            // Cause already given in the Planification window, else left blank for the team.
-            q == null ? "" : StopCauses.Label(q.CauseCode) + (string.IsNullOrWhiteSpace(q.Component) ? "" : " · " + q.Component),
+            // Cause already given, or the planned slot it lies in, else left blank for the team.
+            q == null ? (stop.Slot == null ? "" : stop.CauseLabel) : StopCauses.Label(q.CauseCode) + (string.IsNullOrWhiteSpace(q.Component) ? "" : " · " + q.Component),
             q == null ? "" : string.Join(" · ", new[] { q.Comment, q.Technician }.Where(s => !string.IsNullOrWhiteSpace(s))),
             "",
         };

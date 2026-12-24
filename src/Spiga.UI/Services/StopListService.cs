@@ -77,6 +77,7 @@ public sealed class StopListService(
         var stops = StopMatching.WithQualifications(detected, await QualificationsAsync(planning, names, from, to), names, from, to)
             .Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team))
             .ToList();
+        await ExplainAsync(planning, stops, from, to);
         // A panne declared by hand: without the planned breaks too, as a detected stop.
         var breaks = BreakSchedule.DayWindows(settings.PlannedBreaks);
         foreach (var s in stops.Where(s => !detected.Contains(s)))
@@ -98,6 +99,22 @@ public sealed class StopListService(
 
     // The sheet of the stops shown, one page per poste and team.
     public byte[] Sheet(IReadOnlyList<ProductionStop> stops) => StopSheetPdf.Build(stops, settings, Now);
+
+    // The stops without a cause that a planned slot explains, by the rule of
+    // Qualification, Statistiques and the live screens.
+    private async Task ExplainAsync(PlanningRepository planning, List<ProductionStop> stops, DateTime from, DateTime to)
+    {
+        try
+        {
+            var slots = await planning.GetEventsAsync(from, to);
+            foreach (var s in stops.Where(s => s.Qualification == null))
+                s.Slot = StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, Now);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Arrêts : créneaux planifiés illisibles : " + ex.Message);
+        }
+    }
 
     // The causes given to these machines' stops; none (and a log line) if
     // they can't be read, the stops still show.

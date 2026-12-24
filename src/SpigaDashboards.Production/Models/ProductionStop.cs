@@ -49,6 +49,11 @@ public class ProductionStop
     // detected stop: it is listed from its qualification alone (IsManual).
     public StopQualification? Qualification { get; set; }
 
+    // The slot of the Planification that explains a stop without a cause
+    // (web screens: StopRules.SlotOf): planned, nothing to qualify.
+    public MaintenanceEvent? Slot { get; set; }
+    public bool NeedsCause => Qualification == null && Slot == null;
+
     public double TotalMinutes => (End - Start).TotalMinutes;
     public double NetMinutes => Math.Max(0, TotalMinutes - BreakMinutes);
     public bool IsMostlyNoData => NoDataMinutes >= NetMinutes / 2;
@@ -58,11 +63,12 @@ public class ProductionStop
     // "Sans données" first: a poste with no reading at all is that, even
     // when the silence began in an earlier poste.
     public string TypeLabel => IsManual ? "Saisie manuelle"
+        : Qualification == null && Slot != null ? "Arrêt planifié"
         : IsMostlyNoData ? "Sans données"
         : IsContinuation ? $"Suite {RunStart:dd/MM HH:mm}" : "Arrêt";
     public string EndText => IsLive ? "en cours" : End.ToString("HH:mm");
-    public CauseFamily? CauseFamily => Qualification?.Cause?.Family;
-    public string CauseLabel => Qualification == null ? "—" : StopCauses.Label(Qualification.CauseCode);
+    public CauseFamily? CauseFamily => Qualification != null ? Qualification.Cause?.Family : Slot != null ? Models.CauseFamily.Planifie : null;
+    public string CauseLabel => Qualification == null ? (Slot == null ? "—" : new OngoingStop { Slot = Slot }.CauseText) : StopCauses.Label(Qualification.CauseCode);
     // "Mâchoires de soudure · Karim · changé la résistance"
     public string DetailText => Qualification == null ? ""
         : string.Join(" · ", new[] { Qualification.Component, Qualification.Technician, Qualification.Comment }

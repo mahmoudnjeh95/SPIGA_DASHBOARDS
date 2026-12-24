@@ -122,7 +122,7 @@ else
             <section class="card">
                 <div class="card-head"><h2>Arrêts <small>un par poste : un arrêt à cheval sur deux postes figure dans les deux</small></h2></div>
                 <GridTable TItem="ProductionStop" Items="list.Stops" Columns="Columns" MaxHeight="@null"
-                           RowClass="@(s => s.IsMostlyNoData ? "nodata" : "")" ShownChanged="rows => _shown = rows"
+                           RowClass="@(s => s.IsMostlyNoData && s.Slot == null ? "nodata" : "")" ShownChanged="rows => _shown = rows"
                            Empty="Aucun arrêt sur cette période." />
                 <p class="nd stat-cap">« Sans données » : aucun relevé de la machine (PC de collecte ou réseau arrêté), elle a pu tourner ou non.
                     La cause vient de Qualification des arrêts.</p>
@@ -168,7 +168,7 @@ else
         new GridColumn<ProductionStop>("Pause déduite", s => s.BreakText, s => s.BreakMinutes, css: "r nowrap"),
         new GridColumn<ProductionStop>("Type", s => s.TypeLabel, css: "n"),
         new GridColumn<ProductionStop>("Cause", s => s.CauseLabel,
-            cell: s => @<span>@if (s.CauseFamily is { } family) { <span class="cause-dot @FamilyCss(family)"></span> }@if (s.Qualification == null && CanQualify) { <a class="link" href="@NativePages.QualifyRoute(s.MachineId, s.Start)" aria-label="@($"Qualifier l’arrêt de {s.MachineName} à {s.Start:HH:mm}")">Qualifier</a> } else { @s.CauseLabel }</span>),
+            cell: s => @<span>@if (s.CauseFamily is { } family) { <span class="cause-dot @FamilyCss(family)"></span> }@if (s.NeedsCause && CanQualify) { <a class="link" href="@NativePages.QualifyRoute(s.MachineId, s.Start)" aria-label="@($"Qualifier l’arrêt de {s.MachineName} à {s.Start:HH:mm}")">Qualifier</a> } else { @s.CauseLabel }</span>),
         new GridColumn<ProductionStop>("Détail", s => s.DetailText, css: "wrap"),
     };
 
