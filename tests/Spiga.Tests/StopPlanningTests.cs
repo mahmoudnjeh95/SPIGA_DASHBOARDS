@@ -141,4 +141,16 @@ public class StopPlanningTests
         await service.MarkPlanDoneAsync(admin, author, rule, canValidate: true);
         Assert.Contains(PlanningBoard.Build(await service.ReadPlanAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, start, data)).Rules, r => r.StatusText == "Calcul…");
     }
+
+    [Fact]
+    public void Alerts_are_grouped_by_line_the_most_serious_line_first()
+    {
+        var groups = PlanningBoard.ByLine(new[]
+        {
+            new PlanAlert("PC01", "chevauchement", "orange"), new PlanAlert("CC01", "pendant un ordre", "warn"), new PlanAlert("CC02", "retard", "bad"),
+            new PlanAlert("CC01", "pendant un autre", "warn"), new PlanAlert("CC02", "non validée", "orange"),
+        });
+        Assert.Equal(new[] { ("CC02", 2), ("PC01", 1), ("CC01", 2) }, groups.Select(g => (g.Key, g.Count())));
+        Assert.Equal("retard", groups[0].First().Text);
+    }
 }

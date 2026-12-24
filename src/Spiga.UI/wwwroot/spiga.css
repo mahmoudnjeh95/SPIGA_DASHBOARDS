@@ -2338,7 +2338,13 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
    top bar, and without a frame around the whole of it. */
 .q-form-title, .pb-side { scroll-margin-top: 84px; outline: none; }
 .q-usual { margin-bottom: 10px; }
+.q-keys { margin-top: 8px; }
+.q-keys kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--soft); font: inherit; font-size: 12px; }
+@media (hover: none) { .q-keys { display: none; } }
 .q-clash { margin: 10px 0; padding-left: 20px; display: grid; gap: 6px; }
+.pb-alert-line { margin: 12px 0 0; font-size: 13.5px; }
+.pb-alert-line small { font-weight: 400; color: var(--fg3); margin-left: 4px; }
+.pb-alerts .link { margin-left: 6px; }
 .pb-lines-out { position: fixed; inset: 0; z-index: 29; }
 .filters:has(.pb-lines-pop) { position: relative; z-index: 40; }
 .pb-block:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 5; }

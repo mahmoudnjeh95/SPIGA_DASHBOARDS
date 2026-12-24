@@ -562,6 +562,14 @@ public static class PlanningBoard
             rules, alerts);
     }
 
+    // The alerts of each line together: the line with the most serious one
+    // first, then the one with the most.
+    public static List<IGrouping<string, PlanAlert>> ByLine(IEnumerable<PlanAlert> alerts)
+    {
+        static int Rank(PlanAlert a) => a.Css switch { "bad" => 0, "orange" => 1, _ => 2 };
+        return alerts.OrderBy(Rank).GroupBy(a => a.Machine).OrderBy(g => g.Min(Rank)).ThenByDescending(g => g.Count()).ToList();
+    }
+
     // Header columns: the 3 postes cut in hours for a day, the days cut in
     // postes for a week, the days for a month.
     private static List<PlanColumn> Columns(PlanData d, DateTime now)

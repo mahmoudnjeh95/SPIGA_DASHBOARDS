@@ -231,18 +231,23 @@ else
                     }
                     else
                     {
-                        <ul class="pb-alerts">
-                            @foreach (var a in view.Alerts)
-                            {
-                                <li class="@a.Css">
-                                    <b>@a.Machine</b> — @a.Text
-                                    @if (a.PlanId is { } id && view.Rules.FirstOrDefault(r => r.Plan.Id == id) is { } due)
-                                    {
-                                        <button type="button" class="link" @onclick="() => PlanFromRuleAsync(due)">Planifier</button>
-                                    }
-                                </li>
-                            }
-                        </ul>
+                        @* By line, the one with the most serious alert first. *@
+                        @foreach (var line in PlanningBoard.ByLine(view.Alerts))
+                        {
+                            <h3 class="pb-alert-line">@line.Key <small>@Plural.Of(line.Count(), "alerte")</small></h3>
+                            <ul class="pb-alerts">
+                                @foreach (var a in line)
+                                {
+                                    <li class="@a.Css">
+                                        @a.Text
+                                        @if (a.PlanId is { } id && view.Rules.FirstOrDefault(r => r.Plan.Id == id) is { } due)
+                                        {
+                                            <button type="button" class="link" @onclick="() => PlanFromRuleAsync(due)">Planifier</button>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
                     }
                 </section>
             </div>
