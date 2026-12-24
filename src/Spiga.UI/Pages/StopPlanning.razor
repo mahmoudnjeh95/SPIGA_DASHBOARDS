@@ -411,7 +411,8 @@ else
         if (_machines.Count == 0)
             _machines = await Board.MachinesAsync(actor);
         var (machines, shown, range, start) = (_machines, _machines.Select(m => m.MachineId).Where(id => !Hidden.Contains(id)).ToHashSet(), _range, _start);
-        var data = await Task.Run(() => Board.LoadAsync(actor, machines, shown, range, start, cancel), cancel);
+        var before = _data;
+        var data = await Task.Run(() => Board.ReadPlanAsync(actor, machines, shown, range, start, before, cancel), cancel);
         if (version != _version)
             return;
         // The board element is new when the lines come back after "Aucune".
@@ -422,6 +423,27 @@ else
         _view = PlanningBoard.Build(data);
         if (_selected != null && Find(_selected) == null)
             _selected = null;
+        // The plan is on screen; the figures of the production join it.
+        _ = FollowProductionAsync(actor, data, version, cancel);
+    }
+
+    private async Task FollowProductionAsync(Actor actor, PlanData data, int version, CancellationToken cancel)
+    {
+        try
+        {
+            foreach (var part in Board.ProductionParts(actor, data, cancel))
+            {
+                await Task.Run(part, cancel);
+                if (version != _version || cancel.IsCancellationRequested)
+                    return;
+                _view = PlanningBoard.Build(data);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Another period asked for meanwhile, or the page closed.
+        }
     }
 
     private PlanBlock? Find(string key) => _view?.Sectors.SelectMany(s => s.Rows).SelectMany(r => r.Blocks).FirstOrDefault(b => b.Key == key);
