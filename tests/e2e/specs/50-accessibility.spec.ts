@@ -4,8 +4,9 @@ import { open, toLogin, signIn, expectShell } from './helpers';
 // Basic accessibility checks of the screens used by everyone (labels,
 // keyboard, alternative texts, zoom and small screens).
 async function everyFieldHasALabel(page: Page) {
-  const unlabelled = await page.$$eval('input:not([type=hidden]):not([type=checkbox]), select, textarea', els =>
-    els.filter(el => {
+  // In one step ($$eval takes two): the page may change between the fields and their labels.
+  const unlabelled = await page.evaluate(() =>
+    [...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]), select, textarea')].filter(el => {
       const id = el.getAttribute('id');
       const byFor = id && document.querySelector(`label[for="${id}"]`);
       const wrapped = el.closest('label');
@@ -63,6 +64,7 @@ test.describe('accessibility', () => {
     await expect(page.locator('#a0-role')).toBeVisible();
     await everyFieldHasALabel(page);
     await page.click('button[role=tab]:has-text("Règles de sécurité")');
+    await expect(page.locator('#p-len')).toBeVisible();
     await everyFieldHasALabel(page);
   });
 
