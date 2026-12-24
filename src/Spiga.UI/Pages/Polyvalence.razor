@@ -110,12 +110,12 @@
 
             @if (!_r.Promotion.CountSickLeave || !_r.Promotion.CountWorkAccident)
             {
-                <p class="n">Présence et note : @_r.Promotion.Excluded (réglage dans Administration › Règles « À traiter »).</p>
+                <p class="n">Présence et note : @_r.Promotion.Excluded (réglage dans Administration › Règles « À traiter »).</p>
             }
 
             @if (people.Count(p => _scores[p.EmployeeId].TooFew) is > 0 and var few)
             {
-                <p class="n">@Plural.Of(few, "personne") sans note : moins de @_r.Promotion.MinPostes postes travaillés @PeriodText. Choisissez une période plus longue (minimum réglé dans Administration › Règles « À traiter »).</p>
+                <p class="n">@Plural.Of(few, "personne") sans note : moins de @_r.Promotion.MinPostes postes travaillés @PeriodText. Choisissez une période plus longue (minimum réglé dans Administration › Règles « À traiter »).</p>
             }
 
             <section class="card">
@@ -149,7 +149,7 @@
         new GridColumn<EmployeeProfile>("Remplacements", p => $"{Shown(p).Count}{(p.StepUps > 0 ? $" ({p.StepUps} sup.)" : "")}", p => Shown(p).Count, css: "r"),
         new GridColumn<EmployeeProfile>("Machines", p => string.Join(", ", p.Held.SelectMany(h => h.Machines).Distinct(StringComparer.OrdinalIgnoreCase).Select(Plant.NameOf)), css: "n"),
         new GridColumn<EmployeeProfile>("TRS / habitude", p => Fmt.SignedPct(Gap(p), 1), p => Gap(p), css: "r",
-            cell: p => _machinesPending ? Waiting : @<span class="chip @GapCss(Gap(p))" title="@($"TRS avec lui {Fmt.Pct(p.Own.Trs)} · habituel {Fmt.Pct(p.Usual.Trs)}")">@(Gap(p) is { } g ? (g > 0 ? "+" : "") + Fmt.Num(g, 1) + " pts" : Fmt.Missing)</span>),
+            cell: p => _machinesPending ? Waiting : @<span class="chip @GapCss(Gap(p))" title="@($"TRS avec lui {Fmt.Pct(p.Own.Trs)} · habituel {Fmt.Pct(p.Usual.Trs)}")">@(Gap(p) is { } g ? (Math.Round(g, 1) > 0 ? "+" : "") + Fmt.Num(Math.Round(g, 1) == 0 ? 0 : g, 1) + " pts" : Fmt.Missing)</span>),
         new GridColumn<EmployeeProfile>("Présence", p => Fmt.Pct(p.Presence.Rate, 0), p => p.Presence.Rate, css: "r",
             cell: p => @<span class="chip @RateCss(p.Presence.Rate)">@Fmt.Pct(p.Presence.Rate, 0)</span>),
     };

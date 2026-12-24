@@ -1,5 +1,6 @@
 @page "/equipes/heures-sup"
 @inherits SpigaPage
+@inject PeopleNames People
 @inject OvertimeService Overtimes
 @inject IJSRuntime JS
 
@@ -169,7 +170,7 @@
                                     <td class="n">@(d.Kind == OvertimeDecisionKind.Interdiction ? "Interdit d'heures sup." : "Dérogation à la limite")</td>
                                     <td class="n nowrap">@Period(d)</td>
                                     <td class="wrap">@d.Reason</td>
-                                    <td class="n nowrap">@d.CreatedBy<small>@Fmt.Date(d.CreatedAt)</small></td>
+                                    <td class="n nowrap">@People.Of(d.CreatedBy)<small>@Fmt.Date(d.CreatedAt)</small></td>
                                     <td class="n nowrap">
                                         @if (d.IsActive)
                                         {
@@ -224,12 +225,13 @@
         new GridColumn<OvertimeRow>("Limite", r => _limit == 0 ? "" : $"{Fmt.Num(100.0 * r.MonthMinutes / (_limit * 60), 0)} %", r => r.MonthMinutes, css: "r",
             cell: r => @<span class="nowrap">@if (_limit > 0) { <span class="hs-bar hs-gauge" aria-hidden="true"><i class="@LimitCss(r)" style="width:@Share(r.MonthMinutes, _limit * 60)"></i></span> <small style="display:inline">@Overtime.Hours(r.MonthMinutes) / @_limit h</small> }</span>),
         new GridColumn<OvertimeRow>("Statut", r => r.State.Label, r => r.State.Ban != null ? 0 : r.State.LimitReached ? 1 : 2,
-            cell: r => @<span class="chip @(r.State.Ban != null ? "bad" : r.State.LimitReached ? "warn" : r.State.Derogation != null ? "acc" : "ok")" title="@r.State.Detail">@r.State.Label</span>),
+            cell: r => @<span class="chip @(r.State.Ban != null ? "bad" : r.State.LimitReached ? "warn" : r.State.Derogation != null ? "acc" : "ok")" title="@r.State.DetailBy(People.Of)">@r.State.Label</span>),
     };
 
     protected override async Task OnInitializedAsync()
     {
         _month = Overtime.MonthStart(Shifts.ProductionDate(Now));
+        await People.LoadAsync();
         await LoadAsync();
     }
 
@@ -373,7 +375,7 @@
     {
         var st = r.State;
         <div class="hs-detail">
-            <p class="n" style="margin:0 0 8px">@st.Detail</p>
+            <p class="n" style="margin:0 0 8px">@st.DetailBy(People.Of)</p>
             @if (r.Days.Count > 0)
             {
                 <p class="n" style="margin:0 0 8px">

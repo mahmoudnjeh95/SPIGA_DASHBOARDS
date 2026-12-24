@@ -1,5 +1,6 @@
 @page "/admin/regles"
 @inherits SpigaPage
+@inject IJSRuntime JS
 @inject RulesService Rules
 
 @* The rules of « À traiter » (Vue d'ensemble): which machine and personnel
@@ -256,8 +257,13 @@
 
     private async Task SaveAsync()
     {
-        if (_rules == null || _perm == null || _promotion == null || _rate == null || _waste == null || !TypedIsValid())
+        if (_rules == null || _perm == null || _promotion == null || _rate == null || _waste == null)
             return;
+        if (!TypedIsValid())
+        {
+            await FieldError.FocusFirstAsync(JS);
+            return;
+        }
         if (await Run(async () =>
             {
                 await Rules.SetAttentionAsync(Actor, _rules);

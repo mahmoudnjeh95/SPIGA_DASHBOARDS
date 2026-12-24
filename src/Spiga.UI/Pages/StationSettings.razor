@@ -53,6 +53,11 @@ else
             <div class="notice error" role="alert">@(Editor.ErrorsOf(_tab) is { Count: > 1 } all ? FieldError.Summary(all) : message)</div>
         }
 
+        @if (Editor.Problems.Keys.Where(t => t != _tab).ToList() is { Count: > 0 } others)
+        {
+            <p class="notice warn" role="status">À corriger aussi dans @(others.Count == 1 ? "l'onglet" : "les onglets") : @string.Join(", ", others.Select(TabLabel)).</p>
+        }
+
         <section class="card settings">
             @switch (_tab)
             {

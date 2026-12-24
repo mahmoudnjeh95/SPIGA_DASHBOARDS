@@ -68,8 +68,11 @@ public sealed record OvertimeState(int MonthMinutes, int LimitMinutes, OvertimeD
         : Derogation != null ? "Dérogation ce mois"
         : "Autorisé";
 
-    public string Detail => Ban != null
-        ? "Interdit par " + Ban.CreatedBy + (Ban.Reason.Length > 0 ? $" : « {Ban.Reason} »" : "") + (Ban.ToDate is { } to ? $" (jusqu'au {to:dd/MM/yyyy})" : "")
+    public string Detail => DetailBy(login => login);
+
+    // name: how a login is shown (the name of the account).
+    public string DetailBy(Func<string, string> name) => Ban != null
+        ? "Interdit par " + name(Ban.CreatedBy) + (Ban.Reason.Length > 0 ? $" : « {Ban.Reason} »" : "") + (Ban.ToDate is { } to ? $" (jusqu'au {to:dd/MM/yyyy})" : "")
         : LimitReached ? $"Limite de {Overtime.Hours(LimitMinutes)} par mois atteinte ({Overtime.Hours(MonthMinutes)} ce mois) : interdit jusqu'au mois prochain."
         : HasLimit ? $"{Overtime.Hours(MonthMinutes)} sur {Overtime.Hours(LimitMinutes)} ce mois"
         : Derogation != null ? "Peut dépasser la limite ce mois" + (Derogation.Reason.Length > 0 ? $" : « {Derogation.Reason} »" : "")

@@ -1,6 +1,7 @@
 @page "/saisie/pointage"
 @inherits SpigaPage
 @implements IDisposable
+@inject PeopleNames People
 @inject AttendanceService Attendance
 @inject StaffService Staff
 @inject PlantData Plant
@@ -187,7 +188,7 @@
                                             }
                                             @if (StateOf(l.EmployeeId) is { Restricted: true } ot)
                                             {
-                                                <small class="pt-ot-ban" title="@ot.Detail"><span class="chip bad">⛔ @ot.Label</span> @ot.Detail</small>
+                                                <small class="pt-ot-ban" title="@ot.DetailBy(People.Of)"><span class="chip bad">⛔ @ot.Label</span> @ot.DetailBy(People.Of)</small>
                                             }
                                             else if (StateOf(l.EmployeeId) is { HasLimit: true, MonthMinutes: > 0 } otl)
                                             {
@@ -451,7 +452,7 @@
                                 <small>@_autoProblem</small>
                                 @if (_autoStopped)
                                 {
-                                    <button type="button" class="link" @onclick="ReloadAsync">Recharger la feuille (ils seront perdus)</button>
+                                    <button type="button" class="link" @onclick="AskReloadAsync">Recharger la feuille (ils seront perdus)</button>
                                 }
                             }
                             else
@@ -589,6 +590,7 @@
     {
         Session.Changed += OnSessionChanged;
         _date = Attendance.Today;
+        await People.LoadAsync();
         await StartAsync();
     }
 
@@ -714,7 +716,9 @@
         if (_gone || !ReferenceEquals(sheet, _sheet))
             return;
         _autoTry = Now;
-        _autoProblem = result.Saved == null ? result.Problem : null;
+        if (result.By != null)
+            await People.LoadAsync();
+        _autoProblem = result.Saved != null ? null : result.By is { } by ? People.Of(by) + result.Problem[by.Length..] : result.Problem;
         _autoStopped = result.Stop;
         if (result.Saved is { } saved)
         {
@@ -753,6 +757,19 @@
         _autoAt = _autoTry = _firstChange = null;
         _autoProblem = null;
         _autoStopped = false;
+    }
+
+    // Overtaken: nothing can be saved over the other version. Said as it is,
+    // nobody is leaving the page.
+    private async Task AskReloadAsync()
+    {
+        if (await ConfirmAsync("Votre feuille ne peut pas être enregistrée",
+                $"{_autoProblem} Rechargez-la pour voir la version enregistrée : vos derniers changements seront perdus, notez-les avant.",
+                yes: "Recharger la feuille"))
+        {
+            Dirty = false;
+            await LoadAsync();
+        }
     }
 
     private async Task ReloadAsync()
@@ -1511,7 +1528,7 @@
         // typed. Asked first.
         if (_autoStopped)
         {
-            await ReloadAsync();
+            await AskReloadAsync();
             return false;
         }
         var asked = _confirm;
@@ -1527,7 +1544,7 @@
             // Overtaken while waiting: same question as above.
             if (_autoStopped)
             {
-                await ReloadAsync();
+                await AskReloadAsync();
                 return false;
             }
             FollowTeamName();

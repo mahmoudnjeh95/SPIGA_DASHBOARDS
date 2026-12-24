@@ -31,6 +31,13 @@
 
     <div class="filters">
         <PeriodPicker Value="_period" ValueChanged="OnPeriodAsync" Id="w-period" />
+        @if (_beforeDay is { } back)
+        {
+            <div class="f">
+                <span>Un seul jour</span>
+                <button type="button" class="chip acc" style="align-self:flex-start;margin-top:5px" title="Revenir à la période d'avant" @onclick="() => OnPeriodAsync(back)">@_period.Label(Now) <span aria-hidden="true">×</span><span class="sr-only"> : revenir à la période d'avant</span></button>
+            </div>
+        }
         <div class="f">
             <span>Secteur</span>
             <div class="segs" role="group" aria-label="Secteur">
@@ -299,8 +306,12 @@
         await LoadAsync();
     }
 
+    // The period before a click on the bar of a day, to go back to it.
+    private Period? _beforeDay;
+
     private async Task OnPeriodAsync(Period p)
     {
+        _beforeDay = null;
         _period = Ui.WastePeriod = p;
         await LoadAsync();
     }
@@ -379,11 +390,14 @@
 
     // ---------- a click on a bar filters; on the bar of the filter, takes it off ----------
 
-    private Task PickDayAsync(int i)
+    private async Task PickDayAsync(int i)
     {
         if (_r == null || i >= _r.Days.Count || _r.Days.Count == 1 || WasteQuery.Date(_r.Days[i].Key) is not { } day)
-            return Task.CompletedTask;
-        return OnPeriodAsync(new Period(PeriodKind.Custom, day, day));
+            return;
+        var before = _period;
+        var read = OnPeriodAsync(new Period(PeriodKind.Custom, day, day));
+        _beforeDay = before;
+        await read;
     }
 
     private Task PickMachineAsync(int i) => _r != null && i < _r.Machines.Count ? ToggleMachineAsync(_r.Machines[i].Key) : Task.CompletedTask;

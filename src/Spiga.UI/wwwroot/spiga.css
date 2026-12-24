@@ -931,6 +931,7 @@ body:has(.spiga-root:not(.boot)) .spiga-root.boot { opacity: 0; visibility: hidd
 .live-card.is-panne { --st: var(--bad); border-top-color: var(--bad); }
 .live-card.is-planned { --st: var(--accent); border-top-color: var(--accent); }
 .live-card.is-off, .live-card.is-done { --st: #94A3B8; }
+.live-card:is(.is-off, .is-done) :is(.lc-state, .lc-stop b) { color: var(--fg2); }
 .lc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .lc-id { font-size: 26px; font-weight: 900; letter-spacing: -.02em; display: block; line-height: 1.1; }
 .lc-head small { color: var(--fg3); font-size: 13px; }
@@ -2395,7 +2396,7 @@ button.st-p-row:focus-visible { outline: 3px solid var(--accent); outline-offset
 .users-t .actions { flex-direction: column; align-items: flex-end; gap: 0; }
 /* Règles: the fields of Paramètres; a value refused is outlined. */
 .settings-t .rule-n { width: 92px; text-align: right; margin: 2px 4px; }
-.settings-t .input[aria-invalid="true"], #hs-limit[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
+.settings-t .input[aria-invalid="true"], .rule-n[aria-invalid="true"], #hs-limit[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
 .cal .cal-sum { white-space: nowrap; }
 /* A field refused, and why, under it (FieldError). */
 .f [aria-invalid="true"], .assign [aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }

@@ -413,6 +413,13 @@ window.spigaShell = (function () {
         },
         // Brings an element of the page into view and gives it the focus: a
         // form opened far from the button that opened it.
+        // The first match; given again when the page, still being redrawn,
+        // took the focus away.
+        focus: function (selector) {
+            function go() { var el = document.querySelector(selector); if (el) el.focus(); }
+            go();
+            setTimeout(function () { if (!document.activeElement || document.activeElement === document.body) go(); }, 150);
+        },
         reveal: function (el) {
             if (!el) return;
             el.scrollIntoView({ block: "nearest", behavior: "smooth" });

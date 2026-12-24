@@ -82,7 +82,7 @@ public static class MaintenanceExport
         var slots = d.Events.Where(e => shown.Contains(e.MachineId)).OrderBy(e => order[e.MachineId]).ThenBy(e => e.PlannedStart).ToList();
         var sections = new List<Section>
         {
-            new("Maintenances et arrêts", new[] { new Column("Ligne", 120), new Column("Type", 90), new Column("Tâche / motif", 230), new Column("Début", 95), new Column("Fin", 95), new Column("Durée (h)", 55, true), new Column("État", 60), new Column("Intervenant", 80) },
+            new("Maintenances et arrêts", new[] { new Column("Ligne", 120), new Column("Type", 90), new Column("Tâche / motif", 215), new Column("Début", 95), new Column("Fin", 95), new Column("Durée (h)", 55, true), new Column("État", 75), new Column("Intervenant", 80) },
                 slots.Select(e => new object?[]
                 {
                     d.NameOf(e.MachineId), e.IsStop ? "Arrêt planifié" : "Maintenance", e.Task, e.PlannedStart, e.ActualEnd, Hours((e.ActualEnd - e.PlannedStart).TotalMinutes),
@@ -99,7 +99,7 @@ public static class MaintenanceExport
                 {
                     d.NameOf(o.MachineId), o.OrderNo, o.Product, o.PlannedStart, o.PlannedEnd, o.QuantityBags, d.Produced.TryGetValue(o.Id, out var bags) ? Math.Round(bags) : null,
                 }).ToList()),
-            new("Préventif", new[] { new Column("Ligne", 140), new Column("Tâche", 230), new Column("Règle", 230), new Column("Échéance", 180) },
+            new("Préventif", new[] { new Column("Ligne", 140), new Column("Tâche", 200), new Column("Règle", 190), new Column("Échéance", 250) },
                 view.Rules.Select(r => new object?[] { r.MachineName, r.Plan.Task, r.Rule, r.StatusText }).ToList()),
             new("Alertes", new[] { new Column("Ligne", 140), new Column("Alerte", 640) },
                 PlanningBoard.ByLine(view.Alerts).SelectMany(g => g).Select(a => new object?[] { a.Machine, a.Text }).ToList()),

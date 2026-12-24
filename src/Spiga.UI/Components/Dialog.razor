@@ -46,6 +46,8 @@
 
     // False while something is typed: a tap beside the window must not lose it.
     [Parameter] public bool CloseOnBackdrop { get; set; } = true;
+    // False: only its own buttons close it (a password shown once).
+    [Parameter] public bool CloseOnEscape { get; set; } = true;
     [Parameter] public bool Danger { get; set; }
 
     // A question that interrupts (read at once by a screen reader).
@@ -77,7 +79,7 @@
     }
 
     [JSInvokable]
-    public Task Cancelled() => Open ? InvokeAsync(CloseAsync) : Task.CompletedTask;
+    public Task Cancelled() => Open && CloseOnEscape ? InvokeAsync(CloseAsync) : Task.CompletedTask;
 
     private Task CloseAsync() => OnClose.InvokeAsync();
 

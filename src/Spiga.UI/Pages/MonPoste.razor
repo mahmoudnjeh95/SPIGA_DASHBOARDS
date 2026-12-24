@@ -147,7 +147,7 @@
                             Déchet du poste : <b>@(m.WasteEntries == 0 ? "aucun" : Fmt.Kg(m.WasteKg))</b>
                             @if (m.WasteEntries > 0)
                             {
-                                <small>@Plural.Of(m.WasteEntries, "saisie")@(m.WasteShare is { } p ? " · " + Fmt.Pct(p, p < 0.1 ? 3 : 2) + " de la production" : "")</small>
+                                <small>@Plural.Of(m.WasteEntries, "saisie")@(m.WasteShare is { } p ? " · " + WastePercent.PerTonne(p) + " de production" : "")</small>
                             }
                         </span>
                     </div>

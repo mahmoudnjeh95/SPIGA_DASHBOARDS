@@ -1,5 +1,6 @@
 @page "/production/tableau-de-bord"
 @inherits SpigaPage
+@inject IJSRuntime JS
 @inject DashboardDeckService Deck
 @inject ScreenDocumentService Documents
 @inject IDesktopBridge Desktop
@@ -149,7 +150,7 @@ else
             <div class="dk-active" role="group" aria-label="Filtres actifs">
                 @foreach (var (label, remove) in active)
                 {
-                    <button type="button" class="chip acc" @key="label" title="Retirer ce filtre" aria-label="@($"Retirer le filtre {label}")" @onclick="remove">@label <span aria-hidden="true">×</span></button>
+                    <button type="button" class="chip acc" @key="label" title="Retirer ce filtre" aria-label="@($"Retirer le filtre {label}")" @onclick="() => RemoveFilterAsync(remove)">@label <span aria-hidden="true">×</span></button>
                 }
                 <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
             </div>
@@ -1245,6 +1246,15 @@ else
     {
         _weight = double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : null;
         return ShowAsync();
+    }
+
+    // The button goes away with its filter: the keyboard goes on from the next
+    // one, or from the first filter when none is left.
+    private async Task RemoveFilterAsync(Func<Task> remove)
+    {
+        await remove();
+        StateHasChanged();
+        await FieldError.FocusAsync(JS, ActiveFilters.Any() ? ".dk-active button" : ".dk-active button, .filters button, main button");
     }
 
     private Task ResetAsync()

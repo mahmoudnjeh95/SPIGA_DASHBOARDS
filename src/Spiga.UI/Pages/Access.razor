@@ -42,7 +42,7 @@
     }
     <Flash Error="@Error" />
     @* Shown once: a window, so that it cannot be missed below or above the page. *@
-    <Dialog Open="_secret != null" Title="@(_secret?.Title ?? "")" CloseOnBackdrop="false" ShowClose="false" OnClose="() => _secret = null">
+    <Dialog Open="_secret != null" Title="@(_secret?.Title ?? "")" CloseOnBackdrop="false" ShowClose="false" CloseOnEscape="false" OnClose="() => _secret = null">
         <ChildContent>
             @if (_secret is { } secret)
             {

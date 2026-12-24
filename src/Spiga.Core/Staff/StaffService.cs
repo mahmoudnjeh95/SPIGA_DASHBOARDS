@@ -344,7 +344,7 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         if (!StaffFunctions.All.Contains(d.Function))
             Refuse(problems, "function", "Choisissez la fonction.");
         if (d.ValidFrom.Year < 2020 || d.ValidFrom.Date > Now.Date.AddYears(1))
-            Refuse(problems, "from", "Date d'effet invalide.");
+            Refuse(problems, "from", $"Date d'effet invalide : entre le 01/01/2020 et le {Now.Date.AddYears(1):dd/MM/yyyy}.");
         string? machine = null;
         int? lineId = null;
         if (StaffFunctions.HoldsMachine(d.Function))

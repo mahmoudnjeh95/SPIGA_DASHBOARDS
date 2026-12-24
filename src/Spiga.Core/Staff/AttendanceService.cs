@@ -506,8 +506,8 @@ public sealed class AttendanceService(
 
     // Saved: the draft as stored. Else why not, in words; Stop: trying again
     // is of no use, someone else changed or validated the sheet.
-    // Trouble: saved, but what follows the save failed (to be logged).
-    public sealed record AutoSave(AttendanceSheet? Saved, string Problem = "", bool Stop = false, Exception? Trouble = null);
+    // By: the login Problem starts with, to be shown as a name. Trouble: saved, but what follows the save failed (to be logged).
+    public sealed record AutoSave(AttendanceSheet? Saved, string Problem = "", bool Stop = false, Exception? Trouble = null, string? By = null);
 
     // The draft saved by the screen itself, that nobody asked for. Same
     // checks as « Enregistrer », and less: never validates, never touches a
@@ -517,7 +517,7 @@ public sealed class AttendanceService(
     public async Task<AutoSave> AutoSaveAsync(Actor actor, AttendanceSheet draft)
     {
         if (await OvertakenAsync(draft) is { } why)
-            return new(null, why, Stop: true);
+            return new(null, why.Text, Stop: true, By: why.By);
         var started = Now;
         try
         {
@@ -526,7 +526,7 @@ public sealed class AttendanceService(
         catch (Exception ex) when (ex is RuleViolationException or AccessDeniedException)
         {
             // Overtaken between the two.
-            return await OvertakenAsync(draft) is { } late ? new(null, late, Stop: true) : new(null, ex.Message);
+            return await OvertakenAsync(draft) is { } late ? new(null, late.Text, Stop: true, By: late.By) : new(null, ex.Message);
         }
         catch (Exception ex)
         {
@@ -542,17 +542,17 @@ public sealed class AttendanceService(
     }
 
     // Who changed the sheet since `draft` was read; null = nobody.
-    private async Task<string?> OvertakenAsync(AttendanceSheet draft)
+    private async Task<(string Text, string? By)?> OvertakenAsync(AttendanceSheet draft)
     {
         var stored = await store.FindAsync(draft.ProductionDate.Date, draft.ShiftId, draft.Team);
         if (stored == null)
-            return draft.IsNew ? null : "La feuille n'existe plus.";
+            return draft.IsNew ? null : ("La feuille n'existe plus.", null);
         if (stored.Id == draft.Id && stored.Version == draft.Version && stored.Status == SheetStatus.Brouillon)
             return null;
         var last = (await store.ListRevisionsAsync(stored.Id)).LastOrDefault();
         var by = last?.UserLogin ?? stored.UpdatedBy ?? stored.CreatedBy;
         var at = last?.At ?? stored.UpdatedAt ?? stored.CreatedAt;
-        return $"{by} a {(stored.Status == SheetStatus.Validee ? "validé" : "modifié")} cette feuille à {at:HH:mm}.";
+        return ($"{by} a {(stored.Status == SheetStatus.Validee ? "validé" : "modifié")} cette feuille à {at:HH:mm}.", by);
     }
 
     private async Task<AttendanceSheet> SaveAsync(Actor actor, AttendanceSheet draft, bool validate, string? correctionReason, bool auto)

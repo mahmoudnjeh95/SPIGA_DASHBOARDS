@@ -92,6 +92,10 @@ window.spigaChart = (function () {
         var places = Object.keys(groups);
         // Middle of a bar, in pixels from the axis.
         function centre(s, i) { return slot * (i + .5) + (places.indexOf(s.stack || "#" + s.name) - (bars - 1) / 2) * barW * 1.12; }
+        // Values over bars without the unit the axis already says: « 636 »
+        // beside « 1 000 kg », half as wide, so more of them fit.
+        var unit = spec.ticks.length && spec.ticks.every(function (t) { return /\skg$/.test(t); }) ? /\skg$/ : null;
+        function said(f) { return unit && f != null ? String(f).replace(unit, "") : f; }
         var curves = spec.series.filter(function (s) { return s.kind !== "bar" && s.kind !== "ref" && s.own == null; }).length;
         var series = spec.series.map(function (s) {
             var c = color(el, s.color), yi = 0;
@@ -121,14 +125,15 @@ window.spigaChart = (function () {
                 if (typeof d[1] !== "number" || d[2] == null) return;
                 if (alone) { if (!d[1]) item.label = { show: false }; return; }
                 var tall = Math.abs(d[1]) / Math.max(1e-9, spec.max - spec.min) * plotH;
-                if (tall < 15 || String(d[2]).length * 6.4 + 2 > barW) item.label = { show: false };
+                if (tall < 15 || textWidth(said(d[2]), 11) + 2 > barW) item.label = { show: false };
             });
             // Above a bar: not over a taller bar beside it (the value is then in
             // the tooltip), nor over the axis.
+            var shift = [];
             if (s.kind === "bar" && !s.stack && s.own == null && spec.labels && spec.cats) data.forEach(function (item, i) {
                 var d = s.data[i];
                 if (typeof d[1] !== "number" || d[2] == null || item.label) return;
-                var half = String(d[2]).length * 3.2, x = centre(s, i), step = 5 / plotH * (spec.max - spec.min);
+                var half = textWidth(said(d[2]), 12) / 2 + 1, x = Math.max(centre(s, i), half + 2), step = 5 / plotH * (spec.max - spec.min);
                 var hidden = spec.series.some(function (t) {
                     return t.kind === "bar" && t.own == null && [i - 1, i, i + 1].some(function (j) {
                         var e = t.data[j];
@@ -136,15 +141,16 @@ window.spigaChart = (function () {
                     });
                 });
                 if (hidden) item.label = { show: false };
-                else if (x < half + 14) item.label = { offset: [half + 14 - x, 0] };
+                else shift[i] = x - centre(s, i);
             });
             var o = {
                 name: s.name, data: data, yAxisIndex: yi, itemStyle: { color: c }, emphasis: { focus: "series" },
                 animationDuration: 700, animationDelay: function (i) { return Math.min(i, 40) * 20; }
             };
-            var label = { show: !!spec.labels && s.own == null, color: fg2, fontWeight: 700, fontSize: 12, formatter: function (p) { return p.data.f; } };
-            // Never one value over another.
-            o.labelLayout = { hideOverlap: true };
+            var label = { show: !!spec.labels && s.own == null, color: fg2, fontWeight: 700, fontSize: 12, formatter: function (p) { return s.kind === "bar" ? said(p.data.f) : p.data.f; } };
+            // Never one value over another; the first one beside the axis, not over it.
+            o.labelLayout = shift.some(function (x) { return x > 0; })
+                ? function (p) { return { hideOverlap: true, dx: shift[p.dataIndex] || 0 }; } : { hideOverlap: true };
             if (s.kind === "ref") {
                 // In front of the bars, in a shade that reads on the card.
                 var tone = ink(c, tile, 3);
@@ -199,8 +205,8 @@ window.spigaChart = (function () {
                 if (o.type !== "bar" || o.stack) return;
                 series.push({
                     name: o.name, type: "scatter", yAxisIndex: o.yAxisIndex, silent: true, z: 7, symbolSize: 2, itemStyle: { color: "transparent" },
-                    animationDuration: 700, labelLayout: { hideOverlap: true }, blur: { label: { opacity: 1 } },
-                    label: Object.assign({}, o.label, { textBorderColor: tile, textBorderWidth: 3, formatter: function (p) { return spec.series[i].data[p.dataIndex][2]; } }),
+                    animationDuration: 700, labelLayout: o.labelLayout, blur: { label: { opacity: 1 } },
+                    label: Object.assign({}, o.label, { textBorderColor: tile, textBorderWidth: 3, formatter: function (p) { return said(spec.series[i].data[p.dataIndex][2]); } }),
                     data: o.data.map(function (item) { return { value: item.value, label: item.label }; })
                 });
                 o.label = { show: false };
@@ -271,6 +277,13 @@ window.spigaChart = (function () {
     // Text over a bar of this colour.
     function onColor(c) { return contrast(rgb(c), [255, 255, 255]) >= 4 ? "#fff" : "#0B1220"; }
     // A series whose bars have nothing else piled on them.
+    // Width of a value as it is drawn (the bold of the labels), in pixels.
+    var ruler = null;
+    function textWidth(text, size) {
+        ruler = ruler || document.createElement("canvas").getContext("2d");
+        ruler.font = "700 " + size + "px " + (getComputedStyle(document.body).fontFamily || "sans-serif");
+        return ruler.measureText(String(text)).width;
+    }
     function aloneInPile(spec, s) {
         return !!s.stack && s.data.every(function (d, k) {
             return !d[1] || spec.series.every(function (t) { return t === s || t.kind === "ref" || t.stack !== s.stack || !t.data[k] || !t.data[k][1]; });
