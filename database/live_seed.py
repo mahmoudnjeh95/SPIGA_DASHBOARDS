@@ -156,9 +156,11 @@ def write(conn, app, lines, rows, lots, causes, rnd):
         try:
             with app:
                 for line, a, b, cause in causes:
-                    # Somebody may have qualified it on the screen meanwhile.
-                    if app.execute("SELECT 1 FROM PlanStopQualifications WHERE MachineId = ? AND StopStart BETWEEN ? AND ?",
-                                   (line, fmt(a - timedelta(minutes=3)), fmt(a + timedelta(minutes=3)))).fetchone():
+                    # Somebody may have qualified it on the screen meanwhile, or
+                    # an older production file is caught up beside a newer
+                    # application database: never two causes at once.
+                    if app.execute("SELECT 1 FROM PlanStopQualifications WHERE MachineId = ? AND StopStart < ? AND StopEnd > ?",
+                                   (line, fmt(b), fmt(a))).fetchone():
                         continue
                     app.execute(
                         "INSERT INTO PlanStopQualifications (MachineId, StopStart, StopEnd, ShiftDate, ShiftId, Team, CauseCode,"

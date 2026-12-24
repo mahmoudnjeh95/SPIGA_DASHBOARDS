@@ -386,6 +386,26 @@ WHERE bags < 0 OR ABS(drift) > 5", new { from = DateTime.Now.AddMinutes(-100).To
         }
     }
 
+    // An old production file caught up beside a newer application database:
+    // the causes already there are not covered by others.
+    [PythonFact]
+    public void The_live_data_never_adds_a_second_cause_at_the_same_time()
+    {
+        var production = Path.Combine(seed.Folder, "old.db");
+        var application = Path.Combine(seed.Folder, "old-app.db");
+        File.Copy(seed.ProductionFile, production, overwrite: true);
+        File.Copy(seed.ApplicationFile, application, overwrite: true);
+        using (var c = new SqliteConnection($"Data Source={production};Pooling=False"))
+            c.Execute("DELETE FROM produzione WHERE tempo_fine > @cut; UPDATE DemoLiveState SET StoppedUntil = NULL",
+                new { cut = DateTime.Now.AddHours(-30).ToString("yyyy-MM-dd HH:mm:ss") });
+        var (code, output) = SeedData.Run("live_seed.py", "--db", production, "--app-db", application, "--once", "--seed", "1");
+        Assert.True(code == 0, output);
+        using var a = new SqliteConnection($"Data Source={application};Pooling=False");
+        Assert.Equal(0, a.ExecuteScalar<long>(@"
+SELECT COUNT(*) FROM PlanStopQualifications x JOIN PlanStopQualifications y ON x.MachineId = y.MachineId AND x.Id < y.Id
+WHERE x.StopStart < y.StopEnd AND y.StopStart < x.StopEnd"));
+    }
+
     // What tools/run-dev.ps1 runs at each start: the accounts and entries of
     // the PC stay, however old the production data are.
     [PythonFact]
