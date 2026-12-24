@@ -211,8 +211,9 @@ public sealed class StopStatsService(
     // Stops of the period still without a cause, as the qualification page
     // would count them once opened (a stop following one already qualified,
     // or covered by a planned slot, gets its cause there): the statistics
-    // leave them out. Read only.
-    public async Task<(int Count, double Minutes)> UnqualifiedAsync(Actor actor, StatsFilter filter)
+    // leave them out. Followed: causes given during a stop and made longer
+    // here, up to its end; what LoadAsync gave is to be read again.
+    public async Task<(int Count, double Minutes, int Followed)> UnqualifiedAsync(Actor actor, StatsFilter filter)
     {
         var now = Now;
         var (from, _) = Range(filter.PeriodDays);
@@ -220,7 +221,7 @@ public sealed class StopStatsService(
         var all = await MachinesAsync(actor);
         var machines = filter.MachineId == null ? all : all.Where(m => m.MachineId == filter.MachineId).ToList();
         if (machines.Count == 0)
-            return (0, 0);
+            return (0, 0, 0);
         var team = TeamFor(actor, filter.Team);
         var names = machines.ToDictionary(m => m.MachineId, m => m.MachineName);
         var segments = await productionRepo.GetLineSegmentsAsync(names.Keys.ToList(), from, now);
@@ -244,7 +245,8 @@ public sealed class StopStatsService(
         }
 
         var open = stops.Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team) && !HasCause(s)).ToList();
-        return (open.Count, open.Sum(s => s.NetMinutes));
+        var followed = await StopQualificationService.FollowEndsAsync(planning, matched, quals);
+        return (open.Count, open.Sum(s => s.NetMinutes), followed);
     }
 
     private (ProductionRepository Production, PlanningRepository Planning) Repositories(Actor actor)

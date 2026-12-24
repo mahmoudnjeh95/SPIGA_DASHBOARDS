@@ -552,7 +552,7 @@ public sealed class StopQualificationService(
             : board.All.Where(r => r.MachineId == row.MachineId && r.RunStart == row.RunStart && !r.IsManual).Append(row).Distinct();
 
     // What opening the page writes, and nothing else: the postes a long stop
-    // ran into, the end of the stops still going on, the causes of the
+    // ran into, the end of the stops qualified while going on, the causes of the
     // calendar. saved: every cause of these lines around the period.
     public static async Task<int> GiveAutomaticCausesAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved, DateTime from, DateTime to, DateTime now)
     {
@@ -563,9 +563,7 @@ public sealed class StopQualificationService(
     }
 
     // A long stop qualified on one of its postes: the postes it ran into
-    // since then get the same cause, and a stop still going on keeps its end
-    // up to date. Nothing else is touched: a finished stop keeps the end
-    // saved with its cause, and no cause may overlap another.
+    // since then get the same cause, and the ends follow (FollowEndsAsync).
     private static async Task FollowLongStopsAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved)
     {
         foreach (var row in rows.Where(r => r.Qualification == null).OrderBy(r => r.Start).ToList())
@@ -582,8 +580,20 @@ public sealed class StopQualificationService(
             };
             await GiveAsync(planning, saved, row, q);
         }
+        await FollowEndsAsync(planning, rows, saved);
+    }
+
+    // A cause given while the line was still stopped was saved with the end
+    // known at that moment. It follows the stop: while it goes on, and once
+    // to its real end, even if nobody looked in between (else the panne would
+    // stay too short for good in the statistics). Nothing else is touched: a
+    // cause given to a finished stop keeps the end saved with it, and no
+    // cause may overlap another. Returns how many were made longer.
+    private static async Task<int> FollowEndsAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved)
+    {
         var running = rows.Where(r => r.IsLive).Select(r => (r.MachineId, r.RunStart)).ToHashSet();
-        foreach (var row in rows.Where(r => r.Qualification is { IsManual: false } && running.Contains((r.MachineId, r.RunStart))))
+        var count = 0;
+        foreach (var row in rows.Where(r => r.Qualification is { IsManual: false } q && (running.Contains((r.MachineId, r.RunStart)) || GivenWhileStopped(q))).ToList())
         {
             var q = row.Qualification!;
             var next = saved.Where(o => o != q && o.MachineId == q.MachineId && o.StopStart >= q.StopEnd).Select(o => o.StopStart).DefaultIfEmpty(DateTime.MaxValue).Min();
@@ -592,7 +602,32 @@ public sealed class StopQualificationService(
                 continue;
             var longer = q.Copy();
             longer.StopEnd = end;
-            await GiveAsync(planning, saved, row, longer);
+            if (await GiveAsync(planning, saved, row, longer))
+                count++;
+        }
+        return count;
+    }
+
+    // Its end is the moment it was given, or the last reading before it.
+    private static bool GivenWhileStopped(StopQualification q) => q.CreatedAt <= q.StopEnd + OngoingStopService.LiveWindow;
+
+    // The same for the statistics, which show the saved causes: matched, each
+    // stop with its cause; saved, every cause of these lines.
+    public static async Task<int> FollowEndsAsync(PlanningRepository planning, IReadOnlyDictionary<ProductionStop, StopQualification> matched, List<StopQualification> saved)
+    {
+        await AutoGate.WaitAsync();
+        try
+        {
+            planning.Author = AutoAuthor;
+            return await FollowEndsAsync(planning, matched.Select(m => new QualRow
+            {
+                MachineId = m.Key.MachineId, MachineName = m.Key.MachineName, Start = m.Key.Start, End = m.Key.End, RunStart = m.Key.RunStart,
+                ShiftDate = m.Key.ShiftDate, ShiftId = m.Key.ShiftId, Team = m.Key.Team, IsLive = m.Key.IsLive, Qualification = m.Value,
+            }).ToList(), saved);
+        }
+        finally
+        {
+            AutoGate.Release();
         }
     }
 

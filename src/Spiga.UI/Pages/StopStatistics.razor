@@ -315,8 +315,16 @@ else
                 return;
             StateHasChanged();
             var open = await Stats.UnqualifiedAsync(actor, filter);
+            if (version != _version)
+                return;
+            _open = (open.Count, open.Minutes);
+            if (open.Followed == 0)
+                return;
+            // Causes given during a stop now go to its end: the figures again.
+            stats = await Stats.LoadAsync(actor, filter);
+            await Stats.AddRunHoursAsync(actor, filter, stats);
             if (version == _version)
-                _open = open;
+                (_stats, _readAt) = (stats, Now);
         }
         catch (Exception ex)
         {

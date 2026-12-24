@@ -112,6 +112,39 @@ public class StopRulesTests
         Assert.Equal(text, Text(await planning.GetQualificationsAsync(Day, Day.AddDays(1))));
     }
 
+    // Qualified during the stop, and nobody opened the page before its end.
+    [Fact]
+    public async Task A_cause_given_during_a_stop_goes_to_its_end_even_seen_later()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var planning = new PlanningRepository(app.AppData, live.Factory) { Author = Author };
+        var (start, given, end) = (Day.AddHours(8).AddMinutes(35), Day.AddHours(9).AddMinutes(13), Day.AddHours(9).AddMinutes(38));
+        async Task GiveAsync(string machine, DateTime at)
+        {
+            await planning.SaveQualificationAsync(Cause(machine, start, given));
+            using var c = await app.Db.OpenAsync();
+            await Dapper.SqlMapper.ExecuteAsync(c, "UPDATE PlanStopQualifications SET CreatedAt = @at WHERE MachineId = @machine", new { at, machine });
+        }
+        await GiveAsync("PL02", given);
+        await GiveAsync("PL03", given.AddMinutes(1));
+        // Given once the stop was over: its end is not touched.
+        await GiveAsync("CC01", end.AddHours(2));
+        // Another cause before the end: never over it.
+        await planning.SaveQualificationAsync(Cause("PL03", end.AddMinutes(-10), end, "NETT", manual: true));
+
+        var saved = await planning.GetQualificationsAsync(Day, Day.AddDays(1));
+        var stops = new[] { "PL02", "PL03", "CC01" }.Select(m => Stop(m, start, end)).ToList();
+        Assert.Equal(2, await StopQualificationService.FollowEndsAsync(planning, StopMatching.Nearest(stops, saved), saved));
+
+        var after = await planning.GetQualificationsAsync(Day, Day.AddDays(1));
+        DateTime EndOf(string machine) => after.Single(q => q.MachineId == machine && !q.IsManual).StopEnd;
+        Assert.Equal((end, end.AddMinutes(-10), given), (EndOf("PL02"), EndOf("PL03"), EndOf("CC01")));
+        Assert.Contains(await app.AuditAsync(), e => e.UserLogin == "automatique");
+        // Seen again: nothing more.
+        Assert.Equal(0, await StopQualificationService.FollowEndsAsync(planning, StopMatching.Nearest(stops, after), after));
+    }
+
     // ---------- R1: a stop still running in a planned slot ----------
 
     private static MaintenanceEvent Slot(DateTime start, DateTime end, SlotKind kind = SlotKind.PlannedStop, string task = "Nettoyage planifié")
