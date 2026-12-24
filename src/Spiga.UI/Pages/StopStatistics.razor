@@ -2,6 +2,7 @@
 @inherits SpigaPage
 @inject StopStatsService Stats
 @inject UiState Ui
+@inject IJSRuntime JS
 
 @* Statistiques des arrêts: was a WPF page of the desktop application
    (StatsViewModel) until the web migration; the same figures, in both hosts. *@
@@ -20,6 +21,13 @@ else
             <p>@PeriodLabel()@(_machine == null ? "" : " · " + MachineName(_machine))@(Team == null ? "" : " · " + Team) · arrêts qualifiés seulement</p>
             <p class="nd">@StopRules.Definition<br />@StopRules.FailureDefinition</p>
         </div>
+        @if (CanExport)
+        {
+            <div class="head-tools">
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(false)">Excel</button>
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(true)">PDF</button>
+            </div>
+        }
     </div>
 
     <div class="filters">
@@ -75,7 +83,7 @@ else
         }
     </div>
 
-    <Flash Error="@Error" />
+    <Flash Error="@Error" Info="@Info" />
 
     @if (_stats?.ProductionError is { } down)
     {
@@ -327,6 +335,36 @@ else
 
     // "▲ 12 %" in the colour of what it means (more stops is bad).
     private static RenderFragment Change(StatTile t) => @<span class="st-change"><span class="st-delta @t.DeltaCss">@t.Delta</span> · @t.Hint</span>;
+
+    // ---------- export ----------
+
+    private bool _exporting;
+    private bool CanExport => MaintenanceExport.Allowed(Actor, NativePage.StopStatistics);
+    // Not before every figure is in.
+    private bool NoExport => _exporting || _loading || _stats == null || _stats.Count == 0 || _stats.Tiles.Any(t => t.Value == "…");
+
+    private async Task ExportAsync(bool pdf)
+    {
+        if (_stats is not { } stats || NoExport)
+            return;
+        _exporting = true;
+        var (actor, now) = (Actor, Now);
+        var filters = string.Join(" · ", new[] { _machine == null ? null : MachineName(_machine), Team, _pannesOnly ? "pannes seulement" : null }.OfType<string>());
+        try
+        {
+            var ok = await Run(async () =>
+            {
+                var (name, mime, bytes) = await Task.Run(() => MaintenanceExport.Statistics(actor, stats, filters, now, pdf));
+                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
+            });
+            if (ok)
+                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
 
     private Task SetPeriodAsync(int days)
     {

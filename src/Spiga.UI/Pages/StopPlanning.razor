@@ -24,6 +24,13 @@ else
             <span class="pre">Maintenance</span><h1>Planification des arrêts</h1>
             <p>@(_view?.RangeLabel ?? "")</p>
         </div>
+        @if (CanExport)
+        {
+            <div class="head-tools">
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(false)">Excel</button>
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(true)">PDF</button>
+            </div>
+        }
     </div>
 
     @if (_linesOpen)
@@ -452,6 +459,35 @@ else
     }
 
     private PlanBlock? Find(string key) => _view?.Sectors.SelectMany(s => s.Rows).SelectMany(r => r.Blocks).FirstOrDefault(b => b.Key == key);
+
+    // ---------- export ----------
+
+    private bool _exporting;
+    private bool CanExport => MaintenanceExport.Allowed(Actor, NativePage.StopPlanning);
+    // Not before every figure is in.
+    private bool NoExport => _exporting || _loading || _data == null || _data.Pending || _data.Shown.Count == 0;
+
+    private async Task ExportAsync(bool pdf)
+    {
+        if (_data is not { } data || _view is not { } view || NoExport)
+            return;
+        _exporting = true;
+        var (actor, now) = (Actor, Now);
+        try
+        {
+            var ok = await Run(async () =>
+            {
+                var (name, mime, bytes) = await Task.Run(() => MaintenanceExport.Planning(actor, data, view, now, pdf));
+                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
+            });
+            if (ok)
+                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
 
     // ---------- period and lines ----------
 
