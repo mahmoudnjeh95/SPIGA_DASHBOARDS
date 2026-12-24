@@ -101,6 +101,26 @@ public class DatabaseTests
         }
     }
 
+    [Fact]
+    public async Task Concurrent_start_ups_write_the_waste_reasons_once()
+    {
+        // The tables are there, the reasons not yet: every start-up finds none.
+        for (var round = 0; round < 10; round++)
+        {
+            using var app = new TestApp();
+            using (var c = await app.Db.OpenAsync())
+                await c.ExecuteAsync("DELETE FROM WasteReasons");
+            using var together = new Barrier(6);
+            await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Factory.StartNew(() =>
+            {
+                together.SignalAndWait();
+                new Migrator(app.Db).MigrateAsync().GetAwaiter().GetResult();
+            }, TaskCreationOptions.LongRunning)));
+            using var read = await app.Db.OpenAsync();
+            Assert.Equal(13, await read.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM WasteReasons"));
+        }
+    }
+
     // An older application started on a database already upgraded by a newer
     // version (a rollback after a deployment, a PC not updated yet) must not
     // run silently: it changes no table and says so. It still starts: a
