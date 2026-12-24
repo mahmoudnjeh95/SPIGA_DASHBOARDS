@@ -80,6 +80,20 @@ public class OvertimeTests
         Assert.Equal(new[] { "resp-rh" }, RoleTemplates.All.Where(x => x.Permissions.Contains(Perm.HeuresSupVoir)).Select(x => x.Code));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task A_ban_without_a_reason_is_refused(string? reason)
+    {
+        using var app = new TestApp();
+        var t = await TeamAsync(app);
+        var refused = await Assert.ThrowsAsync<RuleViolationException>(() => app.Overtime.BanAsync(t.Resp, t["TRIKI Faez"], reason!));
+        Assert.Contains("motif", refused.Message);
+        Assert.Empty(await app.Overtime.DecisionsAsync(t.Resp));
+        Assert.DoesNotContain(await app.AuditAsync(), e => e.Action == AuditActions.OvertimeBanned);
+    }
+
     [Fact]
     public async Task Version_15_gives_the_reading_right_to_the_rh_role_of_an_existing_database()
     {
@@ -160,7 +174,7 @@ public class OvertimeTests
         using var app = new TestApp();
         var t = await TeamAsync(app);
         var sheet = await app.Attendance.SaveAsync(t.ChefB, await MorningAsync(t, Today, Today.AddHours(16)), validate: true, null);
-        await app.Overtime.BanAsync(t.Resp, t["TRIKI Faez"], "");
+        await app.Overtime.BanAsync(t.Resp, t["TRIKI Faez"], "repos demandé");
 
         // Correcting someone else keeps TRIKI's 2 h; adding to them is refused.
         Line(sheet, t, "GUEDDICH Moez").EntryAt = Today.AddHours(6).AddMinutes(30);
@@ -240,7 +254,7 @@ public class OvertimeTests
         Assert.Equal(0, book.MonthMinutes(t["TRIKI Faez"]));
 
         // Forbidden, TRIKI cannot be lent for the afternoon after his morning.
-        await app.Overtime.BanAsync(t.Resp, t["TRIKI Faez"], "", yesterday);
+        await app.Overtime.BanAsync(t.Resp, t["TRIKI Faez"], "repos demandé", yesterday);
         afternoon = await app.Attendance.OpenAsync(t.ChefA, yesterday, 2);
         var candidate = (await app.Attendance.RenfortCandidatesAsync(t.ChefA, afternoon)).Single(c => c.Employee.Id == t["TRIKI Faez"]);
         var why = (await app.Attendance.OvertimeAsync(t.ChefA, afternoon)).RenfortRefusal(afternoon, candidate.Employee, candidate.Posting);
@@ -258,7 +272,7 @@ public class OvertimeTests
         using var app = new TestApp();
         var t = await TeamAsync(app);
         var yesterday = Today.AddDays(-1);
-        await app.Overtime.BanAsync(t.Resp, t["GUEDDICH Moez"], "", yesterday);
+        await app.Overtime.BanAsync(t.Resp, t["GUEDDICH Moez"], "repos demandé", yesterday);
 
         // Team B works the morning; GUEDDICH works the afternoon with team A instead.
         var afternoon = await app.Attendance.OpenAsync(t.ChefA, yesterday, 2);

@@ -116,6 +116,9 @@ public sealed class OvertimeService(
         if (to is { } end && end.Date < start)
             throw new RuleViolationException("La fin de l'interdiction doit être après son début.");
         reason = Reason(reason);
+        // The chef de conditionnement reads it on his sheet.
+        if (reason.Length == 0)
+            throw new RuleViolationException("Une interdiction se donne avec un motif : indiquez-le.");
         var all = await store.ListAsync();
         if (all.Any(d => d.EmployeeId == e.Id && d.Kind == OvertimeDecisionKind.Interdiction && d.IsActive
                          && (d.ToDate == null || d.ToDate.Value.Date >= start) && (to == null || d.FromDate.Date <= to.Value.Date)))
