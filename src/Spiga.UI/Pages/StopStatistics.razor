@@ -77,6 +77,10 @@ else
 
     <Flash Error="@Error" />
 
+    @if (_stats?.ProductionError is { } down)
+    {
+        <div class="notice warn" role="status">@down</div>
+    }
     @if (_open is { Count: > 0 } open)
     {
         <div class="notice warn" role="status">
@@ -309,6 +313,7 @@ else
         catch (Exception ex)
         {
             SpigaDashboards.App.Services.AppLogger.Log("Statistiques des arrêts, arrêts sans cause non comptés : " + ex.Message);
+            stats.ProductionError = StopStatsService.ProductionDown;
         }
     }
 
