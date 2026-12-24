@@ -120,7 +120,7 @@
         if (_sort is { } s && s < Columns.Count)
         {
             var col = Columns[s];
-            rows = _desc ? rows.OrderByDescending(r => col.Key(r), GridColumn<TItem>.Comparer) : rows.OrderBy(r => col.Key(r), GridColumn<TItem>.Comparer);
+            rows = GridColumn<TItem>.Sort(rows, col, _desc);
         }
         return rows;
     }

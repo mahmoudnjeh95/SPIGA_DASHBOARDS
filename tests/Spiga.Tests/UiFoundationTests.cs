@@ -568,4 +568,13 @@ public class UiFoundationTests
         Assert.True(max > min && step > 0);
         Assert.Equal((0, 100, 25), ChartScale.Of(new double[] { 40 }, 0, 100, false));
     }
+
+    [Fact]
+    public void An_empty_value_is_last_in_both_directions()
+    {
+        var column = new GridColumn<int?>("Note", v => v?.ToString() ?? "—", v => v);
+        var rows = new int?[] { 40, null, 90, 70 };
+        Assert.Equal(new int?[] { 40, 70, 90, null }, GridColumn<int?>.Sort(rows, column, descending: false));
+        Assert.Equal(new int?[] { 90, 70, 40, null }, GridColumn<int?>.Sort(rows, column, descending: true));
+    }
 }
