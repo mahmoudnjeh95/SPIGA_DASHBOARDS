@@ -56,7 +56,7 @@
                             @foreach (var w in line.Kpis.Weights)
                             {
                                 <tr>
-                                    <td>@Fmt.Num(w.TargetWeight) g</td>
+                                    <td class="nowrap">@Fmt.Num(w.TargetWeight) g</td>
                                     <td class="r"><span class="chip @Fmt.Css(w.TrsSeverity)">@Fmt.Pct(w.TrsPercent)</span></td>
                                     <td class="r">@Fmt.MassAs(w.ProductionKg, line.Kpis.ProductionKg)</td>
                                     <td class="r">@Fmt.Grams(w.AvgWeight)</td>
