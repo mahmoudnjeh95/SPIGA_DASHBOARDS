@@ -54,11 +54,13 @@ public sealed class RulesService(ISettingsStore settings, IAuditLog audit, TimeP
     public async Task SetPromotionAsync(Actor actor, PromotionRule rule)
     {
         actor.Demand(Perm.Regles);
+        if (PromotionRule.MinPostesField.Check(rule.MinPostes) is { } problem)
+            throw new RuleViolationException(problem);
         var before = await PromotionAsync();
-        if (before.CountSickLeave == rule.CountSickLeave && before.CountWorkAccident == rule.CountWorkAccident)
+        if (before.CountSickLeave == rule.CountSickLeave && before.CountWorkAccident == rule.CountWorkAccident && before.MinPostes == rule.MinPostes)
             return;
         await settings.SetAsync(SettingKeys.PromotionRule, rule, actor.Login);
-        await WriteAsync(actor, AuditActions.PromotionRuleChanged, "Note de promotion : absences comptées", before.Describe(), rule.Describe());
+        await WriteAsync(actor, AuditActions.PromotionRuleChanged, "Note de promotion", before.Describe(), rule.Describe());
     }
 
     // Whether the congés count in « Taux d'absence » (Absences et retards).

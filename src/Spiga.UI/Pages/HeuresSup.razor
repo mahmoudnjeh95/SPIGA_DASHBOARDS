@@ -9,11 +9,11 @@
    and the dérogations. The chef de conditionnement then sees all of it on
    his sheet and cannot point extra hours to a forbidden person. *@
 <RequireAccess Module="@Modules.Pointage">
-    @if (!Session.Can(Perm.HeuresSup))
+    @if (!CanRead)
     {
         <div class="card" style="max-width:640px">
             <h2>Accès refusé</h2>
-            <p>Vos rôles (@Actor.RoleNames) ne donnent pas le droit « @PermissionCatalog.Label(Perm.HeuresSup) ».</p>
+            <p>Vos rôles (@Actor.RoleNames) ne donnent pas le droit « @PermissionCatalog.Label(Perm.HeuresSupVoir) ».</p>
         </div>
     }
     else
@@ -25,6 +25,10 @@
                     Calculées à partir des feuilles de pointage : le temps avant ou après le poste, et un poste en plus le même jour
                     ou un jour de repos de l'équipe (renfort). Un changement de poste à la place du sien n'en est pas.
                     Une personne <b>interdite</b>, ou qui a atteint la <b>limite du mois</b>, ne peut être pointée qu'aux heures de son poste.
+                    @if (!CanManage)
+                    {
+                        <text>Consultation seule : la limite, les interdictions et les dérogations reviennent à la production.</text>
+                    }
                 </p>
             </div>
             <span class="sp"></span>
@@ -37,6 +41,12 @@
 
         <section class="card">
             <div class="card-head"><h2>Règle <small>pour toutes les personnes</small></h2></div>
+            @if (!CanManage)
+            {
+                <p style="margin:0">@(_limit == 0 ? "Aucune limite mensuelle pour l'instant." : $"{_limit} h d'heures sup. par personne et par mois : qui les atteint est interdit d'heures sup. jusqu'au 1er du mois suivant, sauf dérogation.")</p>
+            }
+            else
+            {
             <div class="filters" style="margin:0">
                 <div class="f">
                     <label for="hs-limit">Limite d'heures sup. par personne et par mois</label>
@@ -50,6 +60,7 @@
                     @(_limit == 0 ? "Aucune limite pour l'instant." : $"Qui atteint {_limit} h dans le mois est interdit d'heures sup. jusqu'au 1er du mois suivant, sauf dérogation.")
                 </p>
             </div>
+            }
         </section>
 
         <div class="filters">
@@ -134,7 +145,7 @@
             }
 
             <section class="card">
-                <div class="card-head"><h2>Par personne <small>cliquez sur une ligne pour voir le détail, interdire ou autoriser</small></h2></div>
+                <div class="card-head"><h2>Par personne <small>@(CanManage ? "cliquez sur une ligne pour voir le détail, interdire ou autoriser" : "cliquez sur une ligne pour voir le détail")</small></h2></div>
                 <GridTable TItem="OvertimeRow" Items="rows" Columns="Columns" MaxHeight="calc(100vh - 120px)"
                            RowClass="@(r => _open == r.Employee.Id ? "sel" : "")" OnRowClick="@(r => Toggle(r))"
                            IsOpen="@(r => _open == r.Employee.Id)" Empty="Aucune personne à afficher.">
@@ -163,7 +174,10 @@
                                         @if (d.IsActive)
                                         {
                                             <span class="chip @(d.Kind == OvertimeDecisionKind.Interdiction ? "bad" : "acc")">en vigueur</span>
-                                            <button type="button" class="link" @onclick="() => LiftAsync(d)">Lever</button>
+                                            @if (CanManage)
+                                            {
+                                                <button type="button" class="link" @onclick="() => LiftAsync(d)">Lever</button>
+                                            }
                                         }
                                         else
                                         {
@@ -181,6 +195,10 @@
 </RequireAccess>
 
 @code {
+    // Read only without CanManage: no field, no button; the service refuses too.
+    private bool CanRead => Session.Actor is { } a && OvertimeService.CanRead(a);
+    private bool CanManage => Session.Actor is { } a && Overtimes.CanManage(a);
+
     private DateTime _month;
     private int _limit;
     // As typed: bound to a number, an emptied field was read as 0, « sans limite ».
@@ -217,7 +235,7 @@
 
     private async Task LoadAsync()
     {
-        if (!Session.Can(Perm.HeuresSup))
+        if (!CanRead)
             return;
         _loading = true;
         Dirty = false;
@@ -366,6 +384,8 @@
                     }
                 </p>
             }
+            @if (CanManage)
+            {
             <div class="filters" style="margin:0">
                 @if (st.Ban != null)
                 {
@@ -395,6 +415,7 @@
                     }
                 }
             </div>
+            }
         </div>
     };
 }

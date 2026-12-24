@@ -30,6 +30,18 @@ public sealed class OvertimeService(
 
     public bool CanManage(Actor actor) => actor.Can(Perm.HeuresSup);
 
+    // Sees the hours and the decisions; changing anything is CanManage.
+    public static bool CanRead(Actor actor) => actor.Can(Perm.HeuresSup) || actor.Can(Perm.HeuresSupVoir);
+
+    private static void DemandRead(Actor actor)
+    {
+        if (!CanRead(actor))
+            actor.Demand(Perm.HeuresSupVoir);
+    }
+
+    private static bool ReadsTeam(Actor actor, string team)
+        => actor.AllowsTeam(Perm.HeuresSup, team) || actor.AllowsTeam(Perm.HeuresSupVoir, team);
+
     public async Task<OvertimeRule> RuleAsync() => await settings.GetAsync<OvertimeRule>(SettingKeys.OvertimeRule) ?? new OvertimeRule();
 
     // Every sheet of the month of `date` and the decisions: what the checks
@@ -47,7 +59,7 @@ public sealed class OvertimeService(
 
     public async Task<(OvertimeBook Book, IReadOnlyList<OvertimeRow> Rows)> MonthAsync(Actor actor, DateTime month)
     {
-        actor.Demand(Perm.HeuresSup);
+        DemandRead(actor);
         month = Overtime.MonthStart(month);
         var book = await BookAsync(month);
         var byDay = book.ByDay();
@@ -59,7 +71,7 @@ public sealed class OvertimeService(
         foreach (var e in await staff.ListEmployeesAsync())
         {
             var posting = e.PostingAt(at) ?? e.Current(at);
-            if (posting == null || !actor.AllowsTeam(Perm.HeuresSup, posting.Team))
+            if (posting == null || !ReadsTeam(actor, posting.Team))
                 continue;
             var days = byDay.GetValueOrDefault(e.Id) ?? new Dictionary<DateTime, int>();
             var state = book.State(e.Id, at);
@@ -75,7 +87,7 @@ public sealed class OvertimeService(
 
     public async Task<IReadOnlyList<OvertimeDecision>> DecisionsAsync(Actor actor)
     {
-        actor.Demand(Perm.HeuresSup);
+        DemandRead(actor);
         return (await store.ListAsync()).OrderByDescending(d => d.CreatedAt).ToList();
     }
 
@@ -104,6 +116,9 @@ public sealed class OvertimeService(
         if (to is { } end && end.Date < start)
             throw new RuleViolationException("La fin de l'interdiction doit être après son début.");
         reason = Reason(reason);
+        // The chef de conditionnement reads it on his sheet.
+        if (reason.Length == 0)
+            throw new RuleViolationException("Une interdiction se donne avec un motif : indiquez-le.");
         var all = await store.ListAsync();
         if (all.Any(d => d.EmployeeId == e.Id && d.Kind == OvertimeDecisionKind.Interdiction && d.IsActive
                          && (d.ToDate == null || d.ToDate.Value.Date >= start) && (to == null || d.FromDate.Date <= to.Value.Date)))

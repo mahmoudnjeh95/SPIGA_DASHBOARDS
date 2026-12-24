@@ -70,7 +70,8 @@ public class PromotionMarkTests
     [InlineData("AT M A . . .")]
     public void Leaving_an_absence_out_never_lowers_the_mark(string postes)
     {
-        double Mark(bool m, bool at) => EmployeeScore.Of(Profile(postes, new PromotionRule { CountSickLeave = m, CountWorkAccident = at })).Overall!.Value;
+        // Short histories: judged whatever the minimum of postes.
+        double Mark(bool m, bool at) => EmployeeScore.Of(Profile(postes, new PromotionRule { CountSickLeave = m, CountWorkAccident = at, MinPostes = 0 })).Overall!.Value;
         var all = Mark(true, true);
         Assert.True(Mark(false, true) >= all);
         Assert.True(Mark(true, false) >= all);
@@ -93,8 +94,53 @@ public class PromotionMarkTests
         await app.Rules.SetPromotionAsync(admin, new PromotionRule { CountSickLeave = false });
         Assert.True((await app.Rules.PromotionAsync()) is { CountSickLeave: false, CountWorkAccident: true });
         var entry = Assert.Single(await app.AuditAsync(), e => e.Action == AuditActions.PromotionRuleChanged);
-        Assert.Equal("Maladie (M) : baisse la note ; accident du travail (AT) : baisse la note", entry.OldValue);
-        Assert.Equal("Maladie (M) : sans effet sur la note ; accident du travail (AT) : baisse la note", entry.NewValue);
+        Assert.Equal("Maladie (M) : baisse la note ; accident du travail (AT) : baisse la note ; note à partir de 10 postes travaillés", entry.OldValue);
+        Assert.Equal("Maladie (M) : sans effet sur la note ; accident du travail (AT) : baisse la note ; note à partir de 10 postes travaillés", entry.NewValue);
+    }
+
+    [Fact]
+    public void Under_the_minimum_of_postes_there_is_no_mark_and_no_verdict()
+    {
+        // 9 worked, whatever the absences beside them; the tenth gives a mark.
+        var few = EmployeeScore.Of(Profile("A M C " + string.Join(' ', Enumerable.Repeat(".", 9))));
+        Assert.True(few.TooFew);
+        Assert.Null(few.Overall);
+        Assert.Equal(Readiness.TooFew, few.Readiness);
+        Assert.Empty(few.Checks);
+        Assert.Equal("9 postes travaillés sur la période, il en faut 10 pour une note", few.TooFewDetail);
+        // What was pointed stays readable.
+        Assert.NotNull(few.Presence.Score);
+
+        var enough = EmployeeScore.Of(Profile(string.Join(' ', Enumerable.Repeat(".", 10))));
+        Assert.False(enough.TooFew);
+        Assert.NotNull(enough.Overall);
+        Assert.NotEqual(Readiness.TooFew, enough.Readiness);
+    }
+
+    [Fact]
+    public void A_minimum_of_zero_gives_everyone_a_mark()
+    {
+        var one = EmployeeScore.Of(Profile(".", new PromotionRule { MinPostes = 0 }));
+        Assert.False(one.TooFew);
+        Assert.NotNull(one.Overall);
+        Assert.False(EmployeeScore.Of(Profile("A A", new PromotionRule { MinPostes = 0 })).TooFew);
+    }
+
+    [Fact]
+    public async Task The_minimum_is_ten_for_a_rule_saved_before_it_existed_and_is_checked_and_audited()
+    {
+        Assert.Equal(10, System.Text.Json.JsonSerializer.Deserialize<PromotionRule>("{\"CountSickLeave\":false,\"CountWorkAccident\":true}")!.MinPostes);
+
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        await Assert.ThrowsAsync<RuleViolationException>(() => app.Rules.SetPromotionAsync(admin, new PromotionRule { MinPostes = -1 }));
+        await Assert.ThrowsAsync<RuleViolationException>(() => app.Rules.SetPromotionAsync(admin, new PromotionRule { MinPostes = 301 }));
+
+        await app.Rules.SetPromotionAsync(admin, new PromotionRule { MinPostes = 0 });
+        Assert.Equal(0, (await app.Rules.PromotionAsync()).MinPostes);
+        var entry = Assert.Single(await app.AuditAsync(), e => e.Action == AuditActions.PromotionRuleChanged);
+        Assert.EndsWith("note à partir de 10 postes travaillés", entry.OldValue);
+        Assert.EndsWith("note sans minimum de postes", entry.NewValue);
     }
 
     [Fact]

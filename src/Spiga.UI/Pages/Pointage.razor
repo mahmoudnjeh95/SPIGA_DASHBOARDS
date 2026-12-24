@@ -442,6 +442,24 @@
                         </div>
                     }
                     <span class="sp"></span>
+                    @if (editable && !_correcting && (_autoProblem != null || _autoAt != null))
+                    {
+                        <div class="pt-todo" role="status">
+                            @if (_autoProblem != null)
+                            {
+                                <b class="bad-t">@(_autoStopped ? "Vos derniers changements ne sont pas enregistrés." : "Pas encore enregistrée automatiquement.")</b>
+                                <small>@_autoProblem</small>
+                                @if (_autoStopped)
+                                {
+                                    <button type="button" class="link" @onclick="ReloadAsync">Recharger la feuille (ils seront perdus)</button>
+                                }
+                            }
+                            else
+                            {
+                                <small>Brouillon enregistré automatiquement à @_autoAt!.Value.ToString("HH:mm")</small>
+                            }
+                        </div>
+                    }
                     @if (!editable)
                     {
                         <button type="button" class="bar" @onclick="StartCorrection">Corriger ce pointage</button>
@@ -467,7 +485,8 @@
                     }
                     else
                     {
-                        <button type="button" class="bar" disabled="@(!Dirty && !s.IsNew)" @onclick="() => SaveAsync(false)"
+                        @* Not greyed when the draft has just saved itself: the focus may be on it. *@
+                        <button type="button" class="bar" disabled="@(!Dirty && !s.IsNew && _autoAt == null)" @onclick="() => SaveAsync(false)"
                                 title="Garde la feuille en brouillon : vous la terminerez plus tard">Enregistrer</button>
                         <button type="button" class="bar acc" disabled="@(blocking.Count > 0 || !Attendance.CanValidateNow(s))" @ref="_validateButton" @onclick="OpenConfirm">Valider le pointage</button>
                     }
@@ -586,10 +605,159 @@
             return;
         if (FollowTeamName() && !Dirty && !_correcting)
             await LoadAsync();
+        // Unlocked: what the lock held back.
+        if (Dirty)
+            PlanAutoSave();
         StateHasChanged();
     });
 
-    public void Dispose() => Session.Changed -= OnSessionChanged;
+    // Left without saving, or the browser closed: nothing more is written.
+    public void Dispose()
+    {
+        _gone = true;
+        _autoTimer?.Cancel();
+        Session.Changed -= OnSessionChanged;
+    }
+
+    // ---------- the draft saves itself ----------
+
+    // Once the typing pauses (DraftPace), into the draft only: « Valider »
+    // stays the chef's. Nothing is reloaded nor moved: he goes on typing
+    // meanwhile. Refused because someone else changed or validated the
+    // sheet: it stops, says who, and leaves what was typed on screen.
+    private CancellationTokenSource? _autoTimer;
+    private Task _auto = Task.CompletedTask;
+    private DateTime? _autoAt, _autoTry, _firstChange;
+    private string? _autoProblem;
+    private bool _autoStopped, _saving, _gone;
+    // One more at each change: tells whether the sheet changed during a save.
+    private int _edits;
+
+    private void PlanAutoSave()
+    {
+        _autoTimer?.Cancel();
+        if (_gone || _autoStopped || _correcting || _sheet is not { Status: SheetStatus.Brouillon })
+            return;
+        _autoTimer = new CancellationTokenSource();
+        _ = AutoSaveLaterAsync(DraftPace.Wait(Now, _firstChange ??= Now, _autoTry), _autoTimer.Token);
+    }
+
+    private async Task AutoSaveLaterAsync(TimeSpan wait, CancellationToken cancel)
+    {
+        try
+        {
+            await Task.Delay(wait, cancel);
+            // A question is open (« Quitter sans enregistrer ? »): nothing is
+            // saved behind it, however long it stays.
+            while (Feedback.Asked != null)
+                await Task.Delay(DraftPace.Least, cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        await _auto;
+        if (cancel.IsCancellationRequested || !Dirty)
+            return;
+
+        // Locked: nothing is written; planned again when unlocked.
+        if (_saving || _correcting || _autoStopped || Session.IsLocked || Session.Actor is not { } actor || _sheet is not { } sheet)
+            return;
+        await (_auto = AutoSaveAsync(actor, sheet));
+    }
+
+    // The page still answers. Closed or reloaded, its server side lives on
+    // for some minutes: saving from there would overtake the same person's
+    // new page. A connection lost for a while answers again later.
+    private async Task<bool> PageAnswersAsync()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await JS.InvokeAsync<double>("Date.now", limit.Token);
+            return true;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private async Task AutoSaveAsync(Actor actor, AttendanceSheet sheet)
+    {
+        if (!await PageAnswersAsync())
+        {
+            _autoTry = Now;
+            PlanAutoSave();
+            return;
+        }
+        // Left, locked or changed hands while waiting for the answer.
+        if (_gone || !Dirty || Session.IsLocked || Session.Actor?.User.Id != actor.User.Id || !ReferenceEquals(sheet, _sheet))
+            return;
+        FollowTeamName();
+        var sent = sheet.Clone();
+        var edits = _edits;
+        AttendanceService.AutoSave result;
+        try
+        {
+            result = await Attendance.AutoSaveAsync(actor, sent);
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log($"Pointage, enregistrement automatique : {ex}");
+            result = new(null, PlainError.IsDatabase(ex) ? "La base de données ne répond pas. Nouvel essai dans une minute." : "Nouvel essai dans une minute. " + PlainError.Log);
+            _retry = true;
+        }
+        // Another sheet is open, or none.
+        if (_gone || !ReferenceEquals(sheet, _sheet))
+            return;
+        _autoTry = Now;
+        _autoProblem = result.Saved == null ? result.Problem : null;
+        _autoStopped = result.Stop;
+        if (result.Saved is { } saved)
+        {
+            sheet.Adopt(saved, sent);
+            _autoAt = Now;
+            _firstChange = null;
+            if (_edits == edits)
+                Dirty = false;
+            try
+            {
+                var history = await Attendance.HistoryAsync(actor, sheet);
+                var away = await Attendance.AwayAsync(actor, sheet.Team, sheet.ProductionDate.AddDays(-1), sheet.ProductionDate.AddDays(1));
+                if (_gone || !ReferenceEquals(sheet, _sheet))
+                    return;
+                (_history, _away) = (history, away);
+            }
+            catch (Exception ex)
+            {
+                // Saved all the same: only the history shown is late.
+                SpigaDashboards.App.Services.AppLogger.Log($"Pointage, historique après enregistrement automatique : {ex.Message}");
+            }
+        }
+        // Changed during the save, or the database was away. A refusal of the
+        // rules waits for the next change.
+        if (Dirty && (_retry || _edits != edits))
+            PlanAutoSave();
+        _retry = false;
+        StateHasChanged();
+    }
+
+    private bool _retry;
+
+    private void ForgetAutoSave()
+    {
+        _autoTimer?.Cancel();
+        _autoAt = _autoTry = _firstChange = null;
+        _autoProblem = null;
+        _autoStopped = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (await ConfirmLeaveAsync())
+            await LoadAsync();
+    }
 
     // The team of the open sheet was renamed in Paramètres meanwhile: the
     // sheet follows, with what is typed in it.
@@ -631,6 +799,8 @@
 
     private async Task AskSwitch(DateTime date, int? shift)
     {
+        // Being saved right now: nothing to lose in a moment.
+        await _auto;
         // The same question as every other way out of the sheet.
         if (await ConfirmLeaveAsync())
             await SwitchAsync(date, shift);
@@ -655,6 +825,7 @@
 
     private async Task LoadAsync()
     {
+        ForgetAutoSave();
         _sheet = null;
         Dirty = _confirm = _correcting = false;
         _reason = "";
@@ -1001,6 +1172,8 @@
     {
         Dirty = true;
         _confirm = false;
+        _edits++;
+        PlanAutoSave();
     }
 
     private void SetPresent(AttendanceLine l)
@@ -1330,13 +1503,39 @@
 
     private async Task<bool> SaveAsync(bool validate)
     {
-        if (_sheet == null)
+        if (_sheet == null || _saving)
             return false;
+        // Overtaken: this save would only load the other version over what is
+        // typed. Asked first.
+        if (_autoStopped)
+        {
+            await ReloadAsync();
+            return false;
+        }
         var asked = _confirm;
         _confirm = false;
-        FollowTeamName();
-        var ok = await Run(() => Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null),
-            validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
+        // One save at a time: this one waits for the draft's own, which
+        // gives the sheet its new version.
+        _saving = true;
+        _autoTimer?.Cancel();
+        bool ok;
+        try
+        {
+            await _auto;
+            // Overtaken while waiting: same question as above.
+            if (_autoStopped)
+            {
+                await ReloadAsync();
+                return false;
+            }
+            FollowTeamName();
+            ok = await Run(() => Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null),
+                validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
+        }
+        finally
+        {
+            _saving = false;
+        }
         if (ok)
         {
             // Saved: what follows is only a read, its failure is not the save's.
@@ -1362,6 +1561,8 @@
                 Refusals();
             });
             Error = message;
+            if (Dirty)
+                PlanAutoSave();
             if (_book != null && _book.Problems(_sheet).Count > 0)
                 _show = 1;
             // Refused: « Confirmer » is gone all the same.

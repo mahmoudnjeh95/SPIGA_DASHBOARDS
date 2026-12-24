@@ -104,14 +104,16 @@
         </section>
 
         <section class="card" id="note-promotion">
-            <div class="card-head"><h2>Note de promotion <small>Polyvalence et performance : la partie « Présence » de la note, sur 100</small></h2></div>
+            <div class="card-head"><h2>Note de promotion <small>Polyvalence et performance : les absences qui comptent et le nombre de postes qu'il faut</small></h2></div>
             <div class="rule-switches">
                 <label class="check"><input type="checkbox" role="switch" @bind="_promotion.CountSickLeave" @bind:after="Touch" /> La maladie (M) baisse la note</label>
                 <label class="check"><input type="checkbox" role="switch" @bind="_promotion.CountWorkAccident" @bind:after="Touch" /> L'accident du travail (AT) baisse la note</label>
+                <span>Une note à partir de @Number(() => PromotionRule.MinPostesField, _promotion.MinPostes, v => _promotion.MinPostes = (int)v!.Value) postes travaillés sur la période (0 : sans minimum)</span>
             </div>
             <p class="n" style="margin:8px 0 0">
                 Cochée : un poste manqué pour cette raison baisse le taux de présence, donc la note, comme une absence (A) ; la maladie compte aussi dans le facteur de Bradford.
                 Décochée : ces postes sont mis de côté dans la note, comme les congés (C). Dans les deux cas ils restent comptés dans Absences et retards, le calendrier et l'export paie.
+                En dessous du minimum, la note et le verdict sont remplacés par « pas assez de postes » : choisissez alors une période plus longue dans Polyvalence et performance.
                 Le changement vaut pour toutes les périodes affichées, passées comprises, et il est inscrit au journal d'audit.
             </p>
         </section>

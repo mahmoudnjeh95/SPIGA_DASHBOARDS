@@ -109,7 +109,7 @@ public static class ModuleCatalog
 
         new NavItem("pointage", "Pointage", "Équipes", Modules.Pointage, "saisie/pointage", true),
         new NavItem("heures-sup", "Heures supplémentaires", "Équipes", Modules.Pointage, "equipes/heures-sup", true,
-            Permission: Perm.HeuresSup),
+            Permission: Perm.HeuresSup, OrPermission: Perm.HeuresSupVoir),
         new NavItem("absences", "Absences et retards", "Équipes", Modules.Rh, "rh/absences", true),
         new NavItem("calendrier", "Calendrier des présences", "Équipes", Modules.RhNominatif, "rh/calendrier", true),
         new NavItem("polyvalence", "Polyvalence et performance", "Équipes", Modules.RhNominatif, "rh/polyvalence", true,

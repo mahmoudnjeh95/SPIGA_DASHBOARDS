@@ -45,6 +45,8 @@ public class EmployeeProfileTests
         {
             Lots = (lots ?? Array.Empty<ProductionBucket>()).ToList(),
             Qualifications = (qualifications ?? Array.Empty<StopQualification>()).ToList(),
+            // A few postes only: the scores are read without the minimum of postes.
+            Promotion = new PromotionRule { MinPostes = 0 },
         };
 
     [Fact]

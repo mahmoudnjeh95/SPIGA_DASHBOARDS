@@ -59,7 +59,7 @@ public static class RoleTemplates
             Array.Empty<string>()),
         new("resp-rh", "Responsable RH", "Absentéisme, y compris nominatif.",
             new[] { Perm.View(Modules.VueEnsemble), Perm.EquipesMultiples, Perm.View(Modules.Rh), "rh:exporter", Perm.View(Modules.RhNominatif), "rh-nominatif:exporter",
-                Perm.Polyvalence, Perm.PointageVoir, Perm.View(Modules.Referentiels) },
+                Perm.Polyvalence, Perm.PointageVoir, Perm.HeuresSupVoir, Perm.View(Modules.Referentiels) },
             Array.Empty<string>()),
         // Screens signed in with an account of their own (web or desktop):
         // they open their one view directly, nothing else.

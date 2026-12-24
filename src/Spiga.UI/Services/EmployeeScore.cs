@@ -5,6 +5,7 @@ namespace Spiga.UI.Services;
 // Ready: can be given the post. Soon: has held it, to be confirmed with a
 // few more postes. NotYet: tried, not convincing yet. Untested: no higher
 // post held in the period. NoHigherPost: nothing above his function.
+// TooFew: fewer postes worked than the minimum of Administration › Règles.
 public enum Readiness
 {
     Ready,
@@ -12,6 +13,7 @@ public enum Readiness
     NotYet,
     Untested,
     NoHigherPost,
+    TooFew,
 }
 
 // One rule of the verdict, shown with a tick or a cross.
@@ -30,7 +32,13 @@ public sealed class EmployeeScore
     public GroupScore Performance { get; init; } = null!;
     public GroupScore StopsQuality { get; init; } = null!;
     public GroupScore Presence { get; init; } = null!;
+    // Null: nothing to judge on, or not enough postes (TooFew).
     public double? Overall { get; init; }
+    public bool TooFew { get; init; }
+    public int Worked { get; init; }
+    public int MinPostes { get; init; }
+    public const string TooFewLabel = "pas assez de postes";
+    public string TooFewDetail => $"{Spiga.Core.Plural.Of(Worked, "poste travaillé", "postes travaillés")} sur la période, il en faut {MinPostes} pour une note";
     public StaffFunction? Target { get; init; }
     public Readiness Readiness { get; init; }
     public IReadOnlyList<ReadinessCheck> Checks { get; init; } = Array.Empty<ReadinessCheck>();
@@ -59,6 +67,7 @@ public sealed class EmployeeScore
         Readiness.Soon => "Bientôt prêt",
         Readiness.NotYet => "Pas encore",
         Readiness.Untested => "Pas encore testé",
+        Readiness.TooFew => "Pas assez de postes",
         _ => "—",
     };
 
@@ -174,6 +183,11 @@ public sealed class EmployeeScore
         var known = Weights.Where(x => x.Group(score).Score != null).ToList();
         double? overall = known.Count == 0 ? null : known.Sum(x => x.Group(score).Score!.Value * x.Weight) / known.Sum(x => x.Weight);
 
+        // Too few postes to judge anyone: no mark, and no verdict that rests on it.
+        var few = !a.Rule.Enough(a.Present);
+        if (few)
+            overall = null;
+
         // The verdict for the next post up.
         var target = NextUp(p.Function);
         var onTarget = target is { } t ? p.Skills.Where(s => s.Function == t).ToList() : new List<Skill>();
@@ -182,7 +196,11 @@ public sealed class EmployeeScore
         double? targetGap = lots.Count == 0 ? null : lots.Sum(s => s.Gap!.Value * s.Postes) / lots.Sum(s => s.Postes);
         var checks = new List<ReadinessCheck>();
         Readiness readiness;
-        if (target == null || postes == 0)
+        if (few)
+        {
+            readiness = Readiness.TooFew;
+        }
+        else if (target == null || postes == 0)
         {
             readiness = target == null ? Readiness.NoHigherPost : Readiness.Untested;
             if (target != null)
@@ -210,6 +228,9 @@ public sealed class EmployeeScore
             Strengths = strengths,
             Watch = watch,
             Overall = overall,
+            TooFew = few,
+            Worked = a.Present,
+            MinPostes = a.Rule.MinPostes,
             Target = target,
             Readiness = readiness,
             Checks = checks,
