@@ -365,12 +365,15 @@ body { font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; }
 .kpi .l { font-size: 14px; font-weight: 600; color: var(--fg2); }
 .kpi .l small { display: inline-block; font-size: 12px; font-weight: 400; color: var(--fg3); margin-left: 4px; } /* inline-block: may wrap under the label */
 .kpi .v { font-size: 36px; font-weight: 800; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; transition: color .4s var(--ease); }
-.kpi .v.txt { font-size: 22px; line-height: 1.25; letter-spacing: 0; overflow-wrap: anywhere; } /* a name (machine, motif), not a number */
+.kpi .v.txt { font-size: 22px; line-height: 1.25; letter-spacing: 0; overflow-wrap: break-word; } /* a name (machine, motif), not a number */
 .kpi .s { font-size: 12px; color: var(--fg3); }
 /* A long figure ("36 741,6 t") gets smaller instead of losing its unit
    (--len: its length, KpiTile). The TV has its own sizes. */
 .kpi .kv { container-type: inline-size; }
-.kpi .kv > .v:not(.txt, .list) { white-space: nowrap; font-size: clamp(18px, calc(172cqi / var(--len, 5)), 36px); }
+.kpi .kv > .v:not(.txt, .list) { white-space: nowrap; font-size: clamp(14px, calc(172cqi / var(--len, 5)), 36px); }
+/* A name gets smaller instead of being cut inside a word (--word: its
+   longest word). */
+.kpi .kv > .v.txt { font-size: clamp(13px, calc(150cqi / var(--word, 7)), 22px); }
 .kpi.na .kv > .v:not(.txt, .list) { font-size: 22px; }
 .tv-fit .kpi .kv { container-type: normal; }
 .kpi.na .v { font-size: 22px; padding: 6px 0 4px; }
@@ -1303,11 +1306,41 @@ table.cal { border-collapse: separate; border-spacing: 0; font-size: 12px; font-
 .spiga-root .head .pre { display: none; }
 .cal th.sortable { cursor: pointer; user-select: none; }
 .cal th.sortable:hover { color: var(--accent-fg); }
-/* Six tiles fit on one line of a 1366 px screen (no tile alone on a row). */
-.kpi { flex-basis: 140px; }
-/* Five tiles where four fit: three and two, never one alone at full width. */
-@media (min-width: 600px) and (max-width: 1100px) {
-    .row:has(> .kpi:nth-child(5):last-child) > .kpi { flex-basis: 30%; }
+/* Rows of tiles: no tile is ever alone on its row, whatever their number and
+   the width of the page. All on one row when each has 140 px. Else k by row
+   (2, 3 or 4 with the width), and when that would leave one alone, the last
+   rows share: k - 1 then 2 (for k = 2: three on the last one). The basis is
+   a little under 1/k of the row, the tiles grow to fill it. The TV has its
+   own layout. */
+.row:has(> .kpi) { container: tiles / inline-size; }
+.tv-fit .row:has(> .kpi) { container: none; }
+.row > .kpi, .row.dk-kpis > .kpi, .row.dk-kpis > .kpi:has(.kpi-ring) { flex-basis: var(--tile-w, 140px); }
+@container tiles (max-width: 449.9px) {
+    .row > .kpi { --tile-w: calc(50% - 14px); }
+    .row:has(> .kpi:nth-last-child(2n+1):first-child) > .kpi:nth-last-child(-n+3) { --tile-w: calc(100% / 3 - 14px); padding-left: 10px; padding-right: 10px; }
+    .row:has(> .kpi:nth-last-child(2n+1):first-child) > .kpi:nth-last-child(-n+3) > .l { font-size: 12px; }
+    .row:has(> .kpi:nth-last-child(2n+1):first-child) > .kpi:nth-last-child(-n+3) > .l small { font-size: 11px; margin-left: 0; }
+}
+@container tiles (min-width: 450px) and (max-width: 649.9px) {
+    .row > .kpi { --tile-w: calc(100% / 3 - 14px); }
+    .row:has(> .kpi:nth-last-child(3n+1):first-child) > .kpi:nth-last-child(-n+2) { --tile-w: calc(50% - 14px); }
+}
+/* From 650 px, four fit; more only when the row is wide enough for all. */
+@container tiles (min-width: 650px) and (max-width: 755.9px) {
+    .row:has(> .kpi:nth-child(5):last-child) > .kpi { --tile-w: calc(100% / 3 - 14px); }
+}
+@container tiles (min-width: 650px) and (max-width: 909.9px) {
+    .row:has(> .kpi:nth-child(6):last-child) > .kpi { --tile-w: calc(100% / 3 - 14px); }
+}
+@container tiles (min-width: 650px) and (max-width: 1063.9px) {
+    .row:has(> .kpi:nth-child(7):last-child) > .kpi { --tile-w: calc(25% - 14px); }
+}
+@container tiles (min-width: 650px) and (max-width: 1217.9px) {
+    .row:has(> .kpi:nth-child(8):last-child) > .kpi { --tile-w: calc(25% - 14px); }
+}
+@container tiles (min-width: 650px) {
+    .row:has(> .kpi:nth-child(9)) > .kpi { --tile-w: calc(25% - 14px); }
+    .row:has(> .kpi:nth-child(9)):has(> .kpi:nth-last-child(4n+1):first-child) > .kpi:nth-last-child(-n+2) { --tile-w: calc(50% - 14px); }
 }
 /* Sources on a phone: one block per source, not five squeezed columns. */
 @media (max-width: 700px) {
@@ -1643,7 +1676,6 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .dk-declared { text-align: center; padding: 40px 20px; border-left: 6px solid #7F8C8D; }
 .dk-declared.maint { border-left-color: #FAB219; }
 .dk-declared h2 { font-size: 30px; margin: 0 0 8px; }
-.dk-kpis .kpi { flex-basis: 150px; }
 .kpi .v.gold { color: #C98A06; }
 .kpi:has(.v.gold) { --kc: #F5B800; background: linear-gradient(180deg, rgba(245, 184, 0, .12), transparent 70%), var(--tile); box-shadow: inset 0 0 0 2px rgba(245, 184, 0, .7), var(--shadow); }
 
@@ -1662,8 +1694,7 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .kpi .v.list { overflow-wrap: normal; }
 .kpi .v.list:not(:has(.vi)), .kpi .v.list .vi { white-space: nowrap; }
 /* figures on one line, a little smaller when the tile is narrow */
-.dk-kpis .kpi .v:not(.txt) { white-space: nowrap; font-size: clamp(24px, 2.1vw, 36px); }
-.dk-kpis .kpi:has(.kpi-ring) { flex-basis: 200px; }
+.dk-kpis .kpi .v:not(.txt) { white-space: nowrap; font-size: clamp(14px, calc(172cqi / var(--len, 5)), clamp(24px, 2.1vw, 36px)); }
 /* the TRS ring: fills up to the value in the tile's colour, tick at the target */
 .kpi-ring { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; transform: rotate(-90deg); overflow: visible; } /* in the corner: the figure keeps the tile's width */
 .kpi:has(.kpi-ring) .l { padding-right: 42px; }
