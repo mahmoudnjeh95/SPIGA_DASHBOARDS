@@ -42,7 +42,7 @@ public static class RoleTemplates
             new[] { "chef-equipe", "operateur" }),
         new("chef-equipe", "Chef d'équipe", "Chef de conditionnement : suivi de son équipe, pointage, arrêts à qualifier, saisie, validation et renvoi des déchets.",
             Views(Modules.VueEnsemble, Modules.Conditionnement, Modules.Rendement, Modules.Silos, Modules.Dechets, Modules.Maintenance)
-            .Concat(new[] { Perm.QualifierArrets, Perm.TableauDetaille, "conditionnement:exporter", Perm.CibleChoisir, Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes,
+            .Concat(new[] { Perm.QualifierArrets, "maintenance:exporter", Perm.TableauDetaille, "conditionnement:exporter", Perm.CibleChoisir, Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes,
                 Perm.DechetsValider, Perm.DechetsAutrui, "saisie-quantites:saisir", Perm.PointageVoir, Perm.PointageSaisir, Perm.PointageCorriger })
             .ToArray(),
             Array.Empty<string>()),

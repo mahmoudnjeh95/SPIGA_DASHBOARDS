@@ -243,7 +243,10 @@ public class PlanningRepository
     // read. Looked at inside the transaction, one writer at a time: two
     // saves at the same instant cannot both find the place free.
     // mustExist: a cause to remove that is gone already is a clash too.
-    public async Task WriteQualificationsAsync(IReadOnlyList<StopQualification> save, IReadOnlyList<StopQualification> remove, bool mustExist = false)
+    // refused: the slots that must not give the removed causes again,
+    // written with the removal (CalendarRefusal).
+    public async Task WriteQualificationsAsync(IReadOnlyList<StopQualification> save, IReadOnlyList<StopQualification> remove, bool mustExist = false,
+        IReadOnlyList<CalendarRefusal>? refused = null)
     {
         await OffUiThread.Switch();
         foreach (var machineId in save.Concat(remove).Select(q => q.MachineId).Distinct())
@@ -284,6 +287,8 @@ public class PlanningRepository
                     // As the database keeps it (SQL Server rounds to the second).
                     written.Add((q, (await StoredAsync(connection, transaction, id))!));
                 }
+                if (sameDatabase && refused != null)
+                    await RefuseAsync(connection, transaction, refused);
                 transaction.Commit();
             }
         }
@@ -295,6 +300,35 @@ public class PlanningRepository
             q.AsRead = stored;
         }
         await AuditApartAsync(audits);
+        if (!sameDatabase && refused is { Count: > 0 })
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            await RefuseAsync(connection, null, refused);
+        }
+    }
+
+    private async Task RefuseAsync(IDbConnection connection, IDbTransaction? transaction, IReadOnlyList<CalendarRefusal> refused)
+    {
+        foreach (var r in refused)
+            await connection.ExecuteAsync(
+                @"INSERT INTO PlanCalendarRefusals (MachineId, StopStart, StopEnd, SlotId, RefusedAt, RefusedBy)
+                  SELECT @MachineId, @StopStart, @StopEnd, @SlotId, @now, @by
+                  WHERE NOT EXISTS (SELECT 1 FROM PlanCalendarRefusals WHERE MachineId = @MachineId AND StopStart = @StopStart AND SlotId = @SlotId)",
+                new { r.MachineId, r.StopStart, r.StopEnd, r.SlotId, now = DateTime.Now, by = Author.Login }, transaction);
+    }
+
+    // The stops of [from, to) that a slot no longer explains by itself.
+    // Always in the application database, even while the planning is still
+    // in stats: PCs on 2.0 do not know this table.
+    public async Task<List<CalendarRefusal>> GetRefusalsAsync(DateTime from, DateTime to)
+    {
+        await OffUiThread.Switch();
+        var allowed = await AllowedAsync();
+        using var connection = _connectionFactory.CreateConnection();
+        return (await connection.QueryAsync<CalendarRefusal>(
+                "SELECT MachineId, StopStart, StopEnd, SlotId FROM PlanCalendarRefusals WHERE StopStart >= @from AND StopStart < @to",
+                new { from = from.AddHours(-1), to = to.AddHours(1) }))
+            .Where(r => allowed(r.MachineId)).ToList();
     }
 
     private async Task<int> WriteRowAsync(IDbConnection connection, IDbTransaction transaction, StopQualification q)

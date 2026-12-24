@@ -77,7 +77,7 @@ public static class NativePages
     public static string? ExportPermission(NativePage page) => page switch
     {
         NativePage.Dashboard => PermissionCatalog.Key(Modules.Conditionnement, AppAction.Exporter),
-        NativePage.Stops or NativePage.StopStatistics => PermissionCatalog.Key(Modules.Maintenance, AppAction.Exporter),
+        NativePage.Stops or NativePage.StopStatistics or NativePage.StopPlanning => PermissionCatalog.Key(Modules.Maintenance, AppAction.Exporter),
         _ => null,
     };
 

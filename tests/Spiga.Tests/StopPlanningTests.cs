@@ -105,4 +105,52 @@ public class StopPlanningTests
         data = await service.LoadAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, PlanningBoard.StartOf(day, PlanRange.Week));
         Assert.Contains(data.Events, e => e.Id == stop.Id && e.Status == PlanStatus.Planned);
     }
+
+    // The board opens on the plan; the production database (seconds, or down)
+    // comes after, and what it has not given yet is never shown as a figure.
+    [Fact]
+    public async Task The_plan_shows_before_the_production_is_read()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb(); // machines only: production unreadable
+        var admin = await app.SetupAdminAsync();
+        var service = new PlanningBoardService(live.Factory, app.Options, new AppSettings(), app.Clock);
+        var author = new ChangeAuthor("admin", "Admin", "PC-TEST");
+        var machines = await service.MachinesAsync(admin);
+        var day = app.Clock.Now.Date;
+        var start = PlanningBoard.StartOf(day, PlanRange.Week);
+        var rule = await service.SavePlanAsync(admin, author, machines, new PlanForm("CC01", "Courroie", MaintenanceKind.Usage, "1000", "60", day.AddDays(-20)), null);
+
+        var data = await service.ReadPlanAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, start, null);
+        var view = PlanningBoard.Build(data);
+        Assert.Equal("Lecture…", view.Sectors.Single().Rows.Single().StateText);
+        Assert.Equal("Calcul…", Assert.Single(view.Rules).StatusText);
+        Assert.Contains("en calcul", view.Maintenances.Sub);
+
+        foreach (var part in service.ProductionParts(admin, data))
+            await part();
+        view = PlanningBoard.Build(data);
+        Assert.False(data.Pending);
+        Assert.NotNull(data.ProductionError);
+        Assert.Equal("Sans données", view.Sectors.Single().Rows.Single().StateText);
+        Assert.Equal("Usage non lu", Assert.Single(view.Rules).StatusText);
+
+        // Read again: the bags already counted stay, unless the rule was done since.
+        data.BagsSince[rule.Id] = 1200;
+        Assert.Contains(PlanningBoard.Build(await service.ReadPlanAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, start, data)).Rules, r => r.StatusText.StartsWith("Dépassée"));
+        await service.MarkPlanDoneAsync(admin, author, rule, canValidate: true);
+        Assert.Contains(PlanningBoard.Build(await service.ReadPlanAsync(admin, machines, new[] { "CC01" }, PlanRange.Week, start, data)).Rules, r => r.StatusText == "Calcul…");
+    }
+
+    [Fact]
+    public void Alerts_are_grouped_by_line_the_most_serious_line_first()
+    {
+        var groups = PlanningBoard.ByLine(new[]
+        {
+            new PlanAlert("PC01", "chevauchement", "orange"), new PlanAlert("CC01", "pendant un ordre", "warn"), new PlanAlert("CC02", "retard", "bad"),
+            new PlanAlert("CC01", "pendant un autre", "warn"), new PlanAlert("CC02", "non validée", "orange"),
+        });
+        Assert.Equal(new[] { ("CC02", 2), ("PC01", 1), ("CC01", 2) }, groups.Select(g => (g.Key, g.Count())));
+        Assert.Equal("retard", groups[0].First().Text);
+    }
 }

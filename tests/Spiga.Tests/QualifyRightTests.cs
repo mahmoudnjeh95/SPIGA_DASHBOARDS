@@ -2,6 +2,9 @@ using Dapper;
 using Spiga.Core.Security;
 using Spiga.Data;
 using Spiga.UI.Services;
+using SpigaDashboards.App.Data;
+using SpigaDashboards.App.Models;
+using SpigaDashboards.App.Services;
 
 namespace Spiga.Tests;
 
@@ -101,5 +104,87 @@ public class QualifyRightTests
         await new Migrator(app.Db).MigrateAsync();
         using var c = await app.Db.OpenAsync();
         Assert.Equal(14, await c.ExecuteScalarAsync<long>("SELECT MAX(Version) FROM SchemaVersion WHERE Version <= 14"));
+    }
+
+    [Fact]
+    public async Task Upgrading_lets_the_chefs_export_and_nobody_else()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        // As version 14 left them, one role stripped by an administrator since.
+        var copy = await MakeAsync(app, admin, "Chef de nuit", Perm.PointageSaisir, Perm.DechetsValider, Perm.View(Modules.Maintenance), Perm.QualifierArrets);
+        var blind = await MakeAsync(app, admin, "Chef sans arrêts", Perm.PointageSaisir, Perm.DechetsValider);
+        var several = await MakeAsync(app, admin, "Chef d'atelier", Perm.PointageSaisir, Perm.DechetsValider, Perm.View(Modules.Maintenance), Perm.EquipesMultiples);
+        var chef = await app.RoleAsync("chef-equipe");
+        using (var c = await app.Db.OpenAsync())
+            await c.ExecuteAsync("DELETE FROM SchemaVersion WHERE Version = 16; DELETE FROM RoleGrants WHERE Permission = 'maintenance:exporter' AND RoleId = @Id", new { chef.Id });
+        var before = (await app.Roles.ListAsync()).ToDictionary(r => r.Id, r => r.Permissions);
+
+        for (var run = 0; run < 2; run++)
+        {
+            await new Migrator(app.Db).MigrateAsync();
+            Assert.All(await app.Roles.ListAsync(), r =>
+            {
+                Assert.Empty(before[r.Id].Keys.Except(r.Permissions.Keys));
+                Assert.Equal(r.Id == chef.Id || r.Id == copy.Id ? new[] { "maintenance:exporter" } : Array.Empty<string>(),
+                    r.Permissions.Keys.Except(before[r.Id].Keys));
+            });
+            using var c = await app.Db.OpenAsync();
+            await c.ExecuteAsync("DELETE FROM SchemaVersion WHERE Version = 16; ");
+        }
+        Assert.DoesNotContain(await app.Roles.ListAsync(), r => (r.Id == blind.Id || r.Id == several.Id) && r.Permissions.Has("maintenance:exporter"));
+    }
+
+    // A script under a number the database has already passed.
+    [Fact]
+    public async Task A_database_already_further_still_gets_a_lower_version_it_never_ran()
+    {
+        using var app = new TestApp();
+        await app.SetupAdminAsync();
+        using (var c = await app.Db.OpenAsync())
+            await c.ExecuteAsync("DELETE FROM SchemaVersion WHERE Version = 14");
+        var migrator = new Migrator(app.Db);
+        Assert.Equal(1, await migrator.MigrateAsync());
+        Assert.Null(migrator.Warning);
+    }
+
+    // « Fiche des arrêts (PDF) » of a chef d'équipe: the own team's stops,
+    // whatever is asked for or handed to the service.
+    [Fact]
+    public async Task A_chef_exports_the_stops_of_the_own_team_and_no_other()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var admin = await app.SetupAdminAsync();
+        var planning = new PlanningRepository(app.AppData, live.Factory);
+        var today = app.Clock.Now.Date;
+        foreach (var (machine, hour, shift, team) in new[] { ("PC01", 9, 1, "Equipe B"), ("CC01", 8, 1, "Equipe B"), ("CC01", 15, 2, "Equipe A"), ("PC01", 16, 2, "Equipe C") })
+            await planning.SaveQualificationAsync(new StopQualification
+            {
+                MachineId = machine, StopStart = today.AddHours(hour), StopEnd = today.AddHours(hour).AddMinutes(20), ShiftDate = today, ShiftId = shift, Team = team, CauseCode = "MECA",
+            });
+        var settings = new AppSettings();
+        var service = new StopListService(live.Factory, app.Options, settings, new TeamScheduleService(settings), app.Clock);
+        var chef = await app.UserAsync(admin, "chef.b", "chef-equipe", TestApp.Team("Equipe B"));
+        Assert.True(NativePages.Access(chef, NativePage.Stops).CanExport);
+
+        var all = (await service.SearchAsync(admin, new StopsFilter(today, today))).Stops;
+        Assert.Equal(4, all.Count);
+        // Another team asked for in the filter: the own team's all the same.
+        var mine = (await service.SearchAsync(chef, new StopsFilter(today, today, Team: "Equipe A"))).Stops;
+        Assert.Equal(new[] { "Equipe B", "Equipe B" }, mine.Select(s => s.Team));
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(await service.SheetAsync(chef, mine), 0, 4));
+
+        // One stop of another team among them: no sheet at all.
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.SheetAsync(chef, mine.Append(all.First(s => s.Team == "Equipe A")).ToList()));
+        await service.SheetAsync(admin, all);
+        // Another line, for a chef of one sector.
+        var couscous = await app.UserAsync(admin, "chef.cc", "chef-equipe", new DataScope(new[] { Spiga.Core.Plant.Sectors.Couscous }, "Equipe B", Array.Empty<string>()));
+        await service.SheetAsync(couscous, mine.Where(s => s.MachineId == "CC01").ToList());
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.SheetAsync(couscous, mine));
+        // Seeing the page is not enough.
+        var reader = await MakeAsync(app, admin, "Lecteur", Perm.View(Modules.Maintenance));
+        var sees = await app.UserAsync(admin, "lecteur", TestApp.As(reader, TestApp.Team("Equipe B")));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.SheetAsync(sees, mine));
     }
 }

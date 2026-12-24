@@ -92,6 +92,13 @@ else
     </div>
 
     <Flash Error="@Error" Info="@Info" />
+    @if (_about is { } about)
+    {
+        <div class="notice info" role="status">
+            <span>Seulement les arrêts de la barre choisie dans Statistiques des arrêts : @about.AboutText.</span>
+            <button type="button" class="bar small" style="margin-left:auto" @onclick="ShowAllCausesAsync">Voir tous les arrêts</button>
+        </div>
+    }
     <p class="nd">@StopRules.Definition · @Arrets.SettingsText</p>
 
     @if (_list == null)
@@ -180,10 +187,19 @@ else
         (_from, _to) = (today, today);
         if (Ui.Stops is { } kept)
             (_from, _to, _machine, _shift, _team) = (kept.From, kept.To, kept.MachineId, kept.ShiftId, kept.Team);
+        _about = Ui.Stops is { IsAbout: true } about ? about : null;
         await LoadAsync();
     }
 
-    private StopsFilter Filter => new(_from, _to, _machine, _shift, _team);
+    // From a bar of Statistiques des arrêts, until it is taken off.
+    private StopsFilter? _about;
+    private StopsFilter Filter => new(_from, _to, _machine, _shift, _team, _about?.Cause, _about?.Component, _about?.PannesOnly == true);
+
+    private Task ShowAllCausesAsync()
+    {
+        _about = null;
+        return LoadAsync();
+    }
 
     // Read again by itself while the period reaches the present; a long
     // search only when asked.
@@ -249,7 +265,7 @@ else
         if (!_reads.TryGetValue(key, out var list))
         {
             // Off the UI thread: detection over many days takes a moment.
-            var all = filter with { ShiftId = null, Team = null };
+            var all = filter with { ShiftId = null, Team = null, Cause = null, Component = null, PannesOnly = false };
             var cancel = (_reading = new CancellationTokenSource()).Token;
             list = await Task.Run(() => Arrets.SearchAsync(actor, all, cancel), cancel);
             if (version != _version)
@@ -321,7 +337,7 @@ else
         var name = first == last ? $"fiche_arrets_{first:yyyyMMdd}.pdf" : $"fiche_arrets_{first:yyyyMMdd}_{last:yyyyMMdd}.pdf";
         await Run(async () =>
         {
-            var bytes = Arrets.Sheet(stops);
+            var bytes = await Arrets.SheetAsync(Actor, stops);
             await JS.InvokeVoidAsync("spigaDownload", name, "application/pdf", Convert.ToBase64String(bytes));
         });
     }
@@ -333,7 +349,8 @@ else
         return days
                + (f.MachineId == null ? "" : " · " + (_machines.FirstOrDefault(m => m.MachineId == f.MachineId)?.MachineName ?? f.MachineId))
                + (f.ShiftId is { } s ? " · poste " + Shifts.Label(s) : "")
-               + (StopListService.TeamFor(Actor, f.Team) is { } team ? " · " + team : "");
+               + (StopListService.TeamFor(Actor, f.Team) is { } team ? " · " + team : "")
+               + (f.IsAbout ? " · " + f.AboutText : "");
     }
 
     // "14 h 24" kept on one line.

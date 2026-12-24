@@ -24,6 +24,13 @@ else
             <span class="pre">Maintenance</span><h1>Planification des arrêts</h1>
             <p>@(_view?.RangeLabel ?? "")</p>
         </div>
+        @if (CanExport)
+        {
+            <div class="head-tools" style="margin-left:auto">
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(false)">Excel</button>
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(true)">PDF</button>
+            </div>
+        }
     </div>
 
     @if (_linesOpen)
@@ -231,18 +238,23 @@ else
                     }
                     else
                     {
-                        <ul class="pb-alerts">
-                            @foreach (var a in view.Alerts)
-                            {
-                                <li class="@a.Css">
-                                    <b>@a.Machine</b> — @a.Text
-                                    @if (a.PlanId is { } id && view.Rules.FirstOrDefault(r => r.Plan.Id == id) is { } due)
-                                    {
-                                        <button type="button" class="link" @onclick="() => PlanFromRuleAsync(due)">Planifier</button>
-                                    }
-                                </li>
-                            }
-                        </ul>
+                        @* By line, the one with the most serious alert first. *@
+                        @foreach (var line in PlanningBoard.ByLine(view.Alerts))
+                        {
+                            <h3 class="pb-alert-line">@line.Key <small>@Plural.Of(line.Count(), "alerte")</small></h3>
+                            <ul class="pb-alerts">
+                                @foreach (var a in line)
+                                {
+                                    <li class="@a.Css">
+                                        @a.Text
+                                        @if (a.PlanId is { } id && view.Rules.FirstOrDefault(r => r.Plan.Id == id) is { } due)
+                                        {
+                                            <button type="button" class="link" @onclick="() => PlanFromRuleAsync(due)">Planifier</button>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
                     }
                 </section>
             </div>
@@ -411,7 +423,8 @@ else
         if (_machines.Count == 0)
             _machines = await Board.MachinesAsync(actor);
         var (machines, shown, range, start) = (_machines, _machines.Select(m => m.MachineId).Where(id => !Hidden.Contains(id)).ToHashSet(), _range, _start);
-        var data = await Task.Run(() => Board.LoadAsync(actor, machines, shown, range, start, cancel), cancel);
+        var before = _data;
+        var data = await Task.Run(() => Board.ReadPlanAsync(actor, machines, shown, range, start, before, cancel), cancel);
         if (version != _version)
             return;
         // The board element is new when the lines come back after "Aucune".
@@ -422,9 +435,59 @@ else
         _view = PlanningBoard.Build(data);
         if (_selected != null && Find(_selected) == null)
             _selected = null;
+        // The plan is on screen; the figures of the production join it.
+        _ = FollowProductionAsync(actor, data, version, cancel);
+    }
+
+    private async Task FollowProductionAsync(Actor actor, PlanData data, int version, CancellationToken cancel)
+    {
+        try
+        {
+            foreach (var part in Board.ProductionParts(actor, data, cancel))
+            {
+                await Task.Run(part, cancel);
+                if (version != _version || cancel.IsCancellationRequested)
+                    return;
+                _view = PlanningBoard.Build(data);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Another period asked for meanwhile, or the page closed.
+        }
     }
 
     private PlanBlock? Find(string key) => _view?.Sectors.SelectMany(s => s.Rows).SelectMany(r => r.Blocks).FirstOrDefault(b => b.Key == key);
+
+    // ---------- export ----------
+
+    private bool _exporting;
+    private bool CanExport => MaintenanceExport.Allowed(Actor, NativePage.StopPlanning);
+    // Not before every figure is in.
+    private bool NoExport => _exporting || _loading || _data == null || _data.Pending || _data.Shown.Count == 0;
+
+    private async Task ExportAsync(bool pdf)
+    {
+        if (_data is not { } data || _view is not { } view || NoExport)
+            return;
+        _exporting = true;
+        var (actor, now) = (Actor, Now);
+        try
+        {
+            var ok = await Run(async () =>
+            {
+                var (name, mime, bytes) = await Task.Run(() => MaintenanceExport.Planning(actor, data, view, now, pdf));
+                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
+            });
+            if (ok)
+                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
 
     // ---------- period and lines ----------
 

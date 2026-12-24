@@ -93,12 +93,30 @@ public sealed class StopListService(
         var stops = list.Stops
             .Where(s => filter.ShiftId == null || s.ShiftId == filter.ShiftId)
             .Where(s => team == null || s.Team == team)
+            .Where(filter.About)
             .ToList();
         return list with { Stops = stops, Teams = TeamStopTotal.Of(stops) };
     }
 
-    // The sheet of the stops shown, one page per poste and team.
-    public byte[] Sheet(IReadOnlyList<ProductionStop> stops) => StopSheetPdf.Build(stops, settings, Now);
+    // The right behind the button « Fiche des arrêts (PDF) ».
+    public static readonly string ExportPermission = NativePages.ExportPermission(NativePage.Stops)!;
+
+    // The sheet of the stops shown, one page per poste and team. Refused as a
+    // whole when one of them is not the account's to see or to export
+    // (another team, another line): checked here, whatever the page sends.
+    public async Task<byte[]> SheetAsync(Actor actor, IReadOnlyList<ProductionStop> stops)
+    {
+        actor.Demand(Permission);
+        actor.Demand(ExportPermission);
+        var (seen, exported) = (actor.MachineRuleFor(Permission), actor.MachineRuleFor(ExportPermission));
+        var sectors = seen == null && exported == null ? null : (await MachinesAsync(actor)).ToDictionary(m => m.MachineId, m => m.Sector);
+        bool Line(string id) => sectors == null || sectors.TryGetValue(id, out var sector)
+            && (seen?.Allows(id, sector) ?? true) && (exported?.Allows(id, sector) ?? true);
+        if (stops.FirstOrDefault(s => !Line(s.MachineId) || !StopRules.Sees(actor, Permission, s.Team) || !StopRules.Sees(actor, ExportPermission, s.Team)) is { } foreign)
+            throw new AccessDeniedException($"L'arrêt de {foreign.MachineName} du {foreign.Start:dd/MM HH:mm} ({foreign.Team}) n'est pas dans votre périmètre : "
+                                            + "la fiche ne contient que les arrêts que vous pouvez voir.");
+        return StopSheetPdf.Build(stops, settings, Now);
+    }
 
     // The stops without a cause that a planned slot explains, by the rule of
     // Qualification, Statistiques and the live screens.
@@ -107,8 +125,9 @@ public sealed class StopListService(
         try
         {
             var slots = await planning.GetEventsAsync(from, to);
+            var refused = await planning.GetRefusalsAsync(from, to);
             foreach (var s in stops.Where(s => s.Qualification == null))
-                s.Slot = StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, Now);
+                s.Slot = StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, Now, refused);
         }
         catch (Exception ex)
         {
@@ -136,7 +155,21 @@ public sealed class StopListService(
 }
 
 // Days (both included, any order), one line or all, one poste (1-3) or all, one team or all.
-public sealed record StopsFilter(DateTime From, DateTime To, string? MachineId = null, int? ShiftId = null, string? Team = null);
+// From a bar of Statistiques des arrêts: one cause (its label) or component, as counted there; pannes only.
+public sealed record StopsFilter(DateTime From, DateTime To, string? MachineId = null, int? ShiftId = null, string? Team = null,
+    string? Cause = null, string? Component = null, bool PannesOnly = false)
+{
+    public bool IsAbout => Cause != null || Component != null || PannesOnly;
+
+    public bool About(ProductionStop s)
+        => (Cause == null || s.Qualification != null && StopCauses.Label(s.Qualification.CauseCode) == Cause)
+           && (Component == null || string.Equals(s.Qualification?.Component?.Trim(), Component, StringComparison.OrdinalIgnoreCase))
+           && (!PannesOnly || s.Qualification?.IsPanne == true);
+
+    // "cause « Réglage »", "composant « Capteur », pannes seulement"
+    public string AboutText => string.Join(", ", new[]
+        { Cause == null ? null : $"cause « {Cause} »", Component == null ? null : $"composant « {Component} »", PannesOnly ? "pannes seulement" : null }.OfType<string>());
+}
 
 public sealed record StopList(List<ProductionStop> Stops, List<TeamStopTotal> Teams, DateTime From, DateTime To, string? ProductionError = null)
 {
