@@ -134,7 +134,7 @@ public class SharedSettingsSync
             {
                 PartialRenameException => ex.Message,
                 InvalidOperationException => "Rien n'a été enregistré : " + ex.Message,
-                _ => $"Rien n'a été enregistré : la base de données a refusé ou ne répond pas. Votre saisie est toujours là, réessayez dans un instant. ({ex.Message})",
+                _ => $"Rien n'a été enregistré : la base de données a refusé ou ne répond pas. Votre saisie est toujours là, réessayez dans un instant.",
             });
         }
         finally
@@ -190,10 +190,10 @@ public class SharedSettingsSync
         catch (Exception ex)
         {
             Restore(snapshotAtOpen);
-            AppLogger.Log($"Paramètres partagés non enregistrés : {ex.Message}");
+            AppLogger.Log($"Paramètres partagés non enregistrés : {ex}");
             return new(SharedSaveOutcome.Failed,
                 $"Base inaccessible : {SharedPart}, partagés entre les postes, n'ont pas été enregistrés (le reste l'est). "
-                + $"Réessayez une fois la connexion rétablie. ({ex.Message})");
+                + $"Réessayez une fois la connexion rétablie.");
         }
         finally
         {

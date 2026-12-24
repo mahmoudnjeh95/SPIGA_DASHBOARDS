@@ -48,6 +48,8 @@ public sealed class PresenceReport(
         // given to their stops (the employee profiles of Polyvalence).
         public IReadOnlyList<ProductionBucket> Lots { get; init; } = Array.Empty<ProductionBucket>();
         public IReadOnlyList<StopQualification> Qualifications { get; init; } = Array.Empty<StopQualification>();
+        // The planned breaks: a stop is counted without them.
+        public IReadOnlyList<(int Start, int End)> Breaks { get; init; } = Array.Empty<(int, int)>();
 
         // The absences that lower the promotion mark (Administration › Règles).
         public PromotionRule Promotion { get; init; } = new();
@@ -138,6 +140,7 @@ public sealed class PresenceReport(
         {
             Lots = history.Lots,
             Qualifications = history.Qualifications,
+            Breaks = history.Breaks,
         };
     }
 
@@ -238,6 +241,7 @@ public sealed class PresenceReport(
         private readonly ILookup<string, (string MachineId, DateTime Start, DateTime End)> _planned;
         private readonly ILookup<string, ProductionBucket> _lots;
         private readonly IReadOnlyList<(int Start, int End)> _breaks;
+        public IReadOnlyList<(int Start, int End)> Breaks => _breaks;
         private readonly AppSettings? _settings;
 
         public IReadOnlyList<ProductionBucket> Lots { get; }

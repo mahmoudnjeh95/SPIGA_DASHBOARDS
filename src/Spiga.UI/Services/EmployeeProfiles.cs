@@ -168,7 +168,7 @@ public static class EmployeeProfiles
                 Usual = Weighted(ownSet, usual),
                 TrsSpread = spread,
                 Trend = perPoste,
-                Causes = Causes(held, qualifications, own.StoppedMinutes),
+                Causes = Causes(held, qualifications, own.StoppedMinutes, r.Breaks),
                 WasteKg = wasteKg,
                 WastePerTonne = wastePerTonne,
                 UsualWastePerTonne = usualWaste,
@@ -275,9 +275,11 @@ public static class EmployeeProfiles
             .OrderByDescending(s => s.Postes)
             .ToList();
 
-    // The qualified stops of the held machines, cut to the held stretches;
+    // The qualified stops of the held machines, cut to the held stretches,
+    // without the planned breaks (the stopped minutes leave them out too);
     // what is left of the stopped minutes is "non qualifié".
-    private static List<CauseMinutes> Causes(List<HeldPost> held, ILookup<string, StopQualification> qualifications, double stoppedMinutes)
+    private static List<CauseMinutes> Causes(List<HeldPost> held, ILookup<string, StopQualification> qualifications, double stoppedMinutes,
+        IReadOnlyList<(int Start, int End)> breaks)
     {
         var byCode = new Dictionary<string, double>();
         foreach (var h in held.Where(h => h.Machines.Count > 0))
@@ -286,7 +288,7 @@ public static class EmployeeProfiles
                 var a = q.StopStart > h.From ? q.StopStart : h.From;
                 var b = q.StopEnd < h.To ? q.StopEnd : h.To;
                 if (b > a)
-                    byCode[q.CauseCode] = byCode.GetValueOrDefault(q.CauseCode) + (b - a).TotalMinutes;
+                    byCode[q.CauseCode] = byCode.GetValueOrDefault(q.CauseCode) + Math.Max(0, (b - a).TotalMinutes - BreakSchedule.OverlapMinutes(breaks, a, b));
             }
         var list = byCode.Select(kv => new CauseMinutes(kv.Key, StopCauses.Label(kv.Key), StopCauses.Find(kv.Key)?.Family, kv.Value)).ToList();
         var unqualified = stoppedMinutes - list.Where(c => c.Family != CauseFamily.Planifie).Sum(c => c.Minutes);
