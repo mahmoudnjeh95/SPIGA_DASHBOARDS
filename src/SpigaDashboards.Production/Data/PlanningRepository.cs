@@ -67,32 +67,45 @@ public class PlanningRepository
         using var connection = target.CreateConnection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
+        var (rowId, audit) = await ChangeAsync(connection, transaction, table, id, label, write, delete, sameDatabase);
+        transaction.Commit();
+        await AuditApartAsync(new[] { audit });
+        return rowId;
+    }
+
+    // One row changed inside a transaction, with its audit row; the audit row
+    // is returned when it has to be written apart (planning still in stats).
+    private async Task<(int Id, PendingAudit? Audit)> ChangeAsync(IDbConnection connection, IDbTransaction transaction, string table, int id, string label,
+        Func<IDbConnection, IDbTransaction, Task<int>> write, bool delete, bool sameDatabase)
+    {
         await DemandStoredAsync(connection, transaction, table, id);
         var before = id == 0 ? null : await DescribeAsync(connection, transaction, table, id);
-        (string Action, string? Before, string? After)? pendingAudit = null;
         var rowId = await write(connection, transaction);
         var after = delete ? null : await DescribeAsync(connection, transaction, table, rowId);
-        if (before != after)
+        if (before == after)
+            return (rowId, null);
+        var action = (before, after) switch
         {
-            var action = (before, after) switch
-            {
-                (null, _) => $"{label} : création",
-                (_, null) => $"{label} : suppression",
-                _ when after!.Contains("Statut : réalisé") && !before!.Contains("Statut : réalisé") => $"{label} : réalisé / validé",
-                _ when after!.Contains("Statut : annulé") && !before!.Contains("Statut : annulé") => $"{label} : annulation",
-                _ => $"{label} : modification",
-            };
-            if (sameDatabase)
-                await AuditRows.WriteAsync(connection, transaction, Author, AuditRows.ModuleMaintenance, action,
-                    $"{label} n°{rowId}", before, after);
-            else
-                pendingAudit = (action, before, after);
-        }
-        transaction.Commit();
-        if (pendingAudit is { } audit)
-            await AuditRows.WriteApartAsync(_connectionFactory, Author, AuditRows.ModuleMaintenance, audit.Action,
-                $"{label} n°{rowId}", audit.Before, audit.After);
-        return rowId;
+            (null, _) => $"{label} : création",
+            (_, null) => $"{label} : suppression",
+            _ when after!.Contains("Statut : réalisé") && !before!.Contains("Statut : réalisé") => $"{label} : réalisé / validé",
+            _ when after!.Contains("Statut : annulé") && !before!.Contains("Statut : annulé") => $"{label} : annulation",
+            _ => $"{label} : modification",
+        };
+        var audit = new PendingAudit(action, $"{label} n°{rowId}", before, after);
+        if (!sameDatabase)
+            return (rowId, audit);
+        await AuditRows.WriteAsync(connection, transaction, Author, AuditRows.ModuleMaintenance, audit.Action, audit.Target, before, after);
+        return (rowId, null);
+    }
+
+    private sealed record PendingAudit(string Action, string Target, string? Before, string? After);
+
+    private async Task AuditApartAsync(IEnumerable<PendingAudit?> audits)
+    {
+        foreach (var audit in audits)
+            if (audit != null)
+                await AuditRows.WriteApartAsync(_connectionFactory, Author, AuditRows.ModuleMaintenance, audit.Action, audit.Target, audit.Before, audit.After);
     }
 
     // "Machine : PC01 · Tâche : Graissage · Début : 17/11/2026 06:00 · Statut : planifié..."
@@ -191,47 +204,231 @@ public class PlanningRepository
         return (await QueryQualificationsAsync(connection, from, to)).Where(q => allowed(q.MachineId)).ToList();
     }
 
-    private async Task<List<StopQualification>> QueryQualificationsAsync(IDbConnection connection, DateTime from, DateTime to)
-    {
-        var rows = await connection.QueryAsync<StopQualification>(
-            @"SELECT Id, MachineId, StopStart, StopEnd, ShiftDate, ShiftId, Team, CauseCode, Component,
+    private const string QualificationColumns = @"SELECT Id, MachineId, StopStart, StopEnd, ShiftDate, ShiftId, Team, CauseCode, Component,
                      Technician, Comment, IsManual, CreatedAt, ExpectedEnd
-              FROM PlanStopQualifications WHERE StopStart >= @from AND StopStart < @to",
-            new { from, to });
+              FROM PlanStopQualifications ";
+
+    private static async Task<List<StopQualification>> QueryQualificationsAsync(IDbConnection connection, DateTime from, DateTime to)
+        => Read(await connection.QueryAsync<StopQualification>(QualificationColumns + "WHERE StopStart >= @from AND StopStart < @to", new { from, to }));
+
+    private static List<StopQualification> Read(IEnumerable<StopQualification> rows)
+    {
         // Rows saved before v1.5.9 spelled the no-team value without the accent.
-        foreach (var q in rows.Where(q => q.Team == "Sans equipe"))
-            q.Team = TeamScheduleService.NoTeam;
-        return rows.OrderBy(q => q.StopStart).ToList();
+        var list = rows.OrderBy(q => q.StopStart).ToList();
+        foreach (var q in list)
+        {
+            if (q.Team == "Sans equipe")
+                q.Team = TeamScheduleService.NoTeam;
+            q.AsRead = q.Copy();
+        }
+        return list;
     }
 
-    public async Task SaveQualificationAsync(StopQualification q)
+    public Task SaveQualificationAsync(StopQualification q)
+        => WriteQualificationsAsync(new[] { q }, Array.Empty<StopQualification>());
+
+    public Task DeleteQualificationAsync(int id)
+        => AuditedAsync("PlanStopQualifications", id, "Qualification d'arrêt", (connection, transaction) => DeleteRowAsync(connection, transaction, id), delete: true);
+
+    private static async Task<int> DeleteRowAsync(IDbConnection connection, IDbTransaction transaction, int id)
+    {
+        await connection.ExecuteAsync("DELETE FROM PlanStopQualifications WHERE Id = @id", new { id }, transaction);
+        return id;
+    }
+
+    // Causes saved (Id 0: new) and removed together: all of them, or none
+    // when one clashes with what somebody else did since they were read
+    // (QualificationClashException). A new cause must find no other one at
+    // that time on its line; one changed or removed must still be as it was
+    // read. Looked at inside the transaction, one writer at a time: two
+    // saves at the same instant cannot both find the place free.
+    // mustExist: a cause to remove that is gone already is a clash too.
+    public async Task WriteQualificationsAsync(IReadOnlyList<StopQualification> save, IReadOnlyList<StopQualification> remove, bool mustExist = false)
     {
         await OffUiThread.Switch();
-        await DemandAsync(q.MachineId);
-        if (q.Id == 0)
-            q.CreatedAt = DateTime.Now;
-        q.Id = await AuditedAsync("PlanStopQualifications", q.Id, "Qualification d'arrêt", async (connection, transaction) =>
+        foreach (var machineId in save.Concat(remove).Select(q => q.MachineId).Distinct())
+            await DemandAsync(machineId);
+        var target = await _location.WriteTargetAsync();
+        var sameDatabase = ReferenceEquals(target, _connectionFactory);
+        var written = new List<(StopQualification Row, StopQualification Stored)>();
+        var audits = new List<PendingAudit?>();
+        List<QualificationClash> clashes;
+        using (var connection = target.CreateConnection())
         {
-            if (q.Id == 0)
-                return await connection.ExecuteScalarAsync<int>(
-                    @"INSERT INTO PlanStopQualifications (MachineId, StopStart, StopEnd, ShiftDate, ShiftId, Team, CauseCode,
-                          Component, Technician, Comment, IsManual, CreatedAt, ExpectedEnd)
-                      VALUES (@MachineId, @StopStart, @StopEnd, @ShiftDate, @ShiftId, @Team, @CauseCode,
-                          @Component, @Technician, @Comment, @IsManual, @CreatedAt, @ExpectedEnd); " + IdentitySelect, q, transaction);
-            await connection.ExecuteAsync(
-                @"UPDATE PlanStopQualifications SET StopStart = @StopStart, StopEnd = @StopEnd, CauseCode = @CauseCode,
-                      Component = @Component, Technician = @Technician, Comment = @Comment, ExpectedEnd = @ExpectedEnd
-                  WHERE Id = @Id", q, transaction);
-            return q.Id;
-        });
+            connection.Open();
+            // SQLite: BEGIN IMMEDIATE, the only writer until the commit.
+            using var transaction = connection.BeginTransaction();
+            // SQL Server: the table is held until the commit, for the few
+            // milliseconds of the check and the write. A lock on the rows
+            // found would hold nothing when none is found yet.
+            if (target.Provider == DatabaseProvider.SqlServer)
+                await connection.ExecuteAsync("SELECT TOP (1) Id FROM PlanStopQualifications WITH (TABLOCKX, HOLDLOCK)", transaction: transaction);
+
+            var plan = await CheckAsync(connection, transaction, save, remove, mustExist);
+            clashes = plan.Clashes;
+            if (clashes.Count == 0)
+            {
+                const string label = "Qualification d'arrêt";
+                foreach (var q in plan.Remove)
+                    audits.Add((await ChangeAsync(connection, transaction, "PlanStopQualifications", q.Id, label,
+                        (c, t) => DeleteRowAsync(c, t, q.Id), delete: true, sameDatabase)).Audit);
+                foreach (var (q, start, end) in plan.Save)
+                {
+                    var row = q.Copy();
+                    (row.StopStart, row.StopEnd) = (start, end);
+                    if (row.Id == 0)
+                        row.CreatedAt = DateTime.Now;
+                    var (id, audit) = await ChangeAsync(connection, transaction, "PlanStopQualifications", row.Id, label,
+                        (c, t) => WriteRowAsync(c, t, row), delete: false, sameDatabase);
+                    audits.Add(audit);
+                    // As the database keeps it (SQL Server rounds to the second).
+                    written.Add((q, (await StoredAsync(connection, transaction, id))!));
+                }
+                transaction.Commit();
+            }
+        }
+        if (clashes.Count > 0)
+            throw new QualificationClashException(await WithAuthorsAsync(clashes));
+        foreach (var (q, stored) in written)
+        {
+            (q.Id, q.StopStart, q.StopEnd, q.CreatedAt) = (stored.Id, stored.StopStart, stored.StopEnd, stored.CreatedAt);
+            q.AsRead = stored;
+        }
+        await AuditApartAsync(audits);
     }
 
-    public async Task DeleteQualificationAsync(int id)
-        => await AuditedAsync("PlanStopQualifications", id, "Qualification d'arrêt", async (connection, transaction) =>
+    private async Task<int> WriteRowAsync(IDbConnection connection, IDbTransaction transaction, StopQualification q)
+    {
+        if (q.Id == 0)
+            return await connection.ExecuteScalarAsync<int>(
+                @"INSERT INTO PlanStopQualifications (MachineId, StopStart, StopEnd, ShiftDate, ShiftId, Team, CauseCode,
+                      Component, Technician, Comment, IsManual, CreatedAt, ExpectedEnd)
+                  VALUES (@MachineId, @StopStart, @StopEnd, @ShiftDate, @ShiftId, @Team, @CauseCode,
+                      @Component, @Technician, @Comment, @IsManual, @CreatedAt, @ExpectedEnd); " + IdentitySelect, q, transaction);
+        await connection.ExecuteAsync(
+            @"UPDATE PlanStopQualifications SET StopStart = @StopStart, StopEnd = @StopEnd, CauseCode = @CauseCode,
+                  Component = @Component, Technician = @Technician, Comment = @Comment, ExpectedEnd = @ExpectedEnd
+              WHERE Id = @Id", q, transaction);
+        return q.Id;
+    }
+
+    private static async Task<StopQualification?> StoredAsync(IDbConnection connection, IDbTransaction transaction, int id)
+        => Read(await connection.QueryAsync<StopQualification>(QualificationColumns + "WHERE Id = @id", new { id }, transaction)).FirstOrDefault();
+
+    private sealed record WritePlan(List<(StopQualification Row, DateTime Start, DateTime End)> Save, List<StopQualification> Remove, List<QualificationClash> Clashes);
+
+    // The rows given are not changed: a refused save leaves them as they are.
+    private static async Task<WritePlan> CheckAsync(IDbConnection connection, IDbTransaction transaction,
+        IReadOnlyList<StopQualification> save, IReadOnlyList<StopQualification> remove, bool mustExist)
+    {
+        var plan = new WritePlan(new(), new(), new());
+        var own = save.Concat(remove).Select(q => q.Id).Where(id => id != 0).ToHashSet();
+
+        // The causes of the line at that time, those this save replaces left out.
+        async Task<List<StopQualification>> AtAsync(StopQualification q, DateTime end)
+            => Read(await connection.QueryAsync<StopQualification>(QualificationColumns
+                    + "WHERE MachineId = @MachineId AND (StopStart < @end AND StopEnd > @StopStart OR StopStart = @StopStart)",
+                    new { q.MachineId, q.StopStart, end }, transaction))
+                .Where(o => !own.Contains(o.Id)).ToList();
+
+        foreach (var q in remove)
         {
-            await connection.ExecuteAsync("DELETE FROM PlanStopQualifications WHERE Id = @id", new { id }, transaction);
-            return id;
-        }, delete: true);
+            if (await StoredAsync(connection, transaction, q.Id) is { } stored)
+            {
+                if (q.AsRead == null || stored.SaysTheSameAs(q.AsRead))
+                    plan.Remove.Add(q);
+                else
+                    plan.Clashes.Add(new(q, stored));
+            }
+            // Gone already: done, unless another cause took its place.
+            else
+            {
+                var there = await AtAsync(q, q.StopEnd);
+                plan.Clashes.AddRange(there.Count == 0 && mustExist ? new[] { new QualificationClash(q, null) } : there.Select(o => new QualificationClash(q, o)));
+            }
+        }
+
+        foreach (var q in save)
+        {
+            var (start, end) = (q.StopStart, q.StopEnd);
+            if (q.Id != 0)
+            {
+                var stored = await StoredAsync(connection, transaction, q.Id);
+                if (stored == null || q.AsRead != null && !stored.SaysTheSameAs(q.AsRead))
+                {
+                    var there = stored != null ? new List<StopQualification> { stored } : await AtAsync(q, end);
+                    plan.Clashes.AddRange(there.Count > 0 ? there.Select(o => new QualificationClash(q, o)) : new[] { new QualificationClash(q, null) });
+                    continue;
+                }
+                // The stop went on since it was read: its later end stays. Nor
+                // does it grow over a cause given meanwhile.
+                if (q.AsRead != null && stored.StopEnd > q.AsRead.StopEnd && stored.StopEnd > end
+                    || end > stored.StopEnd && (await AtAsync(q, end)).Any(o => o.StopStart >= stored.StopEnd))
+                    end = stored.StopEnd;
+            }
+            else
+            {
+                foreach (var o in await AtAsync(q, end))
+                {
+                    var common = ((o.StopEnd < end ? o.StopEnd : end) - (o.StopStart > start ? o.StopStart : start)).TotalMinutes;
+                    // Side by side, their common edge read again a little apart:
+                    // two stops, not one with two causes.
+                    var edge = common < 1 / 60.0 && o.StopStart != start
+                        || !q.IsManual && common <= StopMatching.ToleranceMinutes && common < 0.5 * Math.Min(o.Minutes, (end - start).TotalMinutes);
+                    if (!edge)
+                        plan.Clashes.Add(new(q, o));
+                    else if (o.StopStart < start)
+                        start = o.StopEnd;
+                    else
+                        end = o.StopStart;
+                }
+            }
+            plan.Save.Add((q, start, end));
+        }
+        return plan;
+    }
+
+    // Who gave (or took off) each of these causes, from the audit trail. The
+    // automatic follow-up only moves the end of a cause someone gave.
+    private async Task<List<QualificationClash>> WithAuthorsAsync(List<QualificationClash> clashes)
+    {
+        try
+        {
+            var ids = clashes.Select(c => (c.Stored ?? c.Wanted).Id).Distinct().ToList();
+            var authors = await CauseAuthorsAsync(ids, clashes.Min(c => (c.Stored ?? c.Wanted).CreatedAt));
+            return clashes.Select(c => authors.TryGetValue((c.Stored ?? c.Wanted).Id, out var a) ? c with { By = a.Name, At = a.At } : c).ToList();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Auteur d'une cause illisible dans le journal : " + ex.Message);
+            return clashes;
+        }
+    }
+
+    // The last person who wrote each cause, and when. since: when the oldest
+    // of them was created.
+    public async Task<Dictionary<int, (string Name, DateTime At)>> CauseAuthorsAsync(IReadOnlyCollection<int> ids, DateTime since)
+    {
+        await OffUiThread.Switch();
+        using var connection = _connectionFactory.CreateConnection();
+        var rows = (await connection.QueryAsync<(string Target, string Login, string Name, DateTime At)>(
+            "SELECT Target, UserLogin, Details, At FROM AuditLog WHERE At >= @since AND Module = @module AND Target IN @targets ORDER BY Id",
+            new { since = since.AddMinutes(-1), module = AuditRows.ModuleMaintenance, targets = ids.Select(id => $"Qualification d'arrêt n°{id}").ToList() })).ToList();
+        var authors = new Dictionary<int, (string, DateTime)>();
+        foreach (var id in ids)
+        {
+            var trail = rows.Where(r => r.Target == $"Qualification d'arrêt n°{id}").ToList();
+            var last = trail.LastOrDefault(r => r.Login != AutomaticLogin);
+            if (last.Target == null)
+                last = trail.LastOrDefault();
+            if (last.Target != null)
+                authors[id] = (string.IsNullOrWhiteSpace(last.Name) ? last.Login : last.Name, last.At);
+        }
+        return authors;
+    }
+
+    // Author of the causes given by the application itself.
+    public const string AutomaticLogin = "automatique";
 
     public async Task<List<string>> GetDistinctAsync(string column)
     {

@@ -170,6 +170,34 @@ else
     }
 }
 
+@* Somebody gave, changed or took off one of these causes since the list was
+   read: nothing was written, the user chooses. *@
+<Dialog Open="_clash != null" Title="@(_clash?.Title ?? "")" Alert="true" CloseOnBackdrop="false" OnClose="() => _clash = null">
+    <ChildContent>
+        @if (_clash is { } c)
+        {
+            <p>Rien n'a été enregistré. Depuis que vous avez ouvert cette liste :</p>
+            <ul class="q-clash">
+                @foreach (var clash in c.Clashes)
+                {
+                    <li>@ClashText(clash)</li>
+                }
+            </ul>
+            @if (!c.MayReplace)
+            {
+                <p class="notice warn">Une de ces causes est sur le poste d'une autre équipe : vous ne pouvez pas la remplacer.</p>
+            }
+        }
+    </ChildContent>
+    <Actions>
+        <button type="button" class="bar @(_clash?.MayReplace == false ? "acc" : "")" @onclick="KeepTheirsAsync">Garder ce qui est enregistré</button>
+        @if (_clash?.MayReplace == true)
+        {
+            <button type="button" class="bar acc" @onclick="ReplaceTheirsAsync">@_clash.Yes</button>
+        }
+    </Actions>
+</Dialog>
+
 @code {
     private int _days = 7;
     private string? _machine;
@@ -210,6 +238,12 @@ else
     // The times of a panne declared before are being changed (_manual too).
     private QualRow? _editing;
     private bool _saving;
+    // A save refused by the cause of someone else, and how to do it anyway.
+    private sealed record Clash(string Title, IReadOnlyList<QualificationClash> Clashes, bool MayReplace, string Yes,
+        Func<IReadOnlyList<QualificationClash>, Task> Again);
+    private Clash? _clash;
+    // Said in the form: what changed, since it is open, on its stops.
+    private string? _given;
     private string? _boardTeam;
     private ElementReference _formTitle;
     private bool _showForm;
@@ -329,6 +363,10 @@ else
             return;
         var before = Selected;
         var bulk = IsBulk;
+        var typedFor = !Dirty && _editing == null ? new List<QualRow>() : _editing != null ? new() { _editing } : bulk ? Checked : before != null ? new() { before } : new();
+        var changed = _board != null && typedFor.Count > 0 ? await Qual.ChangedAsync(actor, _board, board, typedFor) : Array.Empty<QualificationClash>();
+        if (version != _version)
+            return;
         _board = board;
         _boardTeam = actor.Team;
         _readAt = Now;
@@ -345,6 +383,11 @@ else
         }
         else if (!_manual && !IsBulk)
             KeepForm(before, bulk, again);
+        if (_editing != null)
+            _editing = QualBoard.Find(board.All, _editing.MachineId, _editing.Start) is { IsManual: true } same ? same : _editing;
+        // Read under what is typed: saving now replaces it knowingly.
+        if (changed.Count > 0 && (_manual || IsBulk || Selected != null))
+            _given = string.Join(" ", changed.Select(c => ClashText(c)));
     }
 
     // The form after a read: on its stop, with what was typed. Its stop gone,
@@ -493,6 +536,7 @@ else
     // The form shows the stop's cause (none yet: empty, or "Pas de données").
     private void LoadForm(QualRow? row)
     {
+        _given = null;
         var q = row?.Qualification;
         _cause = q?.CauseCode ?? (row?.IsNoData == true ? "NODATA" : null);
         _component = q?.Component ?? "";
@@ -535,6 +579,7 @@ else
         var whole = StopQualificationService.CausesOf(_board!, row);
         _editing = row;
         _manual = true;
+        _given = null;
         _manualMachine = row.MachineId;
         SetTimes(whole.Min(x => x.Cause.StopStart), whole.Max(x => x.Cause.StopEnd));
     }
@@ -550,7 +595,80 @@ else
 
     private QualForm Form => new(_cause, _component, _technician, _comment, _expectedDate, _expectedTime);
 
-    private async Task SaveAsync()
+    // A write that somebody else's cause can stop: then the window of the
+    // conflict opens, and « Remplacer » runs `again` with what it showed.
+    private async Task<bool> Write(Func<Task> write, string title, string yes, Func<IReadOnlyList<QualificationClash>, Task> again)
+    {
+        QualificationClashException? refused = null;
+        var mayReplace = false;
+        var ok = await Run(async () =>
+        {
+            try
+            {
+                await write();
+            }
+            catch (QualificationClashException ex)
+            {
+                refused = ex;
+                mayReplace = await Qual.MayReplaceAsync(Actor, ex.Clashes);
+            }
+        });
+        if (refused != null)
+            _clash = new Clash(title, refused.Clashes, mayReplace, yes, again);
+        return ok && refused == null;
+    }
+
+    private async Task ReplaceTheirsAsync()
+    {
+        if (_clash is not { } clash)
+            return;
+        _clash = null;
+        await clash.Again(clash.Clashes);
+        // The list still has the causes just replaced.
+        if (_clash == null && Error == null)
+            await RefreshAsync();
+    }
+
+    // Theirs stays: the list is read again. Several stops ticked: the others
+    // stay ticked, with what is typed.
+    private async Task KeepTheirsAsync()
+    {
+        if (_clash is not { } clash)
+            return;
+        _clash = null;
+        if (IsBulk && _board is { } board)
+        {
+            foreach (var row in Checked.Where(r => StopQualificationService.Touches(board, r, clash.Clashes)))
+                _checked.Remove(row.Key);
+        }
+        else
+            _manual = false;
+        var left = _checked.Count;
+        if (left == 0)
+        {
+            _editing = null;
+            LoadForm(null);
+        }
+        await LoadAsync();
+        if (Error == null)
+            Info = left == 0 ? "Rien n'a été changé." : $"Rien n'a été changé. {left} arrêt{S(left)} reste{(left > 1 ? "nt" : "")} coché{S(left)} : enregistrez pour {(left > 1 ? "leur" : "lui")} donner votre cause.";
+    }
+
+    // « Peseuse PC01, mer. 23/12 22:59 → 23:10 : « Réglage », donné par Chef A le 23/12 à 23:12. »
+    private string ClashText(QualificationClash c)
+    {
+        var (q, by) = (c.Stored ?? c.Wanted, c.By == null ? "" : $" par {c.By}" + (c.At is { } at ? $" le {at:dd/MM} à {at:HH:mm}" : ""));
+        var stop = $"{NameOf(q.MachineId)}, {Day(q.StopStart)} {q.StopStart:HH:mm} → {q.StopEnd:HH:mm} : ";
+        return stop + (c.Stored == null
+            ? $"sa cause a été retirée{by}."
+            : $"« {StopCauses.Label(q.CauseCode)}{(string.IsNullOrEmpty(q.Component) ? "" : " · " + q.Component)} », cause donnée{by}.");
+    }
+
+    private const string ClashTitle = "Cause donnée ou modifiée entre-temps";
+
+    private Task SaveAsync() => SaveAsync(null);
+
+    private async Task SaveAsync(IReadOnlyList<QualificationClash>? replace)
     {
         if (_board is not { } board || _saving)
             return;
@@ -567,9 +685,10 @@ else
                 }
                 IReadOnlyList<SpigaDashboards.App.Models.StopQualification> pieces = Array.Empty<SpigaDashboards.App.Models.StopQualification>();
                 var edited = _editing;
-                if (await Run(async () => pieces = edited == null
+                if (await Write(async () => pieces = edited == null
                         ? await Qual.DeclareAsync(Actor, Author, _machines, stop, Form, board)
-                        : await Qual.ChangeDeclaredAsync(Actor, Author, _machines, board, edited, stop, Form)) && pieces.Count > 0)
+                        : await Qual.ChangeDeclaredAsync(Actor, Author, _machines, board, edited, stop, Form, replace),
+                        ClashTitle, "Enregistrer mes changements", SaveAsync) && pieces.Count > 0)
                 {
                     var row = Qual.Add(board, pieces, NameOf(pieces[0].MachineId));
                     Recount();
@@ -582,12 +701,13 @@ else
 
             var bulk = IsBulk;
             var targets = bulk ? Checked : Selected is { } one ? new List<QualRow> { one } : new List<QualRow>();
-            if (targets.Count > 10 && !await ConfirmAsync($"Donner la cause « {cause} » à {targets.Count} arrêts ?",
+            if (targets.Count > 10 && replace == null && !await ConfirmAsync($"Donner la cause « {cause} » à {targets.Count} arrêts ?",
                     "Une cause déjà donnée à l'un d'eux est remplacée.", "Enregistrer", danger: false))
                 return;
             var next = bulk ? null : NextOpen();
             var written = 0;
-            if (await Run(async () => written = await Qual.QualifyAsync(Actor, Author, board, targets, Form)))
+            if (await Write(async () => written = await Qual.QualifyAsync(Actor, Author, board, targets, Form, replace),
+                    ClashTitle, $"Remplacer par « {cause} »", SaveAsync))
             {
                 var many = targets.Count;
                 _checked.Clear();
@@ -619,24 +739,40 @@ else
                 + (row.IsManual ? "Elle n'existe que par sa saisie : elle quitte la liste et les statistiques." : "L'arrêt redevient « sans cause »."),
                 row.IsManual ? "Supprimer" : "Retirer"))
             return;
+        await RemoveAsync(board, row, causes, null);
+    }
+
+    private async Task RemoveAsync(QualBoard board, QualRow row, IReadOnlyList<(QualRow Row, SpigaDashboards.App.Models.StopQualification Cause)> causes,
+        IReadOnlyList<QualificationClash>? replace)
+    {
         var manual = row.IsManual;
         var removed = 0;
-        if (!await Run(async () => removed = await Qual.RemoveAsync(Actor, Author, board, row)))
+        if (!await Write(async () => removed = await Qual.RemoveAsync(Actor, Author, board, row, replace),
+                ClashTitle, manual ? "Supprimer quand même" : "Retirer quand même", shown => RemoveAsync(board, row, causes, shown)))
             return;
         Recount();
         Show(manual || !board.All.Contains(row) ? _view!.Rows.FirstOrDefault() : row);
-        Done(manual ? "Panne supprimée." : removed > 1 ? $"Cause retirée de l'arrêt ({removed} postes)." : "Cause retirée.", async () =>
-        {
-            // Read again meanwhile: these rows are no longer those shown.
-            if (await Run(() => Qual.RestoreAsync(Actor, Author, board, causes), "Rétabli."))
-            {
-                if (_board != board)
-                    await LoadAsync();
-                Recount();
-                if (!Dirty)
-                    Show(_board!.All.FirstOrDefault(r => r.Key == row.Key));
-            }
-        });
+        var message = manual ? "Panne supprimée." : removed > 1 ? $"Cause retirée de l'arrêt ({removed} postes)." : "Cause retirée.";
+        // What was taken off is not what was read: nothing sure to give back.
+        if (replace != null)
+            Info = message;
+        else
+            Done(message, () => RestoreAsync(board, row, causes, null));
+    }
+
+    private async Task RestoreAsync(QualBoard board, QualRow row, IReadOnlyList<(QualRow Row, SpigaDashboards.App.Models.StopQualification Cause)> causes,
+        IReadOnlyList<QualificationClash>? replace)
+    {
+        if (!await Write(() => Qual.RestoreAsync(Actor, Author, board, causes, replace),
+                "Une autre cause a été donnée entre-temps", "Remettre celle d'avant", shown => RestoreAsync(board, row, causes, shown)))
+            return;
+        // Read again meanwhile: these rows are no longer those shown.
+        if (_board != board)
+            await LoadAsync();
+        Recount();
+        if (!Dirty)
+            Show(_board!.All.FirstOrDefault(r => r.Key == row.Key));
+        Info = "Rétabli.";
     }
 
     private double Length(ManualStop stop)
@@ -822,6 +958,10 @@ else
         @if (!_manual)
         {
             <p class="nd" style="margin-top:10px">@(Actor.Team == null ? "Donné à tout l'arrêt (chaque poste / équipe qu'il couvre)." : "Donné à la partie de l'arrêt qui est sur les postes de votre équipe.") Si la ligne repart avant, l'arrêt se termine à la reprise.</p>
+        }
+        @if (_given != null)
+        {
+            <div class="notice warn" role="status" style="margin-top:10px">Changé depuis que vous avez ouvert ce formulaire. @_given Enregistrer remplace ce qui est enregistré.</div>
         }
         <div class="q-actions">
             <button type="button" class="bar acc" @onclick="SaveAsync" disabled="@(_saving || _cause == null || _manual && (Typed is not { } ready || Qual.TimesError(ready) != null))">

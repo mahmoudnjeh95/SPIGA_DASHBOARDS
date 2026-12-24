@@ -142,8 +142,12 @@ public sealed class StopQualificationService(
     }
 
     // The form's cause given to these stops, each with the other postes of
-    // the same stop. Returns how many qualifications were written.
-    public async Task<int> QualifyAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<QualRow> targets, QualForm form)
+    // the same stop. Returns how many qualifications were written. All or
+    // none: QualificationClashException when somebody gave, changed or took
+    // off one of these causes since the board was read. replace: those the
+    // user was shown and chose to replace.
+    public async Task<int> QualifyAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<QualRow> targets, QualForm form,
+        IReadOnlyList<QualificationClash>? replace = null)
     {
         actor.Demand(Permission);
         if (targets.Count == 0)
@@ -154,15 +158,22 @@ public sealed class StopQualificationService(
         if (targets.FirstOrDefault(t => !may(t.MachineId, t.Team)) is { } foreign)
             throw new AccessDeniedException(NotYours(foreign));
         var (_, planning) = Repositories(actor, author);
-        var written = 0;
+        var causes = new List<(QualRow Row, StopQualification Cause)>();
+        var gone = new List<StopQualification>();
         foreach (var row in targets.SelectMany(r => WithSiblings(board, r)).Distinct().Where(r => may(r.MachineId, r.Team)).ToList())
         {
-            var q = QualificationOf(row);
+            var (known, others) = Known(row, replace, may);
+            gone.AddRange(others);
+            // A copy: refused, the list still shows what is saved.
+            var q = QualificationOf(row, known);
             Apply(q, form, expected);
-            await planning.SaveQualificationAsync(q);
-            row.Qualification = q;
-            written++;
+            causes.Add((row, q));
         }
+        await planning.WriteQualificationsAsync(causes.Select(c => c.Cause).ToList(),
+            gone.DistinctBy(q => q.Id).Where(q => causes.All(c => c.Cause.Id != q.Id)).ToList());
+        foreach (var (row, q) in causes)
+            row.Qualification = q;
+        var written = causes.Count;
         AppLogger.Log($"Arrêts qualifiés par {author.Login} : {targets.Count} arrêt(s), {written} poste(s), {form.CauseCode}");
         return written;
     }
@@ -196,15 +207,14 @@ public sealed class StopQualificationService(
         actor.Demand(Permission);
         var pieces = await PiecesAsync(actor, machines, stop, form, board, Array.Empty<int>());
         var (_, planning) = Repositories(actor, author);
-        foreach (var q in pieces)
-            await planning.SaveQualificationAsync(q);
+        await WriteDeclaredAsync(planning, machines, pieces, Array.Empty<StopQualification>());
         AppLogger.Log($"Panne déclarée par {author.Login} : {pieces[0].MachineId} {pieces[0].StopStart:g} {pieces[0].CauseCode} ({pieces.Count} poste(s))");
         return pieces;
     }
 
     // Other times (or line, or cause) for a panne declared by hand.
     public async Task<IReadOnlyList<StopQualification>> ChangeDeclaredAsync(Actor actor, ChangeAuthor author, IReadOnlyList<Machine> machines, QualBoard board,
-        QualRow row, ManualStop stop, QualForm form)
+        QualRow row, ManualStop stop, QualForm form, IReadOnlyList<QualificationClash>? replace = null)
     {
         actor.Demand(Permission);
         if (!row.IsManual)
@@ -214,19 +224,34 @@ public sealed class StopQualificationService(
         var old = WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).OrderBy(r => r.Start).ToList();
         if (old.FirstOrDefault(r => !may(r.MachineId, r.Team)) is { } foreign)
             throw new AccessDeniedException(NotYours(foreign));
-        var pieces = await PiecesAsync(actor, machines, stop, form, board, old.Select(r => r.Qualification!.Id).ToList());
+        // As shown last: its rows of today, those taken off meanwhile left out.
+        var causes = old.SelectMany(r => Known(r, replace, may) is var (known, others) ? others.Append(known) : others).OfType<StopQualification>().DistinctBy(q => q.Id).ToList();
+        var pieces = await PiecesAsync(actor, machines, stop, form, board, causes.Select(q => q.Id).ToList());
         var (_, planning) = Repositories(actor, author);
-        // The new ones first: an interruption leaves a panne twice, never lost.
-        foreach (var q in pieces)
-            await planning.SaveQualificationAsync(q);
+        await WriteDeclaredAsync(planning, machines, pieces, causes);
         foreach (var r in old)
-        {
-            await planning.DeleteQualificationAsync(r.Qualification!.Id);
             board.All.Remove(r);
-        }
         AppLogger.Log($"Panne déclarée modifiée par {author.Login} : {row.MachineId} {row.Start:g}");
         return pieces;
     }
+
+    // Another cause saved at that time since the check: refused in the same
+    // words. The panne being changed was itself changed: the user chooses.
+    private async Task WriteDeclaredAsync(PlanningRepository planning, IReadOnlyList<Machine> machines, List<StopQualification> pieces, IReadOnlyList<StopQualification> replaced)
+    {
+        try
+        {
+            await planning.WriteQualificationsAsync(pieces, replaced, mustExist: true);
+        }
+        catch (QualificationClashException ex) when (ex.Clashes.FirstOrDefault(c => c.Wanted.Id == 0) is { Stored: { } taken } clash)
+        {
+            throw new RuleViolationException(Taken(machines.FirstOrDefault(m => m.MachineId == taken.MachineId)?.MachineName ?? taken.MachineId, taken, clash.By));
+        }
+    }
+
+    private static string Taken(string machineName, StopQualification taken, string? by)
+        => $"{machineName} a déjà un arrêt à ce moment : {When(taken.StopStart, taken.StopEnd)}, « {StopCauses.Label(taken.CauseCode)} »"
+           + (by == null ? "" : $", donné par {by}") + ". Modifiez-le, ou corrigez les heures.";
 
     // What a declared panne writes, checked: times, team, and nothing already
     // counted at that time (replaced: the causes it takes the place of).
@@ -263,8 +288,7 @@ public sealed class StopQualificationService(
         var taken = (await planning.GetQualificationsAsync(start.AddDays(-2), end))
             .FirstOrDefault(q => q.MachineId == machine.MachineId && !replaced.Contains(q.Id) && Overlap(q, start, end));
         if (taken != null)
-            throw new RuleViolationException($"{machine.MachineName} a déjà un arrêt à ce moment : {When(taken.StopStart, taken.StopEnd)}, « {StopCauses.Label(taken.CauseCode)} ». "
-                                             + "Modifiez-le, ou corrigez les heures.");
+            throw new RuleViolationException(Taken(machine.MachineName, taken, (await AuthorsAsync(planning, new[] { taken })).GetValueOrDefault(taken.Id)));
         if (board?.All.FirstOrDefault(r => r.MachineId == machine.MachineId && !r.IsManual && r.Start < end && r.End > start) is { } detected)
             throw new RuleViolationException($"Le compteur a vu un arrêt de {machine.MachineName} à ce moment : {When(detected.Start, detected.End)}. "
                                              + "Donnez-lui sa cause dans la liste, ou corrigez les heures.");
@@ -304,7 +328,7 @@ public sealed class StopQualificationService(
     // The cause taken off the whole stop (every poste it covers): left on
     // one poste, the next load would give it back to the others. For an
     // account limited to its team: off its team's postes.
-    public async Task<int> RemoveAsync(Actor actor, ChangeAuthor author, QualBoard board, QualRow row)
+    public async Task<int> RemoveAsync(Actor actor, ChangeAuthor author, QualBoard board, QualRow row, IReadOnlyList<QualificationClash>? replace = null)
     {
         actor.Demand(Permission);
         if (row.Qualification is not { Id: > 0 })
@@ -319,17 +343,16 @@ public sealed class StopQualificationService(
             throw new RuleViolationException("Cet arrêt a commencé sur le poste d'une autre équipe, qui lui a donné cette cause. "
                                              + "Donnez-lui une autre cause au lieu de la retirer.");
         var (_, planning) = Repositories(actor, author);
-        var removed = 0;
+        await planning.WriteQualificationsAsync(Array.Empty<StopQualification>(),
+            mine.SelectMany(r => Known(r, replace, may) is var (known, others) ? others.Append(known) : others).OfType<StopQualification>().DistinctBy(q => q.Id).ToList());
         foreach (var r in mine)
         {
-            var manual = r.IsManual;
-            await planning.DeleteQualificationAsync(r.Qualification!.Id);
             // A declared panne is only its cause: it leaves the list.
-            if (manual)
+            if (r.IsManual)
                 board.All.Remove(r);
             r.Qualification = null;
-            removed++;
         }
+        var removed = mine.Count;
         AppLogger.Log($"Cause retirée par {author.Login} : {row.MachineId} {row.Start:g} ({removed} poste(s))");
         return removed;
     }
@@ -339,7 +362,8 @@ public sealed class StopQualificationService(
         => WithSiblings(board, row).Where(r => r.Qualification is { Id: > 0 }).Select(r => (r, r.Qualification!)).ToList();
 
     // « Annuler » after RemoveAsync: the causes it took off, written again.
-    public async Task RestoreAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<(QualRow Row, StopQualification Cause)> removed)
+    public async Task RestoreAsync(Actor actor, ChangeAuthor author, QualBoard board, IReadOnlyList<(QualRow Row, StopQualification Cause)> removed,
+        IReadOnlyList<QualificationClash>? replace = null)
     {
         actor.Demand(Permission);
         var may = await OwnAsync(actor);
@@ -350,15 +374,98 @@ public sealed class StopQualificationService(
             if (!teams.TeamNames.Contains(q.Team) && q.Team != TeamScheduleService.NoTeam)
                 q.Team = row.Team = teams.GetTeamForShift(row.ShiftDate, row.ShiftId);
         }
-        foreach (var (row, q) in removed.Where(x => x.Row.Qualification == null && may(x.Row.MachineId, x.Row.Team)))
+        var back = removed.Where(x => x.Row.Qualification == null && may(x.Row.MachineId, x.Row.Team)).ToList();
+        var ids = back.Select(x => x.Cause.Id).ToList();
+        try
         {
-            if ((await planning.GetQualificationsAsync(q.StopStart.AddDays(-1), q.StopEnd)).Any(o => o.MachineId == q.MachineId && Overlap(o, q.StopStart, q.StopEnd)))
-                throw new RuleViolationException("Une autre cause a été donnée à ce moment : actualisez la page.");
-            q.Id = 0;
-            await planning.SaveQualificationAsync(q);
+            foreach (var (_, q) in back)
+                q.Id = 0;
+            // Given again meanwhile (by someone, or by the calendar): asked first.
+            await planning.WriteQualificationsAsync(back.Select(x => x.Cause).ToList(),
+                back.SelectMany(x => Shown(x.Cause, replace, may)).DistinctBy(q => q.Id).ToList());
+        }
+        catch
+        {
+            for (var i = 0; i < back.Count; i++)
+                back[i].Cause.Id = ids[i];
+            throw;
+        }
+        foreach (var (row, q) in back)
+        {
             row.Qualification = q;
             if (!board.All.Contains(row))
                 board.All.Add(row);
+        }
+    }
+
+    // The causes now saved in place of this one, that the user was shown and
+    // chose to replace. Refused when one is another team's.
+    private static List<StopQualification> Shown(StopQualification wanted, IReadOnlyList<QualificationClash>? replace, Func<string, string, bool> may)
+    {
+        var shown = Clashes(wanted.MachineId, wanted.StopStart, wanted.Id, replace).Select(c => c.Stored).OfType<StopQualification>().ToList();
+        if (shown.FirstOrDefault(q => !may(q.MachineId, q.Team)) is { } foreign)
+            throw new AccessDeniedException($"La cause « {StopCauses.Label(foreign.CauseCode)} » est sur un poste de {foreign.Team} : vous ne pouvez pas la remplacer.");
+        return shown;
+    }
+
+    private static IEnumerable<QualificationClash> Clashes(string machineId, DateTime start, int id, IReadOnlyList<QualificationClash>? replace)
+        => replace?.Where(c => id != 0 && c.Wanted.Id == id || c.Wanted.MachineId == machineId && c.Wanted.StopStart == start) ?? Array.Empty<QualificationClash>();
+
+    // The saved cause of a stop as the user knows it: read with the list, or
+    // shown since in the window of the conflict. Others: more of them, shown
+    // there too, that the new one takes the place of.
+    private static (StopQualification? Cause, List<StopQualification> Others) Known(QualRow row, IReadOnlyList<QualificationClash>? replace, Func<string, string, bool> may)
+    {
+        if (!Clashes(row.MachineId, row.Start, row.Qualification?.Id ?? 0, replace).Any())
+            return (row.Qualification, new());
+        var shown = Shown(new StopQualification { MachineId = row.MachineId, StopStart = row.Start, Id = row.Qualification?.Id ?? 0 }, replace, may);
+        // Changed in place when it is this stop's own; a panne declared over
+        // it gives way to the detected stop.
+        var same = shown.Where(q => q.IsManual == row.IsManual && Math.Abs((q.StopStart - row.Start).TotalMinutes) <= StopMatching.ToleranceMinutes)
+            .MinBy(q => Math.Abs((q.StopStart - row.Start).TotalMinutes));
+        return (same, shown.Where(q => q != same).ToList());
+    }
+
+    // Does one of these conflicts concern this stop (any of its postes)?
+    public static bool Touches(QualBoard board, QualRow row, IReadOnlyList<QualificationClash> clashes)
+        => WithSiblings(board, row).Any(r => Clashes(r.MachineId, r.Start, r.Qualification?.Id ?? 0, clashes).Any());
+
+    // May the account replace all of these?
+    public async Task<bool> MayReplaceAsync(Actor actor, IReadOnlyList<QualificationClash> clashes)
+    {
+        var may = await OwnAsync(actor);
+        return clashes.All(c => c.Stored == null || may(c.Stored.MachineId, c.Stored.Team));
+    }
+
+    // What changed on these stops (every poste of each) between two reads of
+    // the list: said to whoever is typing a cause for them, with its author.
+    public async Task<IReadOnlyList<QualificationClash>> ChangedAsync(Actor actor, QualBoard before, QualBoard now, IReadOnlyList<QualRow> rows)
+    {
+        actor.Demand(Permission);
+        var changed = new List<QualificationClash>();
+        foreach (var row in rows.SelectMany(r => WithSiblings(before, r)).Distinct().Where(r => before.Sees(r.Team)))
+        {
+            var (old, read) = (row.Qualification, QualBoard.Find(now.All, row.MachineId, row.Start)?.Qualification);
+            if (old == null ? read != null : read == null || !read.SaysTheSameAs(old))
+                changed.Add(new QualificationClash(old ?? QualificationOf(row, null), read));
+        }
+        if (changed.Count == 0)
+            return changed;
+        var (_, planning) = Repositories(actor, null);
+        var authors = await AuthorsAsync(planning, changed.Select(c => c.Stored ?? c.Wanted).ToList());
+        return changed.Select(c => c with { By = authors.GetValueOrDefault((c.Stored ?? c.Wanted).Id) }).ToList();
+    }
+
+    private static async Task<Dictionary<int, string>> AuthorsAsync(PlanningRepository planning, IReadOnlyList<StopQualification> causes)
+    {
+        try
+        {
+            return (await planning.CauseAuthorsAsync(causes.Select(q => q.Id).ToList(), causes.Min(q => q.CreatedAt))).ToDictionary(a => a.Key, a => a.Value.Name);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Auteur d'une cause illisible dans le journal : " + ex.Message);
+            return new();
         }
     }
 
@@ -419,15 +526,15 @@ public sealed class StopQualificationService(
         q.ExpectedEnd = expected;
     }
 
-    private static StopQualification QualificationOf(QualRow row)
+    private static StopQualification QualificationOf(QualRow row, StopQualification? known)
     {
-        var q = row.Qualification ?? new StopQualification
+        var q = known?.Copy() ?? new StopQualification
         {
-            MachineId = row.MachineId, StopStart = row.Start, StopEnd = row.End, ShiftDate = row.ShiftDate, ShiftId = row.ShiftId, Team = row.Team,
+            MachineId = row.MachineId, StopStart = row.Start, StopEnd = row.End, ShiftDate = row.ShiftDate, ShiftId = row.ShiftId, Team = row.Team, IsManual = row.IsManual,
         };
         // A stop still running when qualified: keep its latest end.
         if (!row.IsManual)
-            q.StopEnd = row.End;
+            q.StopEnd = known != null && known != row.Qualification && known.StopEnd > row.End ? known.StopEnd : row.End;
         return q;
     }
 
@@ -466,9 +573,7 @@ public sealed class StopQualificationService(
                 Team = row.Team, CauseCode = model.CauseCode, Component = model.Component, Technician = model.Technician,
                 Comment = model.Comment, ExpectedEnd = model.ExpectedEnd,
             };
-            await planning.SaveQualificationAsync(q);
-            saved.Add(q);
-            row.Qualification = q;
+            await GiveAsync(planning, saved, row, q);
         }
         var running = rows.Where(r => r.IsLive).Select(r => (r.MachineId, r.RunStart)).ToHashSet();
         foreach (var row in rows.Where(r => r.Qualification is { IsManual: false } && running.Contains((r.MachineId, r.RunStart))))
@@ -478,9 +583,30 @@ public sealed class StopQualificationService(
             var end = Min(row.End, next);
             if (end <= q.StopEnd.AddMinutes(1))
                 continue;
-            q.StopEnd = end;
+            var longer = q.Copy();
+            longer.StopEnd = end;
+            await GiveAsync(planning, saved, row, longer);
+        }
+    }
+
+    // An automatic cause gives way: when somebody gave, changed or took off
+    // this one a moment ago, theirs is shown and nothing is written.
+    private static async Task<bool> GiveAsync(PlanningRepository planning, List<StopQualification> saved, QualRow row, StopQualification q)
+    {
+        var (given, now) = (true, (StopQualification?)q);
+        try
+        {
             await planning.SaveQualificationAsync(q);
         }
+        catch (QualificationClashException ex)
+        {
+            (given, now) = (false, ex.Clashes[0].Stored);
+        }
+        saved.RemoveAll(o => o == row.Qualification || o.Id == now?.Id);
+        if (now != null)
+            saved.Add(now);
+        row.Qualification = given || now is { IsManual: false } && Math.Abs((now.StopStart - row.Start).TotalMinutes) <= StopMatching.ToleranceMinutes ? now : null;
+        return given;
     }
 
     private static bool IsFree(List<StopQualification> saved, QualRow row)
@@ -515,15 +641,13 @@ public sealed class StopQualificationService(
                 MachineId = row.MachineId, StopStart = row.Start, StopEnd = row.End, ShiftDate = row.ShiftDate, ShiftId = row.ShiftId,
                 Team = row.Team, CauseCode = slot.IsStop ? "NOPLAN" : "PREV", Technician = slot.Technician, Comment = AutoComment + slot.Task,
             };
-            await planning.SaveQualificationAsync(q);
-            saved.Add(q);
-            row.Qualification = q;
-            count++;
+            if (await GiveAsync(planning, saved, row, q))
+                count++;
         }
         return count;
     }
 
-    private static ChangeAuthor AutoAuthor => ChangeAuthor.Account("automatique", "Suivi automatique des arrêts");
+    private static ChangeAuthor AutoAuthor => ChangeAuthor.Account(PlanningRepository.AutomaticLogin, "Suivi automatique des arrêts");
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
