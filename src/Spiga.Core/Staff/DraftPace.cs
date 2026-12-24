@@ -7,6 +7,7 @@ public static class DraftPace
 {
     public static readonly TimeSpan Pause = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan Least = TimeSpan.FromSeconds(1);
 
     // From the last change (now): firstChange, the oldest one not saved yet;
     // lastTry, the last save by itself, done or refused.
@@ -18,6 +19,7 @@ public static class DraftPace
             due = firstChange + Every;
         if (lastTry is { } last && due < last + Every)
             due = last + Every;
-        return due > now ? due - now : TimeSpan.Zero;
+        // Never at once: the caller plans again from inside a try.
+        return due > now + Least ? due - now : Least;
     }
 }

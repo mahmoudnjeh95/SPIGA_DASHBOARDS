@@ -183,7 +183,9 @@ public class PointageAutoSaveTests
         Assert.Equal(10, Wait(0, null));
         // Typing without a pause for 55 s, then for more than a minute.
         Assert.Equal(5, Wait(55, null));
-        Assert.Equal(0, Wait(90, null));
+        // Late already: soon, never at once (planned again without end).
+        Assert.Equal(1, Wait(60, null));
+        Assert.Equal(1, Wait(600, 90));
         // Just saved: the next one waits for its minute.
         Assert.Equal(40, Wait(0, 20));
         Assert.Equal(10, Wait(0, 300));

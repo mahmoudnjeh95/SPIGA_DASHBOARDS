@@ -451,7 +451,7 @@
                                 <small>@_autoProblem</small>
                                 @if (_autoStopped)
                                 {
-                                    <button type="button" class="link" @onclick="ReloadAsync">Recharger la feuille (vos derniers changements seront perdus)</button>
+                                    <button type="button" class="link" @onclick="ReloadAsync">Recharger la feuille (ils seront perdus)</button>
                                 }
                             }
                             else
@@ -647,6 +647,10 @@
         try
         {
             await Task.Delay(wait, cancel);
+            // A question is open (« Quitter sans enregistrer ? »): nothing is
+            // saved behind it, however long it stays.
+            while (Feedback.Asked != null)
+                await Task.Delay(DraftPace.Least, cancel);
         }
         catch (OperationCanceledException)
         {
@@ -655,20 +659,41 @@
         await _auto;
         if (cancel.IsCancellationRequested || !Dirty)
             return;
-        // A question is open (« Quitter sans enregistrer ? »): not behind it.
-        if (Feedback.Asked != null)
-        {
-            PlanAutoSave();
-            return;
-        }
+
         // Locked: nothing is written; planned again when unlocked.
         if (_saving || _correcting || _autoStopped || Session.IsLocked || Session.Actor is not { } actor || _sheet is not { } sheet)
             return;
         await (_auto = AutoSaveAsync(actor, sheet));
     }
 
+    // The page still answers. Closed or reloaded, its server side lives on
+    // for some minutes: saving from there would overtake the same person's
+    // new page. A connection lost for a while answers again later.
+    private async Task<bool> PageAnswersAsync()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await JS.InvokeAsync<double>("Date.now", limit.Token);
+            return true;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     private async Task AutoSaveAsync(Actor actor, AttendanceSheet sheet)
     {
+        if (!await PageAnswersAsync())
+        {
+            _autoTry = Now;
+            PlanAutoSave();
+            return;
+        }
+        // Left, locked or changed hands while waiting for the answer.
+        if (_gone || !Dirty || Session.IsLocked || Session.Actor?.User.Id != actor.User.Id || !ReferenceEquals(sheet, _sheet))
+            return;
         FollowTeamName();
         var sent = sheet.Clone();
         var edits = _edits;
