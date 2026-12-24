@@ -25,8 +25,12 @@ public sealed class OngoingStop
     public string MachineId { get; init; } = "";
     public string MachineName { get; init; } = "";
     public DateTime Start { get; init; }
-    // StatsViewer has no snapshot of the line right now (switched off...).
+    // StatsViewer has no snapshot of the line right now (switched off...), and
+    // had none for most of this stop (OngoingStopService.SilentSince).
     public bool IsNoData { get; init; }
+    // Its last snapshot, when IsNoData: the line may have stood still a
+    // little before going quiet.
+    public DateTime? SilentSince { get; init; }
     public StopQualification? Qualification { get; init; }
     public MaintenanceEvent? Slot { get; init; }
 
@@ -42,6 +46,13 @@ public sealed class OngoingStop
 
     public bool IsUnqualified => Kind == OngoingStopKind.Unqualified;
 
+    // Nothing received and nothing known (no slot, no cause): « Sans données »
+    // on every screen, never a stop to explain. A planned stop or a panne
+    // keeps its own words, even with the machine switched off.
+    public bool IsSilent => IsUnqualified && IsNoData;
+    // A real stop nobody explained: "cause à définir", pop-up.
+    public bool NeedsCause => IsUnqualified && !IsNoData;
+
     // A maintenance: a maintenance slot of the calendar, or a stop qualified
     // "Maintenance préventive".
     public bool IsMaintenance => Kind == OngoingStopKind.Maintenance
@@ -52,7 +63,7 @@ public sealed class OngoingStop
     // keeps the figures on screen, with the scrolling bar (StopTicker).
     public bool TakesWholeView => Kind is OngoingStopKind.Planned or OngoingStopKind.Maintenance;
 
-    public string Title => Kind switch
+    public string Title => IsSilent ? "SANS DONNÉES" : Kind switch
     {
         OngoingStopKind.Panne => "EN PANNE",
         OngoingStopKind.Planned => "ARRÊT PLANIFIÉ",
@@ -60,11 +71,13 @@ public sealed class OngoingStop
         _ => "EN ARRÊT",
     };
 
-    public string SinceText => Start.Date == DateTime.Today
-        ? $"depuis {Start:HH:mm}"
-        : string.Create(French, $"depuis le {Start:dd/MM} à {Start:HH:mm}");
+    private DateTime Since => IsSilent && SilentSince is { } last ? last : Start;
 
-    public string DurationText => FormatDuration(DateTime.Now - Start);
+    public string SinceText => Since.Date == DateTime.Today
+        ? $"depuis {Since:HH:mm}"
+        : string.Create(French, $"depuis le {Since:dd/MM} à {Since:HH:mm}");
+
+    public string DurationText => FormatDuration(DateTime.Now - Since);
 
     // "Panne mécanique · Mâchoires de soudure · Karim", the calendar slot's
     // reason, or "Cause à définir".
@@ -75,7 +88,7 @@ public sealed class OngoingStop
             if (Slot != null)
                 return string.IsNullOrWhiteSpace(Slot.Task) ? (Slot.IsStop ? "Arrêt planifié" : "Maintenance") : Slot.Task.Trim();
             if (Qualification == null)
-                return IsNoData ? "Cause à définir · pas de relevé de la machine" : "Cause à définir";
+                return IsNoData ? "Aucun relevé de la machine" : "Cause à définir";
             return string.Join(" · ", new[] { StopCauses.Label(Qualification.CauseCode), Qualification.Component, Qualification.Technician, Qualification.Comment }
                 .Where(s => !string.IsNullOrWhiteSpace(s)));
         }
@@ -105,11 +118,13 @@ public sealed class OngoingStop
     public string BannerText => $"{Title} {SinceText} ({DurationText})  ·  {CauseText}";
 
     // Scrolling bar (StopTicker): Title stays fixed on its left, this scrolls.
-    public string TickerText => $"Ligne à l'arrêt {SinceText} ({DurationText})  ·  {CauseText}"
+    public string TickerText => IsSilent ? $"{CauseText} {SinceText} ({DurationText})"
+        : $"Ligne à l'arrêt {SinceText} ({DurationText})  ·  {CauseText}"
         + (ExpectedEnd != null ? "  ·  " + ExpectedEndText : "");
 
-    // Colours of the bar, from Parametres > Couleurs (StopTickerSettings).
-    public string TickerColor => StopTickerSettings.Current.ColorFor(Kind);
+    // Colours of the bar, from Parametres > Couleurs (StopTickerSettings);
+    // grey without data, which is no fault of the line.
+    public string TickerColor => IsSilent ? "#64748B" : StopTickerSettings.Current.ColorFor(Kind);
     public string TickerTextColor => StopTickerSettings.Current.TextColor;
     public double TickerSpeed => StopTickerSettings.Current.SpeedPixelsPerSecond;
 

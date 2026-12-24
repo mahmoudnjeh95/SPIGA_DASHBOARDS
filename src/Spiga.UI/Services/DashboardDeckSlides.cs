@@ -344,7 +344,7 @@ public sealed partial class DashboardDeckService
     // ---- stop alert, sticky note ----
 
     // Lines of the account stopped with no cause yet, oldest first
-    // (Paramètres: alerts on, machine not hidden). Empty when alerts are off,
+    // (a machine without data is not one of them; Paramètres: alerts on, machine not hidden). Empty when alerts are off,
     // on every web screen (ShowWebStopAlerts) or on this PC (ShowStopAlerts).
     public async Task<List<OngoingStop>> UnqualifiedStopsAsync(Actor actor)
     {
@@ -352,7 +352,7 @@ public sealed partial class DashboardDeckService
             return new List<OngoingStop>();
         var allowed = (await MachinesAsync(actor)).Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stops = await OngoingStopService.GetAsync(Repository(actor), settings);
-        return stops.Values.Where(s => s.IsUnqualified && allowed.Contains(s.MachineId)).OrderBy(s => s.Start).ToList();
+        return stops.Values.Where(s => s.NeedsCause && allowed.Contains(s.MachineId)).OrderBy(s => s.Start).ToList();
     }
 
     // The note of the screens (null: the application database can't be read;

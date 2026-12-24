@@ -387,12 +387,13 @@
         var qualify = Session.Can(NativePages.Permission(NativePage.StopQualification));
         // A machine in a planned stop is neither stopped nor disconnected: it
         // is listed apart (PlannedNow).
-        bool IsPlanned(MachineRow m) => MachineStatus.Of(m.State, ongoing.GetValueOrDefault(m.Machine.Id)).State == MachineRunState.Planned;
+        MachineRunState StateOf(MachineRow m) => MachineStatus.Of(m.State, ongoing.GetValueOrDefault(m.Machine.Id)).State;
 
         // Disconnected machines: one line for all of them (the server PC
-        // off stops them all at once).
+        // off stops them all at once). One stopped for a known reason, or
+        // before it went quiet, is with the stops below.
         var offline = rules.Offline
-            ? snap.Machines.Where(m => !IsPlanned(m) && m.State is { Connected: false } s
+            ? snap.Machines.Where(m => StateOf(m) == MachineRunState.NoData && m.State is { } s
                                        && (s.LastData is not { } last || (Now - last).TotalMinutes >= rules.OfflineMinutes)).ToList()
             : new List<MachineRow>();
         if (offline.Count == 1)
@@ -401,7 +402,7 @@
             alerts.Add(new("off", $"{offline.Count} machines déconnectées",
                 $"{string.Join(", ", offline.Select(m => m.Machine.Name))} · dernière donnée {Fmt.Ago(offline.Max(m => m.State!.LastData), Now)}", packaging, "Voir"));
 
-        foreach (var m in snap.Machines.Where(m => rules.Stops && !IsPlanned(m) && m.State is { Connected: true }))
+        foreach (var m in snap.Machines.Where(m => rules.Stops && m.State != null && StateOf(m) == MachineRunState.Stopped))
         {
             if (!m.State!.Running)
             {

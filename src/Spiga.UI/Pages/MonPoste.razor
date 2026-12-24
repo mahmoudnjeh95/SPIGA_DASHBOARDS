@@ -336,11 +336,11 @@
     }
 
     private static string StateCss(MachineLive m)
-        => m.Stop is { } s ? (s.Kind == OngoingStopKind.Panne ? "is-panne" : s.TakesWholeView ? "is-planned" : "is-stop")
+        => m.Stop is { } s ? (s.IsSilent ? "is-off" : s.Kind == OngoingStopKind.Panne ? "is-panne" : s.TakesWholeView ? "is-planned" : "is-stop")
             : m.Running ? "is-run" : m.State == null ? "is-done" : !m.Connected ? "is-off" : "is-stop";
 
     private static string StateText(MachineLive m)
-        => m.Stop is { } s ? s.Title switch { "EN PANNE" => "En panne", "ARRÊT PLANIFIÉ" => "Arrêt planifié", "MAINTENANCE" => "Maintenance", _ => "À l'arrêt" }
+        => m.Stop is { } s ? s.Title switch { "EN PANNE" => "En panne", "ARRÊT PLANIFIÉ" => "Arrêt planifié", "MAINTENANCE" => "Maintenance", "SANS DONNÉES" => "Sans données", _ => "À l'arrêt" }
             : m.State == null ? "Poste terminé" : MachineStatus.Of(m.State, null).Label;
 
     private string PosteLeft(PosteView v)

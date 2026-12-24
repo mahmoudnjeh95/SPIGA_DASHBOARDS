@@ -20,7 +20,7 @@ public sealed record MachineStatus(MachineRunState State, OngoingStop? Stop = nu
     {
         var last = state?.LastData is { Year: > 1 } at ? at : (DateTime?)null;
         var run = stop is { TakesWholeView: true } ? MachineRunState.Planned
-            : stop is { IsNoData: true, IsUnqualified: true } || stop == null && state is not { Connected: true } ? MachineRunState.NoData
+            : stop is { IsSilent: true } || stop == null && state is not { Connected: true } ? MachineRunState.NoData
             : stop != null ? MachineRunState.Stopped
             : state!.Running ? MachineRunState.Running
             : state.BreakUntil != null ? MachineRunState.Planned

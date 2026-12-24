@@ -74,6 +74,27 @@ public static class OngoingStopService
         }
     }
 
+    // Since when the line sends nothing, or null when what is known of this
+    // stop is a line standing still: it is quiet now, and was for at least half
+    // of the stop (the rule of the lists: ProductionStop.IsMostlyNoData). A
+    // real stop followed by a short silence stays a stop. start: the stop's,
+    // which may be earlier than the run read (the part before it is taken as
+    // like its first segment).
+    public static DateTime? SilentSince(IReadOnlyList<LineSegment> run, DateTime start)
+    {
+        if (run.Count == 0 || run[^1].State != LineState.NoData)
+            return null;
+        var first = run.Count - 1;
+        while (first > 0 && run[first - 1].State == LineState.NoData)
+            first--;
+        var silent = run.Where(s => s.State == LineState.NoData).Sum(s => (s.EndTime - s.StartTime).TotalMinutes);
+        if (run[0].State == LineState.NoData)
+            silent += Math.Max(0, (run[0].StartTime - start).TotalMinutes);
+        if (silent < (run[^1].EndTime - start).TotalMinutes / 2)
+            return null;
+        return first == 0 && start < run[0].StartTime ? start : run[first].StartTime;
+    }
+
     private static void TrackRecoveries(IReadOnlyDictionary<string, OngoingStop> before,
         IReadOnlyDictionary<string, OngoingStop> now, DateTime at)
     {
@@ -81,7 +102,8 @@ public static class OngoingStopService
         {
             foreach (var (id, stop) in before)
             {
-                if (!now.ContainsKey(id))
+                // Data coming back is not a line producing again.
+                if (!now.ContainsKey(id) && !stop.IsSilent)
                     Recoveries[id] = new StopRecovery(stop, at);
             }
             foreach (var id in now.Keys)
@@ -99,7 +121,7 @@ public static class OngoingStopService
         var windows = BreakSchedule.DayWindows(settings.PlannedBreaks);
         var threshold = Math.Max(1, settings.StopThresholdMinutes);
 
-        var starts = new Dictionary<string, (DateTime Start, bool NoData)>();
+        var starts = new Dictionary<string, (DateTime Start, DateTime? SilentSince)>();
         var pending = machines.Select(m => m.MachineId).ToList();
         foreach (var lookback in Lookbacks)
         {
@@ -126,12 +148,11 @@ public static class OngoingStopService
                     continue;
                 }
                 var start = run[0].StartTime;
-                var noData = run[^1].State == LineState.NoData;
                 // Starts right where the read began: it may go further back.
                 var clipped = start >= from - SnapshotMargin && start <= from - SnapshotMargin + TimeSpan.FromMinutes(5);
                 if (clipped && KnownStarts.TryGetValue(id, out var known) && known <= start)
                 {
-                    starts[id] = (known, noData);
+                    starts[id] = (known, SilentSince(run, known));
                     continue;
                 }
                 if (clipped && lookback != Lookbacks[^1])
@@ -139,7 +160,7 @@ public static class OngoingStopService
                     deeper.Add(id);
                     continue;
                 }
-                starts[id] = (start, noData);
+                starts[id] = (start, SilentSince(run, start));
                 if (lookback != Lookbacks[0])
                     KnownStarts[id] = start;
             }
@@ -158,7 +179,7 @@ public static class OngoingStopService
         var slots = await repository.GetActiveSlotsAsync();
 
         var result = new Dictionary<string, OngoingStop>();
-        foreach (var (id, (start, noData)) in stopped)
+        foreach (var (id, (start, silentSince)) in stopped)
         {
             // A qualification saved for this stop (its start, or the start of
             // one of its later poste pieces); the latest wins.
@@ -173,7 +194,8 @@ public static class OngoingStopService
                 MachineId = id,
                 MachineName = names.GetValueOrDefault(id, id),
                 Start = start,
-                IsNoData = noData,
+                IsNoData = silentSince != null,
+                SilentSince = silentSince,
                 Qualification = qualification,
                 Slot = slot,
             };
