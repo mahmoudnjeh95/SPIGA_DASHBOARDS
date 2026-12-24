@@ -147,7 +147,7 @@ window.spigaChart = (function () {
                 name: s.name, data: data, yAxisIndex: yi, itemStyle: { color: c }, emphasis: { focus: "series" },
                 animationDuration: 700, animationDelay: function (i) { return Math.min(i, 40) * 20; }
             };
-            var label = { show: !!spec.labels && s.own == null, color: fg2, fontWeight: 700, fontSize: 12, formatter: function (p) { return s.kind === "bar" ? said(p.data.f) : p.data.f; } };
+            var label = { show: !!spec.labels && s.own == null, color: fg2, fontWeight: 700, fontSize: 12, minMargin: 6, formatter: function (p) { return s.kind === "bar" ? said(p.data.f) : p.data.f; } };
             // Never one value over another; the first one beside the axis, not over it.
             o.labelLayout = shift.some(function (x) { return x > 0; })
                 ? function (p) { return { hideOverlap: true, dx: shift[p.dataIndex] || 0 }; } : { hideOverlap: true };
