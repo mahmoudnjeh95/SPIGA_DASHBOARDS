@@ -423,7 +423,7 @@ else
     // The newest snapshot of the machines on the slide shown.
     private DateTime? _lastData;
     // Figures that include the present moment while nothing is written any more.
-    private bool FiguresOld => _lastData is { } last && DataAgeText.Of(last, Deck.Now) != DataFreshness.Fresh && _content is not DocumentSlide
+    private bool FiguresOld => _lastData is { } last && DataAgeText.Of(last, Deck.Now) is DataFreshness.Stopped or DataFreshness.None && _content is not DocumentSlide
                                && (_content is StatusSlide or SynthesisSlide or PlantSlide { Cumulative: true } || IncludesNow);
     private bool IncludesNow => _period switch
     {
