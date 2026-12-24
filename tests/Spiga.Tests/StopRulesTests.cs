@@ -128,21 +128,67 @@ public class StopRulesTests
         }
         await GiveAsync("PL02", given);
         await GiveAsync("PL03", given.AddMinutes(1));
+        // From a list read 20 min before: the stop was still going on.
+        await GiveAsync("PC01", given.AddMinutes(20));
         // Given once the stop was over: its end is not touched.
         await GiveAsync("CC01", end.AddHours(2));
         // Another cause before the end: never over it.
         await planning.SaveQualificationAsync(Cause("PL03", end.AddMinutes(-10), end, "NETT", manual: true));
 
         var saved = await planning.GetQualificationsAsync(Day, Day.AddDays(1));
-        var stops = new[] { "PL02", "PL03", "CC01" }.Select(m => Stop(m, start, end)).ToList();
-        Assert.Equal(2, await StopQualificationService.FollowEndsAsync(planning, StopMatching.Nearest(stops, saved), saved));
+        var stops = new[] { "PL02", "PL03", "CC01", "PC01" }.Select(m => Stop(m, start, end)).ToList();
+        Assert.Equal(3, await StopQualificationService.FollowStopsAsync(planning, stops, StopMatching.Nearest(stops, saved), saved));
 
         var after = await planning.GetQualificationsAsync(Day, Day.AddDays(1));
         DateTime EndOf(string machine) => after.Single(q => q.MachineId == machine && !q.IsManual).StopEnd;
-        Assert.Equal((end, end.AddMinutes(-10), given), (EndOf("PL02"), EndOf("PL03"), EndOf("CC01")));
+        Assert.Equal((end, end.AddMinutes(-10), given, end), (EndOf("PL02"), EndOf("PL03"), EndOf("CC01"), EndOf("PC01")));
         Assert.Contains(await app.AuditAsync(), e => e.UserLogin == "automatique");
         // Seen again: nothing more.
-        Assert.Equal(0, await StopQualificationService.FollowEndsAsync(planning, StopMatching.Nearest(stops, after), after));
+        Assert.Equal(0, await StopQualificationService.FollowStopsAsync(planning, stops, StopMatching.Nearest(stops, after), after));
+    }
+
+    // The machine writes nothing any more: « now » is not the end of its stop.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_silence_is_never_saved_as_the_end_of_a_stop(bool stillStopped)
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var planning = new PlanningRepository(app.AppData, live.Factory) { Author = Author };
+        var settings = new AppSettings { PlannedBreaks = new() };
+        var (start, silent, back) = (Day.AddHours(8).AddMinutes(34), Day.AddHours(8).AddMinutes(54), Day.AddHours(15));
+        await planning.SaveQualificationAsync(Cause("CC01", start, Day.AddHours(8).AddMinutes(50)));
+        using (var c = await app.Db.OpenAsync())
+            await Dapper.SqlMapper.ExecuteAsync(c, "UPDATE PlanStopQualifications SET CreatedAt = @at", new { at = Day.AddHours(8).AddMinutes(50) });
+
+        LineSegment Part(LineState state, DateTime from, DateTime to) => new() { MachineId = "CC01", State = state, StartTime = from, EndTime = to };
+        async Task<int> SeenAsync(DateTime now, params LineSegment[] segments)
+        {
+            var stops = StopDetector.Detect(segments, Day.AddHours(6), now, settings, new TeamScheduleService(settings), new Dictionary<string, string>());
+            var saved = await planning.GetQualificationsAsync(Day, Day.AddDays(1));
+            return await StopQualificationService.FollowStopsAsync(planning, stops, StopMatching.Nearest(stops, saved), saved);
+        }
+        async Task<List<(DateTime, DateTime)>> SavedAsync()
+            => (await planning.GetQualificationsAsync(Day, Day.AddDays(1))).OrderBy(q => q.StopStart).Select(q => (q.StopStart, q.StopEnd)).ToList();
+        var stopped = Part(LineState.Stopped, start, silent);
+
+        // Silent into the next poste: what was read, and nothing for that poste.
+        Assert.Equal(1, await SeenAsync(back, stopped, Part(LineState.NoData, silent, back)));
+        Assert.Equal(new[] { (start, silent) }, await SavedAsync());
+
+        // It writes again: it was stopped all along, or had been producing.
+        var after = Part(LineState.Producing, back, back.AddHours(1));
+        if (stillStopped)
+        {
+            Assert.Equal(2, await SeenAsync(back.AddHours(1), stopped, Part(LineState.NoData, silent, back), after));
+            Assert.Equal(new[] { (start, Day.AddHours(14)), (Day.AddHours(14), back) }, await SavedAsync());
+        }
+        else
+        {
+            Assert.Equal(0, await SeenAsync(back.AddHours(1), stopped, Part(LineState.Unplaced, silent, back), after));
+            Assert.Equal(new[] { (start, silent) }, await SavedAsync());
+        }
     }
 
     // ---------- R1: a stop still running in a planned slot ----------

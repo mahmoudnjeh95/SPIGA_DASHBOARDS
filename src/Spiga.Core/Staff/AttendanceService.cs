@@ -506,7 +506,8 @@ public sealed class AttendanceService(
 
     // Saved: the draft as stored. Else why not, in words; Stop: trying again
     // is of no use, someone else changed or validated the sheet.
-    public sealed record AutoSave(AttendanceSheet? Saved, string Problem = "", bool Stop = false);
+    // Trouble: saved, but what follows the save failed (to be logged).
+    public sealed record AutoSave(AttendanceSheet? Saved, string Problem = "", bool Stop = false, Exception? Trouble = null);
 
     // The draft saved by the screen itself, that nobody asked for. Same
     // checks as « Enregistrer », and less: never validates, never touches a
@@ -517,6 +518,7 @@ public sealed class AttendanceService(
     {
         if (await OvertakenAsync(draft) is { } why)
             return new(null, why, Stop: true);
+        var started = Now;
         try
         {
             return new(await SaveAsync(actor, draft, validate: false, null, auto: true));
@@ -525,6 +527,17 @@ public sealed class AttendanceService(
         {
             // Overtaken between the two.
             return await OvertakenAsync(draft) is { } late ? new(null, late, Stop: true) : new(null, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            // The sheet and its history are written, the journal is not:
+            // said as saved, else the next try takes it for someone else's.
+            if (await store.FindAsync(draft.ProductionDate.Date, draft.ShiftId, draft.Team) is { } stored
+                && stored.Version == (draft.IsNew ? 1 : draft.Version + 1)
+                && (await store.ListRevisionsAsync(stored.Id)).LastOrDefault() is { Action: AuditActions.SheetAutoSaved } last
+                && last.UserLogin == actor.Login && last.At >= started)
+                return new(stored, Trouble: ex);
+            throw;
         }
     }
 

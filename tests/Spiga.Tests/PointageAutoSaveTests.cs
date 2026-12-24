@@ -53,6 +53,27 @@ public class PointageAutoSaveTests
         Assert.Equal(SheetStatus.Validee, (await app.Attendance.SaveAsync(t.ChefB, sheet, validate: true, null)).Status);
     }
 
+    // The sheet is written, the audit journal is not: saved all the same, and
+    // the next save is not told that the chef changed the sheet themself.
+    [Fact]
+    public async Task A_journal_that_fails_does_not_stop_it()
+    {
+        using var app = new TestApp();
+        var t = await TeamAsync(app);
+        var sheet = await app.Attendance.OpenAsync(t.ChefB, Today, 1);
+        using (var c = await app.Db.OpenAsync())
+            await Dapper.SqlMapper.ExecuteAsync(c, "ALTER TABLE AuditLog RENAME TO AuditAway");
+        var first = await app.Attendance.AutoSaveAsync(t.ChefB, sheet);
+        Assert.NotNull(first.Trouble);
+        sheet.Adopt(first.Saved!, sheet.Clone());
+        using (var c = await app.Db.OpenAsync())
+            await Dapper.SqlMapper.ExecuteAsync(c, "ALTER TABLE AuditAway RENAME TO AuditLog");
+
+        Line(sheet, t.Id["BETA"]).Status = LineStatus.Present;
+        var next = await app.Attendance.AutoSaveAsync(t.ChefB, sheet);
+        Assert.Equal((2, false, null), (next.Saved!.Version, next.Stop, next.Trouble));
+    }
+
     [Theory]
     [InlineData(false, "resp.prod a modifié cette feuille à 13:30.")]
     [InlineData(true, "resp.prod a validé cette feuille à 13:30.")]

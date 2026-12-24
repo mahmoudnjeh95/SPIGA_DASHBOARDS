@@ -701,6 +701,8 @@
         try
         {
             result = await Attendance.AutoSaveAsync(actor, sent);
+            if (result.Trouble is { } trouble)
+                SpigaDashboards.App.Services.AppLogger.Log($"Pointage enregistré automatiquement, journal non écrit : {trouble}");
         }
         catch (Exception ex)
         {

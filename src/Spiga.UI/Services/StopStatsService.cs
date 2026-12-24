@@ -211,8 +211,9 @@ public sealed class StopStatsService(
     // Stops of the period still without a cause, as the qualification page
     // would count them once opened (a stop following one already qualified,
     // or covered by a planned slot, gets its cause there): the statistics
-    // leave them out. Followed: causes given during a stop and made longer
-    // here, up to its end; what LoadAsync gave is to be read again.
+    // leave them out. Followed: causes given during a stop, that now go to
+    // its end and to the postes it ran into; what LoadAsync gave is to be
+    // read again.
     public async Task<(int Count, double Minutes, int Followed)> UnqualifiedAsync(Actor actor, StatsFilter filter)
     {
         var now = Now;
@@ -226,7 +227,7 @@ public sealed class StopStatsService(
         var names = machines.ToDictionary(m => m.MachineId, m => m.MachineName);
         var segments = await productionRepo.GetLineSegmentsAsync(names.Keys.ToList(), from, now);
         var stops = StopDetector.Detect(segments, from, now, settings, teams, names);
-        var quals = (await planning.GetQualificationsAsync(from.AddHours(-1), now.AddHours(1))).Where(q => names.ContainsKey(q.MachineId)).ToList();
+        var quals = (await planning.GetQualificationsAsync(from.AddDays(-1), now.AddHours(1))).Where(q => names.ContainsKey(q.MachineId)).ToList();
         var slots = await planning.GetEventsAsync(from, now);
         var refused = await planning.GetRefusalsAsync(from, now);
 
@@ -245,7 +246,7 @@ public sealed class StopStatsService(
         }
 
         var open = stops.Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team) && !HasCause(s)).ToList();
-        var followed = await StopQualificationService.FollowEndsAsync(planning, matched, quals);
+        var followed = await StopQualificationService.FollowStopsAsync(planning, stops, matched, quals);
         return (open.Count, open.Sum(s => s.NetMinutes), followed);
     }
 

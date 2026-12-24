@@ -100,12 +100,7 @@ public sealed class StopQualificationService(
             var saved = (await planning.GetQualificationsAsync(from.AddDays(-1), to.AddHours(1))).Where(q => ids.Contains(q.MachineId)).ToList();
             var matched = StopMatching.Nearest(stops, saved);
             var used = matched.Values.Select(q => q.Id).ToHashSet();
-            rows.AddRange(stops.Select(s => new QualRow
-            {
-                MachineId = s.MachineId, MachineName = s.MachineName, Start = s.Start, End = s.End, RunStart = s.RunStart,
-                ShiftDate = s.ShiftDate, ShiftId = s.ShiftId, Team = s.Team, Minutes = s.NetMinutes,
-                IsNoData = s.IsMostlyNoData, IsLive = s.IsLive, Qualification = matched.GetValueOrDefault(s),
-            }));
+            rows.AddRange(stops.Select(s => RowOf(s, matched.GetValueOrDefault(s))));
             // Every team's stops, the list shows the chosen team's.
             var auto = await GiveAutomaticCausesAsync(planning, rows, saved, from, to, Now);
             if (auto > 0)
@@ -161,12 +156,16 @@ public sealed class StopQualificationService(
         var (_, planning) = Repositories(actor, author);
         var causes = new List<(QualRow Row, StopQualification Cause)>();
         var gone = new List<StopQualification>();
-        foreach (var row in targets.SelectMany(r => WithSiblings(board, r)).Distinct().Where(r => may(r.MachineId, r.Team)).ToList())
+        var rows = targets.SelectMany(r => WithSiblings(board, r)).Distinct().Where(r => may(r.MachineId, r.Team)).ToList();
+        var ends = await EndsNowAsync(actor, rows);
+        foreach (var row in rows)
         {
             var (known, others) = Known(row, replace, may);
             gone.AddRange(others);
             // A copy: refused, the list still shows what is saved.
             var q = QualificationOf(row, known);
+            if (ends.TryGetValue(row, out var end))
+                q.StopEnd = end;
             Apply(q, form, expected);
             causes.Add((row, q));
         }
@@ -177,6 +176,34 @@ public sealed class StopQualificationService(
         var written = causes.Count;
         AppLogger.Log($"Arrêts qualifiés par {author.Login} : {targets.Count} arrêt(s), {written} poste(s), {form.CauseCode}");
         return written;
+    }
+
+    // The list may be old: a stop still going on when it was read has gone on
+    // since, or is over. Its end of today; nothing for the others, nor when
+    // the production database does not answer (the end of the list is kept).
+    private async Task<Dictionary<QualRow, DateTime>> EndsNowAsync(Actor actor, IReadOnlyList<QualRow> rows)
+    {
+        var ends = new Dictionary<QualRow, DateTime>();
+        var now = Now;
+        foreach (var run in rows.Where(r => r.IsLive && !r.IsManual && now - r.End > TimeSpan.FromMinutes(1)).GroupBy(r => (r.MachineId, r.RunStart)))
+        {
+            try
+            {
+                var from = Postes.Of(run.Key.RunStart).Start;
+                var (productionRepo, _) = Repositories(actor, null);
+                var segments = await productionRepo.GetLineSegmentsAsync(new[] { run.Key.MachineId }, from, now);
+                var stops = StopDetector.Detect(segments, from, now, settings, teams, new Dictionary<string, string>());
+                foreach (var row in run)
+                    if (stops.Where(s => Math.Abs((s.Start - row.Start).TotalMinutes) <= StopMatching.ToleranceMinutes)
+                            .MinBy(s => Math.Abs((s.Start - row.Start).TotalMinutes)) is { } stop)
+                        ends[row] = stop.End;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"Qualification : fin de l'arrêt de {run.Key.MachineId} non relue : {ex.Message}");
+            }
+        }
+        return ends;
     }
 
     // Start and end typed for a panne declared by hand. Before midnight and
@@ -562,11 +589,39 @@ public sealed class StopQualificationService(
         return await QualifyFromCalendarAsync(planning, rows, saved, from, to, now);
     }
 
+    // The same for the statistics, which show the saved causes and count the
+    // stops without one: matched, each stop with its cause; saved, every
+    // cause of these lines. Returns how many causes were given or made longer.
+    public static async Task<int> FollowStopsAsync(PlanningRepository planning, IReadOnlyList<ProductionStop> stops,
+        IReadOnlyDictionary<ProductionStop, StopQualification> matched, List<StopQualification> saved)
+    {
+        await AutoGate.WaitAsync();
+        try
+        {
+            planning.Author = AutoAuthor;
+            return await FollowLongStopsAsync(planning, stops.Select(s => RowOf(s, matched.GetValueOrDefault(s))).ToList(), saved);
+        }
+        finally
+        {
+            AutoGate.Release();
+        }
+    }
+
+    private static QualRow RowOf(ProductionStop s, StopQualification? cause) => new()
+    {
+        MachineId = s.MachineId, MachineName = s.MachineName, Start = s.Start, End = s.End, RunStart = s.RunStart, SilentSince = s.SilentSince,
+        ShiftDate = s.ShiftDate, ShiftId = s.ShiftId, Team = s.Team, Minutes = s.NetMinutes,
+        IsNoData = s.IsMostlyNoData, IsLive = s.IsLive, Qualification = cause,
+    };
+
     // A long stop qualified on one of its postes: the postes it ran into
     // since then get the same cause, and the ends follow (FollowEndsAsync).
-    private static async Task FollowLongStopsAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved)
+    // A machine that writes nothing says neither: when it comes back, it may
+    // have been producing all along (ReadEnd).
+    private static async Task<int> FollowLongStopsAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved)
     {
-        foreach (var row in rows.Where(r => r.Qualification == null).OrderBy(r => r.Start).ToList())
+        var count = 0;
+        foreach (var row in rows.Where(r => r.Qualification == null && r.ReadEnd > r.Start).OrderBy(r => r.Start).ToList())
         {
             var model = rows.Where(o => o.Qualification is { IsManual: false } && o.MachineId == row.MachineId && o.RunStart == row.RunStart && o.Start < row.Start)
                 .MaxBy(o => o.Start)?.Qualification;
@@ -574,13 +629,14 @@ public sealed class StopQualificationService(
                 continue;
             var q = new StopQualification
             {
-                MachineId = row.MachineId, StopStart = row.Start, StopEnd = row.End, ShiftDate = row.ShiftDate, ShiftId = row.ShiftId,
+                MachineId = row.MachineId, StopStart = row.Start, StopEnd = row.ReadEnd, ShiftDate = row.ShiftDate, ShiftId = row.ShiftId,
                 Team = row.Team, CauseCode = model.CauseCode, Component = model.Component, Technician = model.Technician,
                 Comment = model.Comment, ExpectedEnd = model.ExpectedEnd,
             };
-            await GiveAsync(planning, saved, row, q);
+            if (await GiveAsync(planning, saved, row, q))
+                count++;
         }
-        await FollowEndsAsync(planning, rows, saved);
+        return count + await FollowEndsAsync(planning, rows, saved);
     }
 
     // A cause given while the line was still stopped was saved with the end
@@ -588,16 +644,20 @@ public sealed class StopQualificationService(
     // to its real end, even if nobody looked in between (else the panne would
     // stay too short for good in the statistics). Nothing else is touched: a
     // cause given to a finished stop keeps the end saved with it, and no
-    // cause may overlap another. Returns how many were made longer.
+    // cause may overlap another.
     private static async Task<int> FollowEndsAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved)
     {
-        var running = rows.Where(r => r.IsLive).Select(r => (r.MachineId, r.RunStart)).ToHashSet();
+        var runs = rows.GroupBy(r => (r.MachineId, r.RunStart)).ToDictionary(g => g.Key, g => (Live: g.Any(r => r.IsLive), End: g.Max(r => r.End)));
         var count = 0;
-        foreach (var row in rows.Where(r => r.Qualification is { IsManual: false } q && (running.Contains((r.MachineId, r.RunStart)) || GivenWhileStopped(q))).ToList())
+        foreach (var row in rows.Where(r => r.Qualification is { IsManual: false }).ToList())
         {
             var q = row.Qualification!;
+            var run = runs[(row.MachineId, row.RunStart)];
+            // Given before the stop was over, or with the last reading as its end.
+            if (!run.Live && q.CreatedAt > run.End && q.CreatedAt > q.StopEnd + OngoingStopService.LiveWindow)
+                continue;
             var next = saved.Where(o => o != q && o.MachineId == q.MachineId && o.StopStart >= q.StopEnd).Select(o => o.StopStart).DefaultIfEmpty(DateTime.MaxValue).Min();
-            var end = Min(row.End, next);
+            var end = Min(row.ReadEnd, next);
             if (end <= q.StopEnd.AddMinutes(1))
                 continue;
             var longer = q.Copy();
@@ -606,29 +666,6 @@ public sealed class StopQualificationService(
                 count++;
         }
         return count;
-    }
-
-    // Its end is the moment it was given, or the last reading before it.
-    private static bool GivenWhileStopped(StopQualification q) => q.CreatedAt <= q.StopEnd + OngoingStopService.LiveWindow;
-
-    // The same for the statistics, which show the saved causes: matched, each
-    // stop with its cause; saved, every cause of these lines.
-    public static async Task<int> FollowEndsAsync(PlanningRepository planning, IReadOnlyDictionary<ProductionStop, StopQualification> matched, List<StopQualification> saved)
-    {
-        await AutoGate.WaitAsync();
-        try
-        {
-            planning.Author = AutoAuthor;
-            return await FollowEndsAsync(planning, matched.Select(m => new QualRow
-            {
-                MachineId = m.Key.MachineId, MachineName = m.Key.MachineName, Start = m.Key.Start, End = m.Key.End, RunStart = m.Key.RunStart,
-                ShiftDate = m.Key.ShiftDate, ShiftId = m.Key.ShiftId, Team = m.Key.Team, IsLive = m.Key.IsLive, Qualification = m.Value,
-            }).ToList(), saved);
-        }
-        finally
-        {
-            AutoGate.Release();
-        }
     }
 
     // An automatic cause gives way: when somebody gave, changed or took off
@@ -726,6 +763,10 @@ public sealed class QualRow
     public double Minutes { get; init; }
     public bool IsNoData { get; init; }
     public bool IsLive { get; init; }
+    // ProductionStop.SilentSince. ReadEnd: the last end the machine gave
+    // (its start or before: nothing read at all).
+    public DateTime? SilentSince { get; init; }
+    public DateTime ReadEnd => SilentSince ?? End;
     public StopQualification? Qualification { get; set; }
     // Still running, in this slot of the Planification: explained, with no
     // cause saved yet.

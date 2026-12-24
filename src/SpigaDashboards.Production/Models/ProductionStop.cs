@@ -39,6 +39,10 @@ public class ProductionStop
     public bool IsLive { get; set; }
     public bool IsContinuation => RunStart < Start.AddMinutes(-1);
 
+    // The machine writes nothing since then, and has not come back: End is
+    // only « now », not a reading. Null: read up to its end.
+    public DateTime? SilentSince { get; set; }
+
     // Part of the stop inside planned breaks (not counted), and part with no
     // snapshot at all (StatsViewer not writing: cause unknown).
     public double BreakMinutes { get; set; }
