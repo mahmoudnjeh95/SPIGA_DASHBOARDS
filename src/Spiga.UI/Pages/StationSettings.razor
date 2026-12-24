@@ -99,7 +99,7 @@ else
                 @ChangeTable("Les vôtres", c.Mine, c.Both.Select(b => b.Key).ToHashSet())
                 @if (c.Both.Count > 0)
                 {
-                    <p class="notice warn">Vous avez tous les deux changé : @string.Join(", ", c.Both.Select(b => b.Label)). « Garder mes changements » remet votre valeur dans le formulaire.</p>
+                    <p class="notice warn">Vous avez tous les deux changé : @string.Join(", ", c.Both.Select(b => b.Label)). « Garder mes changements » remet votre valeur dans le formulaire@(c.Both.Any(b => b.Key == "rotation") && (Editor.RotationMoved || Editor.RotationCancelled) ? ", sauf la correction de la rotation : elle est à refaire" : "").</p>
                 }
             }
         </ChildContent>
@@ -288,7 +288,9 @@ else
         var conflict = _conflict!;
         _conflict = null;
         if (await Run(() => Editor.ReapplyAsync(conflict)))
-            Info = "Vos changements sont remis sur les derniers paramètres : vérifiez, puis enregistrez.";
+            Info = Editor.RotationNotice == null ? "Vos changements sont remis sur les derniers paramètres : vérifiez, puis enregistrez."
+                : Editor.HasChanges ? "Vos autres changements sont remis sur les derniers paramètres, sauf la rotation : vérifiez, puis enregistrez."
+                : "Les derniers paramètres sont affichés. Votre correction de la rotation n'est pas remise : il n'y a rien à enregistrer.";
     }
 
     private RenderFragment ChangeTable(string title, IReadOnlyList<SharedChange> changes, HashSet<string>? both) => __builder =>

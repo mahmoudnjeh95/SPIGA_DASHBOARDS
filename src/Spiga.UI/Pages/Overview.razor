@@ -58,7 +58,7 @@
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(total?.WeightDeviationPercent)"
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "pas de pesée sur la période")" />
-            <KpiTile Label="Production" Hint="conditionnement" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))"
+            <KpiTile Label="Production" Hint="@("condition\u00ADnement")" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))"
                      Sub="@(total == null ? "" : $"{Plural.Of(total.TotalBags, "sac")} · conformité {Fmt.Pct(total.QualityPercent)}")" />
             @* No entry is not "0 kg": the tile says nothing was entered. *@
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))"

@@ -122,12 +122,12 @@
         <SheetGapsNotice Gaps="_gaps.For(_team)" Effect="Les feuilles non validées sont comptées ici (bord en pointillés), les manquantes non." />
 
         <div class="row">
-            <KpiTile Label="Personnes" Value="@rows.Count.ToString()" Sub="@(Plural.Of(shown.Count, "poste pointé", "postes pointés"))" />
-            <KpiTile Label="Présences" Value="@shown.Count(e => e.Kinds.Contains(CalKind.Present)).ToString()"
+            <KpiTile Label="Personnes" Value="@Fmt.Num(rows.Count)" Sub="@(Plural.Of(shown.Count, "poste pointé", "postes pointés"))" />
+            <KpiTile Label="Présences" Value="@Fmt.Num(shown.Count(e => e.Kinds.Contains(CalKind.Present)))"
                      Sub="@($"{Hours(shown.Sum(e => e.WorkedHours) * 60)} travaillées")" />
-            <KpiTile Label="Retards" Value="@shown.Count(e => e.Kinds.Contains(CalKind.Retard)).ToString()"
+            <KpiTile Label="Retards" Value="@Fmt.Num(shown.Count(e => e.Kinds.Contains(CalKind.Retard)))"
                      Sub="@($"{Fmt.Num(shown.Sum(e => e.LateMinutes))} min")" />
-            <KpiTile Label="Absences" Value="@shown.Count(e => e.Line.Status == LineStatus.Absent).ToString()"
+            <KpiTile Label="Absences" Value="@Fmt.Num(shown.Count(e => e.Line.Status == LineStatus.Absent))"
                      Sub="@string.Join(" · ", new[] { CalKind.A, CalKind.M, CalKind.AT, CalKind.C }.Select(k => $"{k} {shown.Count(e => e.Kinds.Contains(k))}"))" />
             <KpiTile Label="Heures sup." Value="@Hours(shown.Sum(e => e.OvertimeMinutes))" Sub="sur la période affichée" />
         </div>

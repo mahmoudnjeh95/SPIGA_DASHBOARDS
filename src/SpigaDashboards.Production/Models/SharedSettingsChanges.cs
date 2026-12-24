@@ -86,8 +86,8 @@ public static class SharedSettingsChanges
             });
         }
         // With the same names on both sides: a renamed team is not a new roster.
-        Value("rotation", "Rotation des équipes", Rotation(before.TeamRotation, after.TeamRotation.TeamNames),
-            Rotation(after.TeamRotation, after.TeamRotation.TeamNames), s =>
+        var (oldRotation, newRotation) = RotationText(before.TeamRotation, after.TeamRotation, after.TeamRotation.TeamNames);
+        Value("rotation", "Rotation des équipes", oldRotation, newRotation, s =>
             {
                 s.TeamRotation.RotationStartDate = after.TeamRotation.RotationStartDate;
                 s.TeamRotation.Pattern = after.TeamRotation.Pattern;
@@ -157,17 +157,62 @@ public static class SharedSettingsChanges
     private static string Band(WeightBand b)
         => $"au-dessus : vert {Percent(b.OverGood)}, orange {Percent(b.OverWarning)} ; en dessous : vert {Percent(b.UnderWarning)}, orange {Percent(b.UnderBad)}";
 
-    // "Jour 1 : 01/11/2026 · J1 C/D/A, J2 B/C/D…" (Matin/Après-midi/Nuit),
-    // and the earlier ones with their last day.
-    public static string Rotation(TeamRotationSettings r, string[] names)
+    // One rotation of a team roster: until its last day, null for the last one.
+    private sealed record Period(DateTime? Until, DateTime Start, string Roster);
+
+    // What differs between two rotations, and only that: « à partir du 29/12 »
+    // against « à partir du 30/12 » when a date alone changed; else each one as
+    // « jour 1 le 01/11/2026 · J1 C/D/A, J2 B/C/D… » (Matin/Après-midi/Nuit),
+    // the last first, without the earlier ones that are the same on both sides.
+    public static (string Before, string After) RotationText(TeamRotationSettings before, TeamRotationSettings after, string[] names)
     {
         string Team(List<TeamRosterEntry> pattern, int day, int shift)
             => pattern.FirstOrDefault(p => p.CycleDay == day && p.ShiftId == shift) is { } e ? names.ElementAtOrDefault(e.TeamIndex) ?? "?" : "repos";
-        string One(DateTime start, List<TeamRosterEntry> pattern) => $"jour 1 le {Day(start)} · " + string.Join(", ",
+        string Roster(List<TeamRosterEntry> pattern) => string.Join(", ",
             pattern.Select(p => p.CycleDay).Distinct().Order().Select(d => $"J{d + 1} {Team(pattern, d, 1)}/{Team(pattern, d, 2)}/{Team(pattern, d, 3)}"));
-        var earlier = (r.Earlier ?? new()).OrderBy(e => e.Until).ToList();
-        return (earlier.Count > 0 ? $"{Since(earlier[^1].Until)} : " : "") + One(r.RotationStartDate, r.Pattern)
-               + string.Concat(earlier.AsEnumerable().Reverse().Select(e => $" ; avant le {Day(e.Until)} : {One(e.RotationStartDate, e.Pattern)}"));
+        List<Period> Periods(TeamRotationSettings r) => (r.Earlier ?? new()).OrderByDescending(e => e.Until)
+            .Select(e => new Period(e.Until, e.RotationStartDate, Roster(e.Pattern)))
+            .Prepend(new Period(null, r.RotationStartDate, Roster(r.Pattern))).ToList();
+
+        var (a, b) = (Periods(before), Periods(after));
+        // Since when the last one applies, before the common past is left out.
+        var (sinceA, sinceB) = (a.ElementAtOrDefault(1)?.Until, b.ElementAtOrDefault(1)?.Until);
+        while (a.Count > 0 && b.Count > 0 && a[^1] == b[^1] && (a.Count > 1 && b.Count > 1 || sinceA == sinceB))
+        {
+            a.RemoveAt(a.Count - 1);
+            b.RemoveAt(b.Count - 1);
+        }
+        if (a.Count == 0 && b.Count == 0)
+            return ("", "");
+
+        // The same rotations, other dates: the dates alone.
+        if (a.Count == b.Count && a.Zip(b).All(p => p.First.Roster == p.Second.Roster))
+        {
+            var (old, now) = (new List<string>(), new List<string>());
+            void Differs(DateTime? x, DateTime? y, Func<DateTime, string> text)
+            {
+                if (x == y)
+                    return;
+                old.Add(x is { } d ? text(d) : "depuis le début");
+                now.Add(y is { } e ? text(e) : "depuis le début");
+            }
+            Differs(sinceA, sinceB, Since);
+            for (var i = 0; i < a.Count; i++)
+            {
+                Differs(a[i].Start, b[i].Start, d => (a[i].Until is { } until ? $"avant le {Day(until)} : " : "") + $"jour 1 le {Day(d)}");
+                // The end of the one before last is the start of the last, already said.
+                if (i > 1)
+                    Differs(a[i].Until, b[i].Until, d => $"changement du {Day(d)}");
+            }
+            return (string.Join(" · ", old), string.Join(" · ", now));
+        }
+
+        // The same teams everywhere: no need to write them out.
+        var rosters = a.Concat(b).Select(p => p.Roster).Distinct().Count() > 1;
+        string Text(List<Period> periods, DateTime? since) => string.Join(" ; ", periods.Select(p =>
+            (p.Until is { } until ? $"avant le {Day(until)} : " : since is { } day ? $"{Since(day)} : " : "")
+            + $"jour 1 le {Day(p.Start)}" + (rosters ? $" · {p.Roster}" : "")));
+        return (Text(a, sinceA), Text(b, sinceB));
     }
 
     // Only the slides that changed, and the order when it did.
