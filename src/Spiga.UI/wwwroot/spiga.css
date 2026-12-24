@@ -515,7 +515,7 @@ h3.sub { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transfor
 .perm input { width: 16px; height: 16px; }
 .perm.on { background: var(--accent-soft); border-color: transparent; color: var(--accent-fg); }
 .savebar {
-    display: flex; justify-content: flex-end; align-items: center; gap: 8px; position: sticky; bottom: 0;
+    display: flex; justify-content: flex-end; align-items: center; gap: 8px; position: sticky; bottom: 0; z-index: 3; /* over the sticky titles of the tables */
     background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     padding: 10px 0 2px; border-top: 1px solid var(--line); animation: sp-rise .4s var(--ease) both;
 }
