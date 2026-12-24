@@ -162,6 +162,44 @@ public sealed class SharedSettingsTests
         Assert.Single(saves, s => s.Conflict != null);
     }
 
+    private sealed class LockedFile : SettingsService
+    {
+        public override void Save(AppSettings settings) => throw new IOException("The process cannot access the file");
+    }
+
+    // The base accepted: said as saved, even when the PC's own copy cannot be written.
+    [Fact]
+    public async Task A_locked_local_copy_does_not_say_that_nothing_was_saved()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var settings = new AppSettings();
+        var sync = new SharedSettingsSync(new SharedSettingsRepository(app.AppData, live.Factory), settings, new LockedFile());
+        var (first, second) = (await sync.OpenAsync(), await sync.OpenAsync());
+        SharedSettings With(int minutes)
+        {
+            var wanted = first.Settings.Clone();
+            wanted.StopThresholdMinutes = minutes;
+            return wanted;
+        }
+        Assert.Equal(SharedSaveOutcome.Saved, (await sync.SaveAsync(first, With(7), Amel)).Outcome);
+        Assert.Equal(7, settings.StopThresholdMinutes);
+        var late = await sync.SaveAsync(second, With(9), Slim);
+        Assert.Equal((SharedSaveOutcome.Conflict, 7), (late.Outcome, late.Latest!.Settings.StopThresholdMinutes));
+    }
+
+    // Windows refuses a file that another one is writing: tried again.
+    [Fact]
+    public async Task Saves_of_the_local_copy_at_the_same_moment_all_succeed()
+    {
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < 5; i++)
+                new SettingsService().Save(new AppSettings());
+        })));
+        Assert.True(File.Exists(Path.Combine(SettingsService.SettingsFolder, "settings.json")));
+    }
+
     [Fact]
     public async Task Every_changed_value_is_audited_with_before_after_and_the_person()
     {

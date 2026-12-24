@@ -236,7 +236,16 @@ public class SharedSettingsSync
         shared.ApplyTo(_settings);
         _settings.SharedSettingsVersion = row.Version;
         _received = SharedSettings.Serialize(_settings);
-        _settingsService.Save(_settings);
+        try
+        {
+            _settingsService.Save(_settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Only this PC's copy: read again from the base at the next start.
+            // The save itself is done (or refused), and must be said as it is.
+            AppLogger.Log($"Paramètres partagés : copie locale non écrite : {ex.Message}");
+        }
         AppLogger.Log($"Paramètres partagés appliqués (version {row.Version}, enregistrés par {row.UpdatedBy} le {row.UpdatedAt:dd/MM HH:mm}).");
     }
 
