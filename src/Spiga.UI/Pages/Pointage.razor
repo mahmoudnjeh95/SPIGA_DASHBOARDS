@@ -211,7 +211,7 @@
                                                 <span class="chip acc">⇄ Permuté · @gone.PosteOf(l.EmployeeId).Team</span>
                                                 @if (editable)
                                                 {
-                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(gone)">Annuler la permutation</button>
+                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(gone, l.EmployeeId)">Annuler la permutation</button>
                                                 }
                                             }
                                             else if (l.Status == LineStatus.Ailleurs)
@@ -232,7 +232,7 @@
                                                 </select>
                                                 @if (l.IsRenfort && SwapOf(l) is { } came)
                                                 {
-                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(came)">Annuler la permutation</button>
+                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(came, l.EmployeeId)">Annuler la permutation</button>
                                                 }
                                                 else if (l.IsRenfort)
                                                 {
@@ -336,7 +336,7 @@
                                                         ⚠ @StaffFunctions.Short(l.Function) sur @PostName(l) : personne à ce poste
                                                         @if (editable && AssignCandidates(l).Any())
                                                         {
-                                                            <button type="button" class="bar small" @onclick="() => OpenAssign(l)">Affecter…</button>
+                                                            <button type="button" class="bar small" @ref="_assignButtons[l.EmployeeId]" @onclick="e => OpenAssign(l, e)">Affecter…</button>
                                                         }
                                                     </div>
                                                 }
@@ -462,14 +462,14 @@
                                 <span class="warn-t">@Plural.Of(uncovered.Count, "poste") sans personne.</span>
                             }
                         </div>
-                        <button type="button" class="bar" @onclick="() => _confirm = false">Retour</button>
+                        <button type="button" class="bar" @ref="_backButton" @onclick="CloseConfirm">Retour</button>
                         <button type="button" class="bar acc" @onclick="() => SaveAsync(true)">Confirmer</button>
                     }
                     else
                     {
                         <button type="button" class="bar" disabled="@(!Dirty && !s.IsNew)" @onclick="() => SaveAsync(false)"
                                 title="Garde la feuille en brouillon : vous la terminerez plus tard">Enregistrer</button>
-                        <button type="button" class="bar acc" disabled="@(blocking.Count > 0 || !Attendance.CanValidateNow(s))" @onclick="() => _confirm = true">Valider le pointage</button>
+                        <button type="button" class="bar acc" disabled="@(blocking.Count > 0 || !Attendance.CanValidateNow(s))" @ref="_validateButton" @onclick="OpenConfirm">Valider le pointage</button>
                     }
                 </div>
             }
@@ -732,8 +732,8 @@
     // What opens in the sheet replaces or adds elements around the one that
     // had the focus: it is sent into what opened, then back to the button of
     // the row. Done once the page shows the change.
-    private readonly Dictionary<int, ElementReference> _hoursButtons = new(), _permButtons = new(), _presentButtons = new();
-    private ElementReference _timesBox, _permPanel, _permFind, _permClose, _pickButton, _pickPanel, _pickFind, _saveBar, _showAll;
+    private readonly Dictionary<int, ElementReference> _hoursButtons = new(), _permButtons = new(), _presentButtons = new(), _assignButtons = new();
+    private ElementReference _assignPanel, _validateButton, _backButton, _timesBox, _permPanel, _permFind, _permClose, _pickButton, _pickPanel, _pickFind, _saveBar, _showAll;
     private Func<Task>? _focusNext;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -760,14 +760,15 @@
         };
 
     // The button that opened it; else another one of the row, else the
-    // nearest row still shown.
-    private void FocusRow(Dictionary<int, ElementReference> buttons, int employeeId)
+    // nearest row still shown (place: where the row was, when it leaves the
+    // sheet).
+    private void FocusRow(Dictionary<int, ElementReference> buttons, int employeeId, int place = 0)
         => _focusNext = async () =>
         {
             if (_sheet is not { } s)
                 return;
-            var rows = Groups(s).SelectMany(g => g.Lines).Select(l => l.EmployeeId).ToList();
-            var at = rows.IndexOf(employeeId);
+            var rows = RowOrder(s);
+            var at = rows.Contains(employeeId) ? rows.IndexOf(employeeId) : place;
             foreach (var id in rows.Select((id, i) => (id, Far: Math.Abs(i - at))).OrderBy(x => x.Far).Select(x => x.id).Prepend(employeeId))
                 foreach (var kind in new[] { buttons, _hoursButtons, _permButtons, _presentButtons }.Distinct())
                     if (kind.TryGetValue(id, out var button))
@@ -779,6 +780,22 @@
                     }
             await FocusAsync(_showAll);
         };
+
+    // The people of the sheet, as listed on screen.
+    private static List<int> RowOrder(AttendanceSheet s) => Groups(s).SelectMany(g => g.Lines).Select(l => l.EmployeeId).ToList();
+
+    // « Valider » asks in the bar itself: the safe answer first.
+    private void OpenConfirm(MouseEventArgs e)
+    {
+        _confirm = true;
+        FocusInto(e, () => _saveBar, () => _backButton);
+    }
+
+    private void CloseConfirm()
+    {
+        _confirm = false;
+        _focusNext = () => FocusAsync(_validateButton);
+    }
 
     // False: the element is no longer in the page.
     private static async Task<bool> FocusAsync(ElementReference element, bool stay = false)
@@ -840,10 +857,10 @@
         var message = $"Permutation enregistrée : {done!.Describe()}. {c.Employee.FullName} est ajouté en renfort, à confirmer.";
         await LoadAsync();
         FocusRow(_permButtons, l.EmployeeId);
-        Done(message, () => CancelSwapNowAsync(done));
+        Done(message, () => CancelSwapNowAsync(done, l.EmployeeId));
     }
 
-    private async Task CancelSwapAsync(AttendancePermutation p)
+    private async Task CancelSwapAsync(AttendancePermutation p, int employeeId)
     {
         if (Dirty)
         {
@@ -853,10 +870,10 @@
         if (!await ConfirmAsync($"Annuler la permutation de {p.NameA} et {p.NameB} ?",
                 "Chacun revient sur son poste, à confirmer. Les deux feuilles changent tout de suite.", yes: "Supprimer la permutation"))
             return;
-        await CancelSwapNowAsync(p);
+        await CancelSwapNowAsync(p, employeeId);
     }
 
-    private async Task CancelSwapNowAsync(AttendancePermutation p)
+    private async Task CancelSwapNowAsync(AttendancePermutation p, int employeeId)
     {
         // Typed since the permutation: the cancellation would reload over it.
         if (Dirty)
@@ -866,7 +883,9 @@
         }
         if (!await Run(() => Attendance.CancelPermutationAsync(Actor, p.Id)))
             return;
+        var place = _sheet == null ? 0 : Math.Max(0, RowOrder(_sheet).IndexOf(employeeId));
         await LoadAsync();
+        FocusRow(_permButtons, employeeId, place);
         Info = $"Permutation annulée : {p.NameA} et {p.NameB} reviennent sur leur poste, à confirmer.";
     }
 
@@ -1148,8 +1167,9 @@
     private IEnumerable<AttendanceLine> AssignCandidates(AttendanceLine target)
         => _sheet!.Lines.Where(x => x.EmployeeId != target.EmployeeId && x.Status is LineStatus.Present or LineStatus.AConfirmer && !x.IsActing && Touch(x));
 
-    private void OpenAssign(AttendanceLine target)
+    private void OpenAssign(AttendanceLine target, MouseEventArgs e)
     {
+        FocusInto(e, () => _assignPanel);
         _assignFor = target.EmployeeId;
         _assignWho = 0;
         _assignFrom = null;
@@ -1175,8 +1195,14 @@
         who.ActingMachineId = target.MachineId;
         who.ActingLineId = target.LineId;
         who.ActingFrom = _assignFrom;
-        _assignFor = null;
+        CloseAssign(target);
         Changed();
+    }
+
+    private void CloseAssign(AttendanceLine target)
+    {
+        _assignFor = null;
+        FocusRow(_assignButtons, target.EmployeeId);
     }
 
     private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
@@ -1184,7 +1210,7 @@
     private RenderFragment AssignPanel(AttendanceLine target) => __builder =>
     {
         var who = _sheet!.Lines.FirstOrDefault(x => x.EmployeeId == _assignWho);
-        <div class="pt-assign">
+        <div class="pt-assign" tabindex="-1" @ref="_assignPanel">
             <b>Qui prend le poste @StaffFunctions.Short(target.Function) sur @PostName(target) ?</b>
             <select aria-label="Personne affectée" value="@_assignWho" @onchange="e => PickAssignee(e.Value?.ToString())">
                 <option value="0">Choisir une personne présente…</option>
@@ -1212,7 +1238,7 @@
             }
             <span>
                 <button type="button" class="bar small acc" disabled="@(who == null)" @onclick="() => ConfirmAssign(target)">Affecter</button>
-                <button type="button" class="link" @onclick="() => _assignFor = null">Annuler</button>
+                <button type="button" class="link" @onclick="() => CloseAssign(target)">Annuler</button>
             </span>
         </div>
     };
@@ -1306,6 +1332,7 @@
     {
         if (_sheet == null)
             return false;
+        var asked = _confirm;
         _confirm = false;
         FollowTeamName();
         var ok = await Run(() => Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null),
@@ -1337,6 +1364,9 @@
             Error = message;
             if (_book != null && _book.Problems(_sheet).Count > 0)
                 _show = 1;
+            // Refused: « Confirmer » is gone all the same.
+            if (asked)
+                _focusNext = () => FocusAsync(_saveBar, stay: true);
             return ok;
         }
         // The sheet was drawn again, and « Enregistrer » is greyed: the bar
