@@ -93,6 +93,9 @@ public sealed class WasteReason
 
 public static class WasteReasons
 {
+    // Offered in one touch beside the comment of « Autre »; free typing stays.
+    public static readonly IReadOnlyList<string> QuickComments = new[] { "Tombé au sol", "Abîmé à la manutention", "Essai", "Cause inconnue" };
+
     // A catch-all motif says nothing by itself: the comment must explain it.
     public static bool NeedsComment(string? reason) => string.Equals(reason?.Trim(), "Autre", StringComparison.OrdinalIgnoreCase);
 }

@@ -6,13 +6,14 @@
 @inherits SpigaPage
 @inject WasteService Waste
 @inject PlantData Plant
+@inject PeopleNames People
 
 <Flash Error="@Error" Info="@Info" />
 
 @if (_validatable.Count > 1)
 {
     <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
-        <button type="button" class="bar acc small" disabled="@_busy" @onclick="ValidateAllAsync"
+        <button type="button" class="bar acc small" disabled="@_busy" @onclick="() => ValidateAllAsync(_validatable)"
                 title="Valide les saisies telles qu'affichées ; une saisie modifiée entre-temps n'est pas validée">
             Valider les @_validatable.Count saisies affichées (@Fmt.Kg(_validatable.Sum(e => e.QuantityKg)))
         </button>
@@ -32,7 +33,7 @@ else
             <thead>
                 <tr>
                     <th>N°</th>
-                    @if (ShowPoste)
+                    @if (ShowPoste && !ByPoste)
                     {
                         <th>Date · poste</th>
                     }
@@ -40,11 +41,26 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (var e in Entries)
+                @foreach (var e in _rows)
                 {
+                    @if (ByPoste && _groups.TryGetValue(e.Id, out var group))
+                    {
+                        var ready = group.Where(x => Waste.CanValidate(Actor, x, Session.Policy)).ToList();
+                        <tr class="grp">
+                            <td colspan="@Columns">
+                                <div class="grp-in">
+                                    <span><b>@Shifts.Label(e.ShiftId) du @e.ProductionDate.ToString("dd/MM/yyyy")</b> · @e.Team · @Plural.Of(group.Count, "saisie"), @Fmt.Kg(group.Sum(x => x.QuantityKg))</span>
+                                    @if (ready.Count > 1)
+                                    {
+                                        <button type="button" class="bar small" disabled="@_busy" @onclick="() => ValidateAllAsync(ready)">Valider ce poste (@ready.Count)</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
                     <tr class="@(EditingId == e.Id ? "sel" : "") @(e.Status == WasteStatus.Annulee ? "cancelled" : "")">
                         <td class="n" data-l="N°">@e.Id<small>v@(e.Version)</small></td>
-                        @if (ShowPoste)
+                        @if (ShowPoste && !ByPoste)
                         {
                             <td class="nowrap" data-l="Date · poste">@e.ProductionDate.ToString("dd/MM/yyyy")<small>@Shifts.Label(e.ShiftId) · @e.Team</small></td>
                         }
@@ -66,19 +82,19 @@ else
                                 <small>@e.Comment</small>
                             }
                         </td>
-                        <td class="n" data-l="Saisi par">@e.CreatedBy<small>@e.CreatedAt.ToString("dd/MM HH:mm")</small></td>
+                        <td class="n" data-l="Saisi par" title="@e.CreatedBy">@People.Of(e.CreatedBy)<small>@e.CreatedAt.ToString("dd/MM HH:mm")</small></td>
                         <td data-l="État">
                             <span class="chip @WasteStatuses.Css(e.Status)">@WasteStatuses.Label(e.Status)</span>
                             @switch (e.Status)
                             {
                                 case WasteStatus.Validee:
-                                    <small>par @e.ValidatedBy, @Fmt.Date(e.ValidatedAt)</small>
+                                    <small>par @People.Of(e.ValidatedBy), @Fmt.Date(e.ValidatedAt)</small>
                                     break;
                                 case WasteStatus.Renvoyee:
-                                    <small title="@Fmt.Date(e.ReturnedAt)"><b>@e.ReturnedBy :</b> « @e.ReturnComment »@(e.ReturnedAt is { } at ? $", depuis {Fmt.Since(at, Now)}" : "")</small>
+                                    <small title="@Fmt.Date(e.ReturnedAt)"><b>@People.Of(e.ReturnedBy) :</b> « @e.ReturnComment »@(e.ReturnedAt is { } at ? $", depuis {Fmt.Since(at, Now)}" : "")</small>
                                     break;
                                 case WasteStatus.Annulee:
-                                    <small title="@Fmt.Date(e.CancelledAt)"><b>@e.CancelledBy :</b> « @e.CancelReason »</small>
+                                    <small title="@Fmt.Date(e.CancelledAt)"><b>@People.Of(e.CancelledBy) :</b> « @e.CancelReason »</small>
                                     break;
                                 default:
                                     if (e.ReturnedBy != null)
@@ -87,13 +103,13 @@ else
                                     }
                                     else if (e.WasModified)
                                     {
-                                        <small>modifiée par @e.UpdatedBy, @Fmt.Date(e.UpdatedAt)</small>
+                                        <small>modifiée par @People.Of(e.UpdatedBy), @Fmt.Date(e.UpdatedAt)</small>
                                     }
                                     break;
                             }
                             @if (e.Status == WasteStatus.Validee && e.UpdatedAt > e.ValidatedAt)
                             {
-                                <small>corrigée par @e.UpdatedBy, @Fmt.Date(e.UpdatedAt)</small>
+                                <small>corrigée par @People.Of(e.UpdatedBy), @Fmt.Date(e.UpdatedAt)</small>
                             }
                         </td>
                         <td>
@@ -145,7 +161,7 @@ else
                                     </div>
                                     @if (_panel == Panel.Return)
                                     {
-                                        <button type="button" class="bar acc small" disabled="@string.IsNullOrWhiteSpace(_note)" @onclick="() => ReturnAsync(e)">Renvoyer à @e.CreatedBy</button>
+                                        <button type="button" class="bar acc small" disabled="@string.IsNullOrWhiteSpace(_note)" @onclick="() => ReturnAsync(e)">Renvoyer à @People.Of(e.CreatedBy)</button>
                                     }
                                     else
                                     {
@@ -171,7 +187,7 @@ else
                                         {
                                             <li>
                                                 <span class="chip @WasteStatuses.Css(r.Status)">v@(r.Version) · @WasteStatuses.Label(r.Status)</span>
-                                                <b>@r.Action</b> par @r.UserLogin, @Fmt.Date(r.At)
+                                                <b>@r.Action</b> par @People.Of(r.UserLogin), @Fmt.Date(r.At)
                                                 <small>@Plant.WithNames(r.Snapshot)</small>
                                                 @if (!string.IsNullOrEmpty(r.Note))
                                                 {
@@ -193,6 +209,10 @@ else
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<WasteEntry> Entries { get; set; } = Array.Empty<WasteEntry>();
     [Parameter] public bool ShowPoste { get; set; }
+
+    // The rows under a title for each poste, the oldest first, with its total
+    // and its own « Valider »; the unusual quantities on top of each.
+    [Parameter] public bool ByPoste { get; set; }
     [Parameter] public long? EditingId { get; set; }
     [Parameter] public string Empty { get; set; } = "Aucune saisie.";
     [Parameter] public EventCallback<WasteEntry> OnEdit { get; set; }
@@ -211,13 +231,32 @@ else
 
     private string Place(WasteEntry e) => e.MachineId != null ? Plant.NameOf(e.MachineId) : Sectors.Label(e.Sector);
 
-    private int Columns => ShowPoste ? 8 : 7;
+    private IReadOnlyList<WasteEntry> _rows = Array.Empty<WasteEntry>();
+
+    // The entries of each poste, by the id of its first row.
+    private readonly Dictionary<long, List<WasteEntry>> _groups = new();
+
+    private int Columns => ShowPoste && !ByPoste ? 8 : 7;
 
     // The machine names (Plant.NameOf) known before the first rows show.
-    protected override Task OnInitializedAsync() => Plant.LoadNamesAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await Plant.LoadNamesAsync();
+        await People.LoadAsync();
+    }
 
     protected override void OnParametersSet()
     {
+        _groups.Clear();
+        _rows = Entries;
+        if (ByPoste)
+        {
+            var groups = Entries.GroupBy(e => (e.ProductionDate, e.ShiftId, e.Team)).OrderBy(g => g.Key.ProductionDate).ThenBy(g => g.Key.ShiftId)
+                .Select(g => g.OrderByDescending(IsUnusual).ThenBy(e => e.CreatedAt).ToList()).ToList();
+            foreach (var g in groups)
+                _groups[g[0].Id] = g;
+            _rows = groups.SelectMany(g => g).ToList();
+        }
         _validatable = Entries.Where(e => Waste.CanValidate(Actor, e, Session.Policy)).ToList();
         if (_panelId is { } id && Entries.All(e => e.Id != id))
             Close();
@@ -273,7 +312,7 @@ else
     private Task ValidateAsync(WasteEntry e) => Act(() => Waste.ValidateAsync(Actor, e.Id, e.Version), $"Saisie n°{e.Id} validée.");
 
     private Task ReturnAsync(WasteEntry e)
-        => Act(() => Waste.ReturnAsync(Actor, e.Id, e.Version, _note), $"Saisie n°{e.Id} renvoyée à {e.CreatedBy}.");
+        => Act(() => Waste.ReturnAsync(Actor, e.Id, e.Version, _note), $"Saisie n°{e.Id} renvoyée à {People.Of(e.CreatedBy)}.");
 
     private Task CancelAsync(WasteEntry e)
         => Act(() => Waste.CancelAsync(Actor, e.Id, e.Version, _note), $"Saisie n°{e.Id} annulée : elle ne compte plus, l'historique la garde.");
@@ -289,9 +328,9 @@ else
     // Asked once with what it covers, the unusual quantities named: a
     // validation is not taken back by its validator. Each entry as shown; one
     // refused does not stop the others.
-    private async Task ValidateAllAsync()
+    private async Task ValidateAllAsync(IReadOnlyList<WasteEntry> chosen)
     {
-        var entries = _validatable.ToList();
+        var entries = chosen.ToList();
         var unusual = entries.Where(IsUnusual).OrderByDescending(e => e.QuantityKg).ToList();
         var impact = $"Total {Fmt.Kg(entries.Sum(e => e.QuantityKg))}. Une saisie validée est verrouillée : la changer demande ensuite un motif et le droit « Corriger ou annuler ».";
         if (unusual.Count > 0)

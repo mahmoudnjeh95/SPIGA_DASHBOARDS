@@ -39,8 +39,15 @@ public sealed record PosteView(
 // The operator's home: his team's current poste (or the one just ended), and
 // each machine he enters waste for, live from the production database, with
 // the packaging waste entered on it during the poste.
-public sealed class PosteBoard(PlantData plant, WasteService waste, TimeProvider clock)
+public sealed class PosteBoard(PlantData plant, WasteService waste, TimeProvider clock, ISettingsStore settings)
 {
+    // The machines the account chose to see (« Mes machines »); empty = all.
+    public async Task<IReadOnlyList<string>> OwnMachinesAsync(Actor actor)
+        => await settings.GetAsync<List<string>>(SettingKeys.UserPosteMachines(actor.User.Id)) ?? new List<string>();
+
+    public Task SetOwnMachinesAsync(Actor actor, IReadOnlyList<string> machineIds)
+        => settings.SetAsync(SettingKeys.UserPosteMachines(actor.User.Id), machineIds.ToList(), actor.Login);
+
     public async Task<PosteView> LoadAsync(Actor actor)
     {
         var now = clock.GetLocalNow().DateTime;

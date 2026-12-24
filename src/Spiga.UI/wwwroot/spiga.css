@@ -2236,6 +2236,16 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .waste-list .t .actions .link { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background-image: none; }
     .waste-list .t .actions .link.apart { margin-left: auto; }
 }
+/* One title per poste; the count beside « Saisies à valider ». */
+.waste-list .t tr.grp td { background: var(--soft); padding: 8px 10px; font-weight: 400; }
+.waste-list .grp-in { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tab .tab-n { margin-left: 8px; padding: 1px 8px; }
+@container (max-width: 760px) {
+    .waste-list .t tbody tr.grp { display: block; padding: 0; border: 0; margin-top: 14px; }
+    .waste-list .t tbody tr.grp td, .waste-list .t tbody tr.grp td:first-child { padding: 10px 12px; border-radius: 12px; }
+}
+.filters.mine .segs { flex-wrap: wrap; }
+.filters.mine .seg { min-height: 44px; }
 /* Mon poste: read at arm's length, touched with gloves. */
 .sheet-in { display: flex; flex-direction: column; gap: 18px; }
 .sheet-in .qty-adds .seg { min-height: 52px; min-width: 60px; }

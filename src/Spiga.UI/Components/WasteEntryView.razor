@@ -5,9 +5,10 @@
 @inherits SpigaPage
 @inject WasteService Waste
 @inject PlantData Plant
+@inject PeopleNames People
 
 <RequireAccess Module="@Modules.SaisieDechets">
-    <WasteTabs Current="@(Kind == WasteKind.Emballage ? 1 : 2)" />
+    <WasteTabs Current="@(Kind == WasteKind.Emballage ? 1 : 2)" Version="_reads" />
     @if (Kind == WasteKind.Produit && !Waste.CanEnter(Actor, Kind) && !Session.Can(Perm.DechetsValider))
     {
         <div class="card" style="max-width:640px">
@@ -119,7 +120,7 @@
                 </div>
                 @if (_editing?.Status == WasteStatus.Renvoyee)
                 {
-                    <div class="notice warn" style="margin-bottom:10px">Renvoyée par @_editing.ReturnedBy : « @_editing.ReturnComment ». Enregistrer la soumet à nouveau à la validation.</div>
+                    <div class="notice warn" style="margin-bottom:10px">Renvoyée par @People.Of(_editing.ReturnedBy) : « @_editing.ReturnComment ». Enregistrer la soumet à nouveau à la validation.</div>
                 }
                 @if (_conflict != null)
                 {
@@ -184,6 +185,15 @@
                     <div class="f grow">
                         <label for="w-comment">Commentaire@(WasteReasons.NeedsComment(_reason) ? " (obligatoire pour « Autre »)" : "")</label>
                         <input id="w-comment" maxlength="500" class="@Missing(check, "un commentaire (motif « Autre »)")" @bind="_comment" @bind:event="oninput" @bind:after="Typed" />
+                        @if (WasteReasons.NeedsComment(_reason))
+                        {
+                            <div class="segs quick" role="group" aria-label="Commentaires courants">
+                                @foreach (var text in WasteReasons.QuickComments)
+                                {
+                                    <button type="button" class="seg @(_comment == text ? "on" : "")" @onclick="() => { _comment = text; Typed(); }">@text</button>
+                                }
+                            </div>
+                        }
                     </div>
                     @if (_editing?.Status == WasteStatus.Validee)
                     {
@@ -404,7 +414,15 @@
             _shift = own;
     }
 
-    private Task LoadAsync() => Load(ReadAsync);
+    // Counts the readings: the tab « à valider » counts again after each.
+    private int _reads;
+
+    private async Task LoadAsync()
+    {
+        await People.LoadAsync();
+        await Load(ReadAsync);
+        _reads++;
+    }
 
     private async Task ReadAsync()
     {
@@ -427,7 +445,7 @@
                 return;
             if (fresh != null && Dirty && Waste.CanEdit(Actor, fresh))
             {
-                _conflict = $"Saisie n°{id} modifiée entre-temps par {fresh.ValidatedBy ?? fresh.UpdatedBy ?? fresh.ReturnedBy ?? "une autre personne"}. "
+                _conflict = $"Saisie n°{id} modifiée entre-temps par {People.Of(fresh.ValidatedBy ?? fresh.UpdatedBy ?? fresh.ReturnedBy ?? "une autre personne")}. "
                             + $"Elle est maintenant « {Plant.WithNames(fresh.Content())} » ({WasteStatuses.Label(fresh.Status).ToLowerInvariant()}). "
                             + "Ce que vous avez tapé est resté dans le formulaire : enregistrer le met à la place, « Annuler » garde la nouvelle version.";
                 _editing = fresh;

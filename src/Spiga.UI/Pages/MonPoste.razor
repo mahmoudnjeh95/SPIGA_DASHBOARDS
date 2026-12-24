@@ -2,6 +2,7 @@
 @inherits SpigaPage
 @inject PosteBoard Board
 @inject WasteService Waste
+@inject PeopleNames People
 
 @* The operator's home. His team's poste, each of his machines live (state,
    stop and its cause, product, bags, speed, TRS, waste of the poste), and a
@@ -35,7 +36,7 @@
     @if (_returned.Count > 0 && _returned[0] is { } back)
     {
         <div class="notice warn" role="status">
-            <span>@Plural.Of(_returned.Count, "saisie renvoyée", "saisies renvoyées") à corriger. @(back.ReturnedBy) : « @back.ReturnComment »</span>
+            <span>@Plural.Of(_returned.Count, "saisie renvoyée", "saisies renvoyées") à corriger. @People.Of(back.ReturnedBy) : « @back.ReturnComment »</span>
             <a class="bar small" style="margin-left:auto" href="@WasteQuery.EntryLink(back)">Corriger</a>
         </div>
     }
@@ -65,8 +66,24 @@
         {
             <div class="card"><p class="empty">Aucune machine dans votre périmètre de saisie : demandez à un administrateur de vous rattacher à vos machines.</p></div>
         }
+        @if (_view.Machines.Count > 1)
+        {
+            <div class="filters mine">
+                <div class="f">
+                    <span>Mes machines @(Chosen.Count < _view.Machines.Count ? $"({Chosen.Count} sur {_view.Machines.Count} affichées)" : "")</span>
+                    <div class="segs" role="group" aria-label="Machines affichées">
+                        <button type="button" class="seg @(Chosen.Count == _view.Machines.Count ? "on" : "")" @onclick="() => ShowAsync(null)">Toutes</button>
+                        @foreach (var m in _view.Machines)
+                        {
+                            var on = Chosen.Count < _view.Machines.Count && Chosen.Contains(m);
+                            <button type="button" class="seg @(on ? "on" : "")" aria-pressed="@(on ? "true" : "false")" @onclick="() => ShowAsync(m.Machine.Id)">@m.Machine.Name</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
         <div class="live-grid">
-            @foreach (var m in _view.Machines)
+            @foreach (var m in Chosen)
             {
                 var k = m.Figures?.Kpi;
                 <section class="card live-card @StateCss(m)">
@@ -207,6 +224,15 @@
                                 <label for="q-comment">Commentaire@(WasteReasons.NeedsComment(_reason) ? " (obligatoire)" : " (facultatif)")</label>
                                 <input id="q-comment" maxlength="500" class="@(check.Missing.Count > 0 && WasteReasons.NeedsComment(_reason) && string.IsNullOrWhiteSpace(_comment) ? "missing" : "")"
                                        @bind="_comment" @bind:event="oninput" @bind:after="Typed" @onkeydown="OnQuantityKey" />
+                                @if (WasteReasons.NeedsComment(_reason))
+                                {
+                                    <div class="segs quick" role="group" aria-label="Commentaires courants">
+                                        @foreach (var text in WasteReasons.QuickComments)
+                                        {
+                                            <button type="button" class="seg @(_comment == text ? "on" : "")" @onclick="() => { _comment = text; Typed(); }">@text</button>
+                                        }
+                                    </div>
+                                }
                             </div>
                         </div>
                         <div class="qty-main">
@@ -281,6 +307,33 @@
     private IReadOnlyList<WasteReason> _reasons = Array.Empty<WasteReason>();
     private int _loads;
 
+    // « Mes machines »: those the operator chose to see here, kept with the
+    // account; none, or none still in its scope: all. A choice of display:
+    // it opens nothing and hides no right.
+    private IReadOnlyList<string> _own = Array.Empty<string>();
+
+    private IReadOnlyList<MachineLive> Chosen
+    {
+        get
+        {
+            var all = _view?.Machines ?? Array.Empty<MachineLive>();
+            var chosen = all.Where(m => _own.Contains(m.Machine.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+            return chosen.Count > 0 ? chosen : all;
+        }
+    }
+
+    // One machine added or taken off; null: all.
+    private async Task ShowAsync(string? machineId)
+    {
+        var next = machineId == null ? new List<string>() : Chosen.Count == _view!.Machines.Count ? new List<string> { machineId } : Chosen.Select(m => m.Machine.Id).ToList();
+        if (machineId != null && Chosen.Count < _view!.Machines.Count && !next.Remove(machineId))
+            next.Add(machineId);
+        if (next.Count == _view!.Machines.Count)
+            next.Clear();
+        if (await Run(() => Board.SetOwnMachinesAsync(Actor, next)))
+            _own = next;
+    }
+
     // Quick entry.
     private PlantMachine? _quick;
     private int _step;
@@ -314,6 +367,8 @@
     {
         if (!Session.Can(Perm.DechetsSaisir))
             return;
+        await People.LoadAsync();
+        await Load(async () => _own = await Board.OwnMachinesAsync(Actor));
         await Load(async () => _reasons = await Waste.ReasonsAsync(WasteKind.Emballage));
         await LoadAsync();
     }
