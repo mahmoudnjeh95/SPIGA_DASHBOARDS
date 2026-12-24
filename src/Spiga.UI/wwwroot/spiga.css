@@ -263,8 +263,11 @@ body { font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; }
     transition: background-size .3s var(--ease), color .2s;
 }
 .link:hover { background-size: 100% 1.5px; }
+/* 24 px to click with a mouse too: the room is taken over the padding of the
+   row, which keeps its height. */
+button.link, .t a.link { display: inline-block; padding: 5px 2px; margin: -5px -2px; background-position: 0 calc(100% - 4px); }
 /* Actions of a row, of a card title: room to click, and to touch. */
-.actions .link, .t td > button.link, .card-head > .link, .perm-quick .link { display: inline-flex; align-items: center; min-height: 28px; padding: 0 4px; background-position: 0 calc(100% - 4px); }
+.actions .link, .t td > button.link, .card-head > .link, .perm-quick .link { display: inline-flex; margin: 0; align-items: center; min-height: 28px; padding: 0 4px; background-position: 0 calc(100% - 4px); }
 .icon-btn {
     display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 8px;
     background: none; color: inherit; cursor: pointer; text-decoration: none; transition: background-color .2s var(--ease), color .2s;
@@ -437,6 +440,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-varian
 .dot.warn::after { animation-duration: 1.8s; }
 .state { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--fg2); }
 .chip { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; white-space: nowrap; background: var(--hover); color: var(--fg2); transition: scale .2s var(--ease); }
+button.chip { min-height: 24px; }
 .chip:hover { scale: 1.05; }
 .chip.ok { background: var(--ok-soft); color: var(--ok); }
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
@@ -1472,6 +1476,7 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .q-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px;
     border: 1px solid transparent; transition: background-color .2s var(--ease), border-color .2s var(--ease); }
 .q-rows.recent .q-row { grid-template-columns: minmax(0, 1fr) auto; }
+.q-row > input[type=checkbox] { width: 24px; height: 24px; margin: 0; }
 .q-row:hover { background: var(--hover); }
 .q-row.sel { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .q-row.open { box-shadow: inset 3px 0 0 var(--warn); }
@@ -1610,8 +1615,7 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .dk-timer i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 1s linear; }
 .dk-dots { display: flex; flex-wrap: wrap; }
 /* A dot of 10 px in a button of 24 px (18 on a mouse). */
-.dk-dot { box-sizing: border-box; width: 18px; height: 24px; border-radius: 12px; border: 0; padding: 7px 4px; background: var(--fg3) content-box; background-clip: content-box; opacity: .55; cursor: pointer; }
-@media (pointer: coarse) { .dk-dot { width: 24px; padding: 7px; } }
+.dk-dot { box-sizing: border-box; width: 24px; height: 24px; border-radius: 12px; border: 0; padding: 7px; background: var(--fg3) content-box; background-clip: content-box; opacity: .55; cursor: pointer; }
 .dk-dot.on { background-color: var(--accent); opacity: 1; transform: scale(1.25); }
 .dk-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 18px; }
 .dk-head .dk-photo { width: 150px; }
