@@ -493,7 +493,12 @@ public class UiFoundationTests
     public void How_old_the_data_is_says_when_it_stopped()
     {
         Assert.Equal("Dernière donnée à 08:58", DataAgeText.Text(Now.AddMinutes(-2), Now));
-        Assert.Equal(DataFreshness.Late, DataAgeText.Of(Now.AddMinutes(-10), Now));
+        // Orange with the machines « Sans données » (3 min), red at 10 min.
+        Assert.Equal(SpigaDashboards.App.Data.ProductionRepository.SilentAfter, DataAgeText.LateAfter);
+        Assert.Equal(DataFreshness.Fresh, DataAgeText.Of(Now.AddSeconds(-179), Now));
+        Assert.Equal(DataFreshness.Late, DataAgeText.Of(Now.AddMinutes(-3), Now));
+        Assert.Equal("Dernière donnée à 08:51", DataAgeText.Text(Now.AddMinutes(-9), Now));
+        Assert.Equal("Données arrêtées à 08:50", DataAgeText.Text(Now.AddMinutes(-10), Now));
         Assert.Equal("Données arrêtées à 07:00", DataAgeText.Text(Now.AddHours(-2), Now));
         Assert.Equal("Données arrêtées au 26/07 à 22:10", DataAgeText.Text(new DateTime(2026, 7, 26, 22, 10, 0), Now));
         Assert.Equal("Aucune donnée de production récente", DataAgeText.Text(default(DateTime), Now));

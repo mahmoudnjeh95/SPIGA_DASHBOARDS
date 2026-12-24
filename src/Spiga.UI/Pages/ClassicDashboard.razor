@@ -47,7 +47,7 @@ else
         </div>
 
         @* On a phone the filters are folded behind this button. *@
-        <button type="button" class="bar dk-filters-toggle" aria-expanded="@_filtersOpen" @onclick="() => _filtersOpen = !_filtersOpen">Période et filtres@(ActiveFilters > 0 ? $" ({ActiveFilters})" : "") @(_filtersOpen ? "▴" : "▾")</button>
+        <button type="button" class="bar dk-filters-toggle" aria-expanded="@_filtersOpen" @onclick="() => _filtersOpen = !_filtersOpen">Période et filtres@(ActiveFilters.Count() is var on and > 0 ? $" ({on})" : "") @(_filtersOpen ? "▴" : "▾")</button>
         <div class="filters dk-filters @(_filtersOpen ? "open" : "")">
             <div class="f">
                 <span>Période</span>
@@ -140,12 +140,20 @@ else
                     }
                 </select>
             </div>
-            <span class="sp"></span>
-            @if (!Filter.IsEmpty || _period != DashboardPeriod.Day)
-            {
-                <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
-            }
         </div>
+
+        @* What is filtered, each removed in one click; also there when the
+           filters are folded (phone). *@
+        @if (ActiveFilters.ToList() is { Count: > 0 } active)
+        {
+            <div class="dk-active" role="group" aria-label="Filtres actifs">
+                @foreach (var (label, remove) in active)
+                {
+                    <button type="button" class="chip acc" @key="label" title="Retirer ce filtre" aria-label="@($"Retirer le filtre {label}")" @onclick="remove">@label <span aria-hidden="true">×</span></button>
+                }
+                <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
+            </div>
+        }
 
         <div class="dk-nav">
             <button type="button" class="bar small" title="Diapositive précédente" aria-label="Précédente" @onclick="() => StepAsync(-1)" disabled="@(_slides.Count == 0)">‹</button>
@@ -234,6 +242,15 @@ else
             {
                 <button type="button" class="bar small" disabled="@_loading" @onclick="RetryNowAsync">Réessayer</button>
             }
+        </div>
+    }
+    @* The stop alert as a thin band (Paramètres > Affichage): in the page, not
+       over the slide, for as long as a stop has no cause. *@
+    @if (AlertAsBand && _alert is { Count: > 0 } band && !_picking)
+    {
+        <div class="dk-band" role="status">
+            <span class="dk-band-text"><b>@(band.Count == 1 ? "Arrêt sans cause" : $"{band.Count} arrêts sans cause")</b> @BandText(band)</span>
+            <button type="button" class="dk-alert-close" aria-label="Fermer" title="Fermer, jusqu'au prochain arrêt ou 30 min" @onclick="CloseBand">×</button>
         </div>
     }
     @if (_canEditNote && !Tv)
@@ -326,7 +343,7 @@ else
     @* Stop pop-up (kiosk: StopAlertPopup): the lines stopped with no cause
        yet. Comes up when a new one appears, then as a reminder every 30 min
        while any is left, and goes away after 20 s or a click. *@
-    @if (_alert is { Count: > 0 } alert && !_picking)
+    @if (!AlertAsBand && _alert is { Count: > 0 } alert && !_picking)
     {
         <div class="dk-alert" role="alert" @onclick="DismissAlert">
             <div class="dk-alert-head">
@@ -414,7 +431,7 @@ else
     // The newest snapshot of the machines on the slide shown.
     private DateTime? _lastData;
     // Figures that include the present moment while nothing is written any more.
-    private bool FiguresOld => _lastData is { } last && DataAgeText.Of(last, Deck.Now) != DataFreshness.Fresh && _content is not DocumentSlide
+    private bool FiguresOld => _lastData is { } last && DataAgeText.Of(last, Deck.Now) is DataFreshness.Stopped or DataFreshness.None && _content is not DocumentSlide
                                && (_content is StatusSlide or SynthesisSlide or PlantSlide { Cumulative: true } || IncludesNow);
     private bool IncludesNow => _period switch
     {
@@ -432,7 +449,29 @@ else
             _machinesOpen = false;
     }
 
-    private int ActiveFilters => new[] { _period != DashboardPeriod.Day, _sector != null || _line != null, _unticked.Count > 0, _shift != null, _team != null, _weight != null }.Count(x => x);
+    // The filters chosen, in words, and what removes each one alone. The team
+    // of a team-bound account is not one: it cannot be removed.
+    private IEnumerable<(string Label, Func<Task> Remove)> ActiveFilters
+    {
+        get
+        {
+            if (_period != DashboardPeriod.Day)
+                yield return (_period != DashboardPeriod.Custom ? Periods.First(p => p.Period == _period).Label
+                    : _from == _to ? $"Le {_from:dd/MM/yyyy}" : $"Du {_from:dd/MM/yyyy} au {_to:dd/MM/yyyy}", () => SetPeriodAsync(DashboardPeriod.Day));
+            if (_sector != null)
+                yield return ($"Secteur {Machine.SectorLabel(_sector)}", () => { _sector = null; return ApplyAsync(); });
+            if (_line != null)
+                yield return ($"Ligne {_line}", () => { _line = null; return ApplyAsync(); });
+            if (_unticked.Count > 0)
+                yield return (MachinesLabel switch { "Aucune" => "Aucune machine", var m when m.EndsWith(" machines") => m, var m => $"Machines : {m}" }, AllMachinesAsync);
+            if (_shift is { } shift)
+                yield return ($"Poste {Shifts.Label(shift)}", () => SetShiftAsync(null));
+            if (_team != null)
+                yield return (_team, () => { _team = null; return ShowAsync(); });
+            if (_weight is { } weight)
+                yield return ($"{weight.ToString("0.##", Fmt.French)} g", () => { _weight = null; return ShowAsync(); });
+        }
+    }
 
     // The slide list by line, for « Aller à ».
     private IEnumerable<(string Name, IEnumerable<SlideDescriptor> Slides)> SlideGroups => _slides
@@ -716,7 +755,7 @@ else
                     // Out of the way of the slide list; shown its full time once closed.
                     if (_picking)
                         _alertSince = Deck.Now;
-                    if (_alert != null && Deck.Now - _alertSince >= AlertShown)
+                    if (_alert != null && !AlertAsBand && Deck.Now - _alertSince >= AlertShown)
                         DismissAlert();
                     if (Tv)
                         ReadShift();
@@ -1032,6 +1071,9 @@ else
                 _alert = open;
                 _alertSince = _lastAlert = Deck.Now;
             }
+            // The band stays: its stops and durations follow.
+            else if (AlertAsBand && _alert != null)
+                _alert = open;
         }
         catch (Exception ex)
         {
@@ -1040,6 +1082,21 @@ else
     }
 
     private void DismissAlert() => _alert = null;
+
+    private bool AlertAsBand => Deck.Settings.WebStopAlert == SpigaDashboards.App.Models.StopAlertDisplay.Band;
+
+    private void CloseBand()
+    {
+        DismissAlert();
+        _lastAlert = Deck.Now; // the reminder counts from here
+    }
+
+    // « Peseuse CC01, 12 min · Peseuse PC02, 1 h 05 · + 2 autres »: the longest first.
+    private const int BandStops = 3;
+
+    private string BandText(List<SpigaDashboards.App.Models.OngoingStop> stops)
+        => string.Join(" · ", stops.Take(BandStops).Select(s => $"{NameOf(s.MachineId)}, {s.DurationText}"))
+           + (stops.Count - BandStops is var more and > 0 ? $" · + {Spiga.Core.Plural.Of(more, "autre", "autres")}" : "");
 
     // The document of the screens (PDF, image or text, ScreenDocumentService)
     // adds the document slide to the deck. « Document »: imported from here

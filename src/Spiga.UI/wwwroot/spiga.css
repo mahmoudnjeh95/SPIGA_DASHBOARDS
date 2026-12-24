@@ -1921,6 +1921,10 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .dk-alert-row b { display: block; font-size: 19px; }
 .dk-alert-row > span { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .dk-alert-more { display: block; margin-top: 6px; font-weight: 700; }
+/* the same alert as a thin band, in the page above the slide */
+.dk-band { flex: none; display: flex; align-items: center; gap: 14px; background: #C0392B; color: #fff; border-radius: 12px; padding: 6px 8px 6px 14px; font-size: 14px; }
+.dk-band-text { flex: 1; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dk-band b { margin-right: 10px; }
 .dk-cause { display: inline-block; border-radius: 99px; padding: 4px 10px; font-size: 12px; font-weight: 700; line-height: 1.3; }
 
 /* Polyvalence: an employee's profile card, in a window over the page. */
@@ -2191,6 +2195,8 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .dk-old .dk-kpis .kpi { animation: none !important; }
 .dk-pline.clickable, .dk-stile.clickable { cursor: pointer; }
 .dk-stile.clickable:hover b, .dk-pline.clickable:hover h3 { text-decoration: underline; }
+.dk-active { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.dk-active .chip { border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; padding: 3px 12px; white-space: normal; }
 .dk-filters-toggle { display: none; }
 @media (max-width: 700px) {
     .dk-filters-toggle { display: inline-flex; align-self: flex-start; }

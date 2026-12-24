@@ -104,6 +104,16 @@ public static class PeriodRanges
     // The production day of a moment (before 06:00: the day before).
     public static DateTime ProductionDay(DateTime time) => time.Hour < DayStartHour ? time.Date.AddDays(-1) : time.Date;
 
+    // [From, To) of a range of production days, both included and in any
+    // order: 06:00 of the first to 06:00 after the last. The one way to turn
+    // chosen dates into times (web pages, Historique, exports).
+    public static (DateTime From, DateTime To) DayRange(DateTime firstDay, DateTime lastDay)
+    {
+        if (lastDay < firstDay)
+            (firstDay, lastDay) = (lastDay, firstDay);
+        return (firstDay.Date.AddHours(DayStartHour), lastDay.Date.AddDays(1).AddHours(DayStartHour));
+    }
+
     // [From, To) of a period-layout view, in production days: from 06:00 of
     // the first day to 06:00 after the last one. PreviousShift / Day are only
     // used here as the fallback when no poste matches the filters (whole day).

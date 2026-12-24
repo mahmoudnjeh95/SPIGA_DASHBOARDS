@@ -96,8 +96,8 @@ public static class SharedSettingsChanges
 
         Value("duree", "Durée par défaut d'une diapositive", before.SlideDurationSeconds + " s", after.SlideDurationSeconds + " s",
             s => s.SlideDurationSeconds = after.SlideDurationSeconds);
-        Value("alerte", "Alerte des arrêts sur les écrans web", OnOff(before.ShowWebStopAlerts), OnOff(after.ShowWebStopAlerts),
-            s => s.ShowWebStopAlerts = after.ShowWebStopAlerts);
+        Value("alerte", "Alerte des arrêts sur les écrans web", AlertText(before), AlertText(after),
+            s => s.SetWebStopAlert(after.WebStopAlertOver(StopAlertDisplay.Window)));
         var (oldWeb, newWeb) = SlidesText(before.WebSlides, after.WebSlides);
         Value("diapositives-web", "Diapositives du tableau de bord web", oldWeb, newWeb, s => s.WebSlides = after.WebSlides);
         var (oldKiosk, newKiosk) = SlidesText(before.Slides, after.Slides);
@@ -152,7 +152,7 @@ public static class SharedSettingsChanges
         return (day.Date <= TeamScheduleService.GetShiftDate(now, KpiCalculator.CurrentShiftId(now)) ? "depuis le " : "à partir du ") + Day(day);
     }
 
-    private static string OnOff(bool? on) => on == false ? "masquée" : "affichée";
+    private static string AlertText(SharedSettings s) => StopAlertDisplays.Label(s.WebStopAlertOver(StopAlertDisplay.Window));
 
     private static string Band(WeightBand b)
         => $"au-dessus : vert {Percent(b.OverGood)}, orange {Percent(b.OverWarning)} ; en dessous : vert {Percent(b.UnderWarning)}, orange {Percent(b.UnderBad)}";

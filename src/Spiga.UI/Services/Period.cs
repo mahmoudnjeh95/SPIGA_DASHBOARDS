@@ -58,7 +58,7 @@ public sealed record Period(PeriodKind Kind, DateTime CustomFrom, DateTime Custo
     // The same for a day range chosen by dates (services, exports): the one
     // way to turn production days into times.
     public static (DateTime From, DateTime To) RangeOf(DateTime firstDay, DateTime lastDay)
-        => (firstDay.Date.AddHours(DayStartHour), lastDay.Date.AddDays(1).AddHours(DayStartHour));
+        => SpigaDashboards.App.ViewModels.PeriodRanges.DayRange(firstDay, lastDay);
 
     // Said under a title or a total: what a "day" is on this screen.
     public const string DayRule = "journées de production, de 06 h à 06 h";

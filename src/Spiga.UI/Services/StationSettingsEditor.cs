@@ -79,7 +79,7 @@ public sealed class StationSettingsEditor(
     public List<SlideRow> Slides { get; } = new();
     public List<SlideRow> WebSlides { get; } = new();
     public int SlideDurationSeconds { get; set; }
-    public bool ShowWebStopAlerts { get; set; }
+    public StopAlertDisplay WebStopAlert { get; set; }
 
     // Paramètres > Lignes (web dashboard).
     public List<LineRow> Lines { get; } = new();
@@ -204,7 +204,7 @@ public sealed class StationSettingsEditor(
     private void Fill(SharedSettings s)
     {
         SlideDurationSeconds = s.SlideDurationSeconds ?? settings.SlideDurationSeconds;
-        ShowWebStopAlerts = s.ShowWebStopAlerts ?? true;
+        WebStopAlert = s.WebStopAlertOver(settings.WebStopAlert);
         for (var i = 0; i < 4; i++)
             TeamNames[i] = s.TeamRotation.TeamNames.ElementAtOrDefault(i) ?? "";
         LoadRotation(s.TeamRotation);
@@ -619,7 +619,7 @@ public sealed class StationSettingsEditor(
     {
         var s = _opened.Settings.Clone();
         s.SlideDurationSeconds = SlideDurationSeconds;
-        s.ShowWebStopAlerts = ShowWebStopAlerts;
+        s.SetWebStopAlert(WebStopAlert);
         s.TeamRotation = NewRotation();
         s.NominalRates = ParseRates() ?? s.NominalRates;
         s.PlannedBreaks = ParseBreaks() ?? s.PlannedBreaks;
@@ -655,7 +655,7 @@ public sealed class StationSettingsEditor(
         SettingsTab.Connexion => new { Provider, Host, Database, AuthMode, Username, Password },
         SettingsTab.Machines => Machines.Select(m => new { m.MachineId, m.Name, m.Visible, m.TrsTarget, m.TrsTolerance, m.OverGood, m.OverWarning, m.UnderWarning, m.UnderBad }),
         SettingsTab.Lignes => Lines,
-        SettingsTab.Affichage => new { SlideDurationSeconds, ShowWebStopAlerts, ShowStopAlerts, ResetStopAlertPosition, DataRefreshMinutes, PdfDocumentPath, Slides, WebSlides },
+        SettingsTab.Affichage => new { SlideDurationSeconds, WebStopAlert, ShowStopAlerts, ResetStopAlertPosition, DataRefreshMinutes, PdfDocumentPath, Slides, WebSlides },
         SettingsTab.Cadences => Rates,
         SettingsTab.Pauses => new { StopThreshold, Breaks },
         SettingsTab.Equipes => new { TeamNames, RotationStart, Roster, SavedFrom, RotationCancelled },

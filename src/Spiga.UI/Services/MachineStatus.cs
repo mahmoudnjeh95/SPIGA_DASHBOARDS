@@ -76,15 +76,14 @@ public sealed record MachineStatus(MachineRunState State, OngoingStop? Stop = nu
     }
 }
 
-// How old the figures are. Production PCs write every few seconds: ten
-// minutes without anything is worth saying, an hour means the figures stand
-// still.
+// How old the figures are: orange as soon as the machines are « Sans
+// données », red after ten minutes, when the figures stand still.
 public enum DataFreshness { Fresh, Late, Stopped, None }
 
 public static class DataAgeText
 {
-    public static readonly TimeSpan LateAfter = TimeSpan.FromMinutes(10);
-    public static readonly TimeSpan StoppedAfter = TimeSpan.FromHours(1);
+    public static readonly TimeSpan LateAfter = SpigaDashboards.App.Data.ProductionRepository.SilentAfter;
+    public static readonly TimeSpan StoppedAfter = TimeSpan.FromMinutes(10);
 
     public static DataFreshness Of(DateTime? last, DateTime now)
         => last is not { Year: > 1 } at ? DataFreshness.None

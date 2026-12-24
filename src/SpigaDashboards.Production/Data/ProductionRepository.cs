@@ -220,7 +220,7 @@ public partial class ProductionRepository
             var gap = valid.Zip(valid.Skip(1), (a, b) => a.SnapshotTime - b.SnapshotTime)
                 .FirstOrDefault(g => g > TimeSpan.Zero);
             window = gap > TimeSpan.Zero
-                ? TimeSpan.FromSeconds(Math.Clamp(2.5 * gap.TotalSeconds, 120, 7200))
+                ? TimeSpan.FromSeconds(Math.Clamp(2.5 * gap.TotalSeconds, SilentAfter.TotalSeconds, 7200))
                 : TimeSpan.FromHours(1);
         }
 
@@ -251,6 +251,11 @@ public partial class ProductionRepository
             CurrentProduction = production,
         };
     }
+
+    // A machine that has written nothing for this long is « Sans données »
+    // (longer when its PC writes less often than every minute or so). The age
+    // of the data shown on the screens turns orange at the same moment.
+    public static readonly TimeSpan SilentAfter = TimeSpan.FromMinutes(3);
 
     // StatsViewer glitches: on reconnect it writes one row of a PREVIOUS
     // production of the line with every counter at 0 (tempo_inizio months
