@@ -150,7 +150,6 @@
 /* ligne: one card per machine */
 .tv-fit .dk-mtiles { grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
 .tv-fit .dk-slide .dk-mtile { padding: 10px 14px; }
-.tv-fit .dk-mtile.planned:not(:only-child) { opacity: .7; }
 .tv-fit .dk-mbody { flex: 1; gap: 8px 20px; justify-content: center; }
 .tv-fit .dk-mbody .dk-mphoto { max-width: calc(300px * var(--k)); }
 @container (min-width: 760px) {
