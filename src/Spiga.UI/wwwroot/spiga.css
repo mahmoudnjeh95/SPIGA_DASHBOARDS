@@ -2353,3 +2353,10 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .settings-t .rule-n { width: 92px; text-align: right; margin: 2px 4px; }
 .settings-t .input[aria-invalid="true"], #hs-limit[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
 .cal .cal-sum { white-space: nowrap; }
+/* Accès: a list beside what it opens; above it on a narrow screen, across the width. */
+.pick-list { flex: 1 1 250px; max-width: 320px; }
+.picked { flex: 4 1 620px; scroll-margin-top: calc(var(--ctx-h) + 12px); outline: none; }
+@media (max-width: 1180px) {
+    .pick-list { flex-basis: 100%; max-width: none; }
+    .pick-list .rolelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}

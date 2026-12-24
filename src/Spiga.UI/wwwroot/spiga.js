@@ -418,6 +418,15 @@ window.spigaShell = (function () {
             el.scrollIntoView({ block: "nearest", behavior: "smooth" });
             var f = el.matches("input, select, textarea, button, a") ? el : el.querySelector("input:not([type=hidden]), select, textarea, button");
             if (f) f.focus({ preventScroll: true });
+        },
+        // What a choice in a list opened, when it is under the list (narrow
+        // screens) and out of view; beside the list, nothing moves.
+        showOpened: function (el) {
+            if (!el) return;
+            var top = el.getBoundingClientRect().top;
+            if (top >= 0 && top < window.innerHeight * 0.6) return;
+            el.scrollIntoView({ block: "start", behavior: "smooth" });
+            el.focus({ preventScroll: true });
         }
     };
 })();

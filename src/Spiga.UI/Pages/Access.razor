@@ -61,7 +61,7 @@
     {
         <div class="row">
             @* ---------- role list ---------- *@
-            <section class="card" style="flex:1 1 250px;max-width:320px">
+            <section class="card pick-list">
                 <div class="f"><label for="role-filter">Rechercher un rôle</label><input id="role-filter" @bind="_roleFilter" @bind:event="oninput" /></div>
                 <div class="rolelist">
                     @foreach (var r in FilteredRoles)
@@ -96,7 +96,7 @@
             @* ---------- role editor ---------- *@
             @if (_role != null)
             {
-                <section class="card" style="flex:4 1 620px">
+                <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
                         <h2>@_role.Name <small>@Plural.Of(HolderCount(_role), "titulaire") · @Plural.Of(_role.IsSystem ? PermissionCatalog.All.Count : _draft.Count, "permission") sur @PermissionCatalog.All.Count</small></h2>
                         @if (CanRoles)
@@ -431,7 +431,7 @@
     {
         <div class="row">
             @* ---------- platform list ---------- *@
-            <section class="card" style="flex:1 1 250px;max-width:320px">
+            <section class="card pick-list">
                 <p class="nd" style="font-size:13px;margin:0">
                     Une plateforme est un groupe de machines. Les rôles sont donnés sur une équipe et des plateformes :
                     le titulaire voit, saisit, valide… (selon son rôle) sur ces machines seulement.
@@ -461,7 +461,7 @@
             @* ---------- platform editor ---------- *@
             @if (_pfEditing)
             {
-                <section class="card" style="flex:4 1 620px">
+                <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
                         <h2>@(_platform == null ? "Nouvelle plateforme" : _platform.Name) <small>@Plural.Of(_pfMachines.Count, "machine")</small></h2>
                         @if (CanPlatforms && _platform != null)
@@ -598,6 +598,9 @@
     private int _tab;
     private ElementReference _userForm;
     private bool _revealUser;
+    // The role or the platform just chosen in its list.
+    private ElementReference _opened;
+    private bool _showOpened;
     private IReadOnlyList<Role> _roles = Array.Empty<Role>();
     private IReadOnlyList<AppUser> _users = Array.Empty<AppUser>();
     private IReadOnlyList<Role> _assignable = Array.Empty<Role>();
@@ -697,6 +700,11 @@
         var dirty = RoleDirty || UserDirty || PlatformDirty || PolicyDirty;
         if (Dirty != dirty)
             Dirty = dirty;
+        if (_showOpened)
+        {
+            _showOpened = false;
+            await ShowOpenedAsync();
+        }
         if (_revealUser && _form != null)
         {
             _revealUser = false;
@@ -710,6 +718,17 @@
         }
     }
 
+    private async Task ShowOpenedAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("spigaShell.showOpened", _opened);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or JSException)
+        {
+        }
+    }
+
     // Before another one replaces it on screen.
     private async Task<bool> GiveUpAsync(bool dirty, string what)
         => !dirty || await ConfirmAsync($"Abandonner les modifications de {what} ?", "Ce que vous avez changé n'est pas enregistré.", "Abandonner");
@@ -718,18 +737,23 @@
     {
         if (r.Id != _role?.Id && await GiveUpAsync(RoleDirty, $"« {_role?.Name} »"))
             SelectRole(r);
+        _showOpened = r.Id == _role?.Id;
     }
 
     private async Task OpenPlatformAsync(Platform p)
     {
         if (p.Id != _platform?.Id && await GiveUpAsync(PlatformDirty, _platform == null ? "la nouvelle plateforme" : $"« {_platform.Name} »"))
             SelectPlatform(p);
+        _showOpened = p.Id == _platform?.Id;
     }
 
     private async Task NewPlatformAsync()
     {
         if (await GiveUpAsync(PlatformDirty, _platform == null ? "la nouvelle plateforme" : $"« {_platform.Name} »"))
+        {
             NewPlatform();
+            _showOpened = true;
+        }
     }
 
     private async Task LeaveUserAsync()
