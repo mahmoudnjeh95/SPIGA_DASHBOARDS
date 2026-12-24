@@ -965,7 +965,9 @@ else
             <div class="notice warn" role="status" style="margin-top:10px">Changé depuis que vous avez ouvert ce formulaire. @_given Enregistrer remplace ce qui est enregistré.</div>
         }
         <div class="q-actions">
-            <button type="button" class="bar acc" @onclick="SaveAsync" disabled="@(_saving || _cause == null || _manual && (Typed is not { } ready || Qual.TimesError(ready) != null))">
+            @* The browser's own shortcut: pressed from any field, it first takes
+               what is being typed, and does nothing while the button is off. *@
+            <button type="button" class="bar acc" @onclick="SaveAsync" accesskey="s" aria-keyshortcuts="Alt+S" disabled="@(_saving || _cause == null || _manual && (Typed is not { } ready || Qual.TimesError(ready) != null))">
                 @(IsBulk ? $"Enregistrer les {targets.Count}" : "Enregistrer")@(StopCauses.Find(_cause) is { } chosen ? " · " + chosen.Label : "")
             </button>
             @if (!IsBulk && !_manual && row?.IsManual == true)
@@ -985,6 +987,10 @@ else
                 <button type="button" class="bar" @onclick="CancelForm">Annuler</button>
             }
         </div>
+        @if (!_manual && !IsBulk)
+        {
+            <p class="nd q-keys"><kbd>Alt</kbd> + <kbd>S</kbd> enregistre@(NextOpen() == null ? "" : " et passe à l'arrêt suivant sans cause")</p>
+        }
     };
 
     private void Touch() => Dirty = true;
