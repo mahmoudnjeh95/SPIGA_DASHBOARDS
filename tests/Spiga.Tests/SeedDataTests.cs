@@ -131,6 +131,28 @@ public class SeedDataTests(SeedData seed) : IClassFixture<SeedData>
         Assert.Equal(await fresh.QueryAsync<string>(reasons), await c.QueryAsync<string>(reasons));
     }
 
+    // N4: a stop without a cause in a planned slot, on Arrêts and in its sheet.
+    [PythonFact]
+    public async Task Arrets_explains_the_stops_of_a_planned_slot_as_the_other_screens()
+    {
+        using var app = new TestApp();
+        app.Clock.Now = DateTime.Now;
+        var admin = await app.SetupAdminAsync();
+        var settings = new AppSettings();
+        var service = new Spiga.UI.Services.StopListService(seed.Production, app.Options, settings, new TeamScheduleService(settings), app.Clock);
+        var filter = new Spiga.UI.Services.StopsFilter(service.Today.AddDays(-2), service.Today);
+        var stop = (await service.SearchAsync(admin, filter)).Stops.First(s => !s.IsLive && !s.IsMostlyNoData && !s.IsContinuation);
+        Assert.Equal(("Arrêt", "—", true), (stop.TypeLabel, stop.CauseLabel, stop.NeedsCause));
+
+        await new PlanningRepository(app.AppData, seed.Production).SaveEventAsync(new MaintenanceEvent
+        {
+            MachineId = stop.MachineId, Kind = SlotKind.PlannedStop, Task = "Nettoyage planifié",
+            PlannedStart = stop.Start.AddMinutes(-1), DurationMinutes = (int)stop.TotalMinutes + 3,
+        });
+        var explained = (await service.SearchAsync(admin, filter)).Stops.First(s => s.MachineId == stop.MachineId && s.Start == stop.Start);
+        Assert.Equal(("Arrêt planifié", "Nettoyage planifié", false), (explained.TypeLabel, explained.CauseLabel, explained.NeedsCause));
+    }
+
     // No « version 2.0 » banner, and Paramètres can be saved.
     [PythonFact]
     public async Task The_shared_settings_are_in_the_application_database_and_can_be_saved()

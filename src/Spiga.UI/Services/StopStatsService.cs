@@ -159,6 +159,8 @@ public sealed class StopStatsService(
         return stats;
     }
 
+    public const string ProductionDown = "Base de production injoignable : le MTBF, la disponibilité perdue et les arrêts sans cause ne sont pas calculés.";
+
     // MTBF and lost availability: the run hours of the lines (production
     // database, the slow part), read after the rest is shown. Not readable
     // (base slow or down): "—".
@@ -179,6 +181,7 @@ public sealed class StopStatsService(
         catch (Exception ex)
         {
             AppLogger.Log("Statistiques des arrêts : temps de marche non lu : " + ex.Message);
+            stats.ProductionError = ProductionDown;
         }
         var minutes = stats.Minutes;
         stats.Tiles[2] = new StatTile("MTBF · temps moyen entre pannes", stats.Failures == 0 || runHours <= 0 ? "—" : $"{(runHours / stats.Failures).ToString("N0", Fmt.French)} h",
@@ -345,6 +348,8 @@ public sealed class StopStats
     public List<StatGroup> ByTeam { get; set; } = new();
     public List<StatGroup> Weeks { get; set; } = new();
     public string ParetoCaption { get; set; } = "";
+    // Production database down: said in plain words, as on the other pages.
+    public string? ProductionError { get; set; }
     public string MachineCaption { get; set; } = "";
     public string GroupCaption { get; set; } = "";
     public string HeatCaption { get; set; } = "";

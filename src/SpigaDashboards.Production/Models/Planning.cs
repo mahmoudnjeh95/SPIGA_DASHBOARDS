@@ -89,6 +89,32 @@ public class StopQualification
     public double Minutes => Math.Max(0, (StopEnd - StopStart).TotalMinutes);
     public StopCause? Cause => StopCauses.Find(CauseCode);
     public bool IsPanne => Cause?.Family == CauseFamily.Panne;
+
+    // The row as it was read or last written (PlanningRepository): a save or
+    // a removal is refused when someone changed it since. Null: not saved.
+    internal StopQualification? AsRead { get; set; }
+
+    // To be filled in without touching the one on screen.
+    public StopQualification Copy() => (StopQualification)MemberwiseClone();
+
+    // The same cause, told the same way. Its end is not looked at: it moves
+    // by itself while the stop goes on; nor its team, which can be renamed.
+    public bool SaysTheSameAs(StopQualification other)
+        => Id == other.Id && MachineId == other.MachineId && StopStart == other.StopStart && CauseCode == other.CauseCode
+           && (Component ?? "") == (other.Component ?? "") && (Technician ?? "") == (other.Technician ?? "") && (Comment ?? "") == (other.Comment ?? "")
+           && ExpectedEnd == other.ExpectedEnd && IsManual == other.IsManual;
+}
+
+// A cause that could not be written: Wanted, what was to be saved or removed;
+// Stored, what the database holds at that time now (null: the cause was taken
+// off); By and At, who did it and when, from the audit trail (null: not found).
+public sealed record QualificationClash(StopQualification Wanted, StopQualification? Stored, string? By = null, DateTime? At = null);
+
+// Someone gave, changed or took off a cause since it was read: nothing was written.
+public sealed class QualificationClashException(IReadOnlyList<QualificationClash> clashes)
+    : Exception("Une cause a été donnée ou modifiée entre-temps : rien n'a été enregistré.")
+{
+    public IReadOnlyList<QualificationClash> Clashes => clashes;
 }
 
 public enum MaintenanceKind
