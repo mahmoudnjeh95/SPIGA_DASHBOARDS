@@ -1924,18 +1924,17 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
     background: color-mix(in srgb, #0B1020 45%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     animation: sp-fade .25s var(--ease) both;
 }
-.emp-box {
-    width: min(1180px, 100%); height: min(860px, 96vh); overflow: auto; display: flex; flex-direction: column; gap: 14px; outline: none;
-    background: var(--bg); border-radius: 20px; padding: 18px 22px 22px; box-shadow: var(--shadow-lg);
-    animation: sp-zoom-in .3s var(--ease) both;
-}
+/* In the shared window: the page's ground, for the tiles to stand out, and
+   one height for the five tabs. */
+dialog.dlg.large:has(.emp) { width: min(1180px, calc(100vw - 32px)); background: var(--bg); }
+dialog.dlg:has(.emp) .dlg-box { height: min(860px, calc(100dvh - 48px)); }
+.emp { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .emp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; }
 .emp-avatar {
     width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; flex: none;
     background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent); font-size: 21px; font-weight: 800; letter-spacing: .02em;
 }
 .emp-who { flex: 1 1 220px; min-width: 0; }
-.emp-who h2 { font-size: 23px; font-weight: 800; color: var(--fg); line-height: 1.15; }
 .emp-who p { font-size: 13px; color: var(--fg2); margin-top: 3px; }
 .emp-verdict { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 14px; background: var(--soft); color: var(--fg2); }
 .emp-verdict b { display: block; font-size: 17px; font-weight: 800; color: var(--fg); }
@@ -1947,7 +1946,6 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .emp-overall { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .emp-overall small { font-size: 11px; color: var(--fg3); }
 .emp-overall .emp-ring b { font-size: 19px; }
-.emp-close { align-self: flex-start; min-width: 36px; font-size: 15px; }
 
 .emp-ring { position: relative; display: inline-grid; place-items: center; flex: none; --rc: var(--off); }
 .emp-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -2026,8 +2024,12 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .emp-stack .warn2, .emp-key .warn2 { background: #C2410C; }
 .emp-stack .leave, .emp-key .leave { background: #8E44AD; }
 
+@media (max-width: 700px) {
+    dialog.dlg.large:has(.emp) { width: 100vw; }
+    dialog.dlg:has(.emp) .dlg-box { height: 92dvh; }
+    dialog.dlg:has(.emp) .dlg-body { padding: 6px 14px 18px; }
+}
 @media (max-width: 720px) {
-    .emp-box { padding: 14px 14px 18px; border-radius: 14px; }
     .emp-meter { grid-template-columns: 1fr auto; }
     .emp-meter-track { grid-column: 1 / -1; order: 3; }
 }
