@@ -23,6 +23,8 @@ public sealed class AuditStore(AppDb db) : IAuditLog
             where.Add("UserLogin = @UserLogin");
         if (!string.IsNullOrEmpty(q.Module))
             where.Add("Module = @Module");
+        if (!string.IsNullOrEmpty(q.Target))
+            where.Add("Target = @Target");
         var sql = db.Provider == AppDbProvider.SqlServer
             ? $"SELECT TOP ({q.Limit}) * FROM AuditLog WHERE {string.Join(" AND ", where)} ORDER BY At DESC, Id DESC"
             : $"SELECT * FROM AuditLog WHERE {string.Join(" AND ", where)} ORDER BY At DESC, Id DESC LIMIT {q.Limit}";

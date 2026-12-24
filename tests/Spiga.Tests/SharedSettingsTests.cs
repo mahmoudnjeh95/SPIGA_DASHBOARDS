@@ -72,6 +72,60 @@ public sealed class SharedSettingsTests
     }
 
     [Fact]
+    public async Task Every_refused_field_is_marked_at_once_and_unmarked_once_corrected()
+    {
+        using var app = new TestApp();
+        using var live = new LiveDb();
+        var e = await new Site(app, live).OpenAsync();
+        Assert.Null(e.Validate());
+        var (pc01, cc01) = (Row(e, "PC01"), Row(e, "CC01"));
+        (pc01.TrsTarget, cc01.TrsTarget, cc01.OverGood) = ("abc", "150", "x");
+        var (first, twin) = (new RateRow { Weight = "500", Rate = "vite", Tare = "600" }, new RateRow { Weight = "500", Rate = "60" });
+        e.Rates.Clear();
+        e.Rates.AddRange(new[] { first, twin });
+        e.StopThreshold = "0";
+        e.Colors.QualityWarning = "100";
+        e.Colors.QualityGood = "90";
+        e.TeamNames[1] = e.TeamNames[0];
+
+        Assert.Equal(SettingsTab.Machines, e.Validate());
+        Assert.Equal(3, e.ErrorsOf(SettingsTab.Machines).Count);
+        Assert.Contains("abc", e.ErrorOf(pc01, nameof(pc01.TrsTarget)));
+        Assert.Contains("150", e.ErrorOf(cc01, nameof(cc01.TrsTarget)));
+        Assert.NotNull(e.ErrorOf(cc01, nameof(cc01.OverGood)));
+        Assert.NotNull(e.ErrorOf(first, nameof(first.Rate)));
+        Assert.NotNull(e.ErrorOf(first, nameof(first.Tare)));
+        Assert.Contains("deux fois", e.ErrorOf(twin, nameof(twin.Weight)));
+        Assert.Null(e.ErrorOf(first, nameof(first.Weight)));
+        Assert.NotNull(e.ErrorOf(e, nameof(e.StopThreshold)));
+        Assert.NotNull(e.ErrorOf(e.Colors, nameof(e.Colors.QualityWarning)));
+        Assert.NotNull(e.ErrorOf(e.TeamNames, "1"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => e.SaveAsync(Amel));
+
+        pc01.TrsTarget = "45";
+        e.Recheck();
+        Assert.Null(e.ErrorOf(pc01, nameof(pc01.TrsTarget)));
+        Assert.Equal(2, e.ErrorsOf(SettingsTab.Machines).Count);
+    }
+
+    // The save of the lines says the same as the marks.
+    [Fact]
+    public void Every_wrong_line_of_the_dashboard_is_named()
+    {
+        var rows = new[]
+        {
+            new LineRow { Name = "A", Sector = "conditionnement", Machines = "CC01, NOPE" },
+            new LineRow { Name = "a", Sector = "", Machines = "CC01" },
+        };
+        var told = new List<(LineRow Row, string Field)>();
+        var (lines, problem) = WebDeck.Parse(rows, new[] { "CC01" }, null, (row, field, _) => told.Add((row, field)));
+        Assert.Null(lines);
+        Assert.NotNull(problem);
+        Assert.Contains((rows[0], nameof(LineRow.Machines)), told);
+        Assert.Equal(new[] { nameof(LineRow.Name), nameof(LineRow.Sector), nameof(LineRow.Machines) }, told.Where(t => t.Row == rows[1]).Select(t => t.Field));
+    }
+
+    [Fact]
     public async Task The_same_value_changed_by_both_is_pointed_out()
     {
         using var app = new TestApp();

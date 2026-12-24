@@ -363,6 +363,19 @@ public class DatabaseTests
         Assert.Equal(text, read.OldValue);
     }
 
+    // « Voir l'historique »: found in the database, however many events came since.
+    [Fact]
+    public async Task The_history_of_one_object_is_not_hidden_by_later_events()
+    {
+        using var app = new TestApp();
+        var t0 = new DateTime(2026, 11, 1, 8, 0, 0);
+        await app.Audit.WriteAsync(new AuditEntry { At = t0, UserLogin = "u", Module = "m", Action = "first", Target = "Ligne PC1" });
+        for (var i = 1; i <= 20; i++)
+            await app.Audit.WriteAsync(new AuditEntry { At = t0.AddMinutes(i), UserLogin = "u", Module = "m", Action = "later", Target = "Ligne PC10" });
+        var history = await app.Audit.QueryAsync(new AuditQuery(DateTime.MinValue, DateTime.MaxValue, Limit: 5, Target: "Ligne PC1"));
+        Assert.Equal("first", Assert.Single(history).Action);
+    }
+
     [Fact]
     public async Task Audit_query_filters_orders_and_limits()
     {

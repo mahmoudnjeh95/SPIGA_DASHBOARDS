@@ -156,15 +156,23 @@ public static class WebDeck
     // newly typed known to the database. An id already saved stays even if
     // its machine is gone from the database (it just isn't shown), so a
     // machine taken out never blocks saving the other settings. Returns the
-    // lines, or the first problem.
+    // lines, or the first problem; refuse is told of every problem, with the
+    // row and the name of its field.
     public static (List<DashboardLine>? Lines, string? Problem) Parse(IEnumerable<LineRow> rows, IReadOnlyCollection<string> machineIds,
-        IReadOnlyCollection<string>? savedIds = null)
+        IReadOnlyCollection<string>? savedIds = null, Action<LineRow, string, string>? refuse = null)
     {
         var allowed = machineIds.Concat(savedIds ?? Array.Empty<string>()).ToList();
         var lines = new List<DashboardLine>();
         var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? first = null;
         foreach (var row in rows)
         {
+            void Wrong(string field, string problem)
+            {
+                first ??= problem;
+                refuse?.Invoke(row, field, problem);
+            }
+
             var name = row.Name.Trim();
             var ids = Split(row.Machines);
             var planned = Split(row.Planned);
@@ -172,28 +180,31 @@ public static class WebDeck
             {
                 if (ids.Count == 0 && planned.Count == 0)
                     continue;
-                return (null, "Une ligne n'a pas de nom.");
+                Wrong(nameof(row.Name), "Une ligne n'a pas de nom.");
             }
-            if (name.Length > 20)
-                return (null, $"Le nom « {name} » est trop long (20 caractères au plus).");
-            if (lines.Any(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)))
-                return (null, $"Deux lignes s'appellent « {name} ».");
+            else if (name.Length > 20)
+                Wrong(nameof(row.Name), $"Le nom « {name} » est trop long (20 caractères au plus).");
+            else if (lines.Any(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)))
+                Wrong(nameof(row.Name), $"Deux lignes s'appellent « {name} ».");
             if (!SlideDeck.SectorOrder.Contains(row.Sector))
-                return (null, $"Choisissez le secteur de la ligne {name}.");
+                Wrong(nameof(row.Sector), $"Choisissez le secteur de la ligne {name}.");
             var known = new List<string>();
             foreach (var id in ids)
             {
                 var match = allowed.FirstOrDefault(m => string.Equals(m, id, StringComparison.OrdinalIgnoreCase));
                 if (match == null)
-                    return (null, $"Ligne {name} : la machine « {id} » n'existe pas dans la base. Une machine pas encore raccordée va dans « En préparation ».");
-                if (taken.TryGetValue(match, out var other))
-                    return (null, $"La machine {match} est dans deux lignes ({other} et {name}).");
-                taken[match] = name;
-                known.Add(match);
+                    Wrong(nameof(row.Machines), $"Ligne {name} : la machine « {id} » n'existe pas dans la base. Une machine pas encore raccordée va dans « En préparation ».");
+                else if (taken.TryGetValue(match, out var other))
+                    Wrong(nameof(row.Machines), $"La machine {match} est dans deux lignes ({other} et {name}).");
+                else
+                {
+                    taken[match] = name;
+                    known.Add(match);
+                }
             }
             lines.Add(new DashboardLine { Name = name, Sector = row.Sector, MachineIds = known, PlannedMachines = planned });
         }
-        return (lines, null);
+        return first == null ? (lines, null) : (null, first);
     }
 
     // "CC03, CC04" / "CC03;CC04" / one per line; duplicates dropped.

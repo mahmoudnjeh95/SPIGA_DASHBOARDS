@@ -48,13 +48,16 @@
             {
                 <div class="notice info" role="status">
                     <div>
-                        Mot de passe temporaire de <b>@secret.Login</b> : <span class="secret">@secret.Password</span><br />
+                        Mot de passe temporaire de <b>@secret.Login</b> : <span class="secret" @ref="_secretText">@secret.Password</span><br />
                         <span style="font-weight:400">À remettre à l'utilisateur ; il ne sera plus affiché. Il devra le changer à la connexion.</span>
                     </div>
                 </div>
             }
         </ChildContent>
-        <Actions><button type="button" class="bar acc" @onclick="() => _secret = null">C'est noté</button></Actions>
+        <Actions>
+            <button type="button" class="bar" @onclick="CopySecretAsync">@(_copied ? "Copié" : "Copier")</button>
+            <button type="button" class="bar acc" @onclick="() => _secret = null">C'est noté</button>
+        </Actions>
     </Dialog>
 
     @if (_tab == 0)
@@ -99,6 +102,7 @@
                 <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
                         <h2>@_role.Name <small>@Plural.Of(HolderCount(_role), "titulaire") · @Plural.Of(_role.IsSystem ? PermissionCatalog.All.Count : _draft.Count, "permission") sur @PermissionCatalog.All.Count</small></h2>
+                        <HistoryLink Target="@_role.Name" />
                         @if (CanRoles)
                         {
                             <div class="segs">
@@ -290,23 +294,47 @@
                 <section class="card" style="max-width:960px">
                     <div class="card-head">
                         <h2>@(_user == null ? "Nouvel utilisateur" : _user.Login)</h2>
+                        @if (_user == null)
+                        {
+                            <ol class="steps">
+                                @for (var n = 0; n < StepNames.Length; n++)
+                                {
+                                    <li class="@(n == _step ? "on" : "")" aria-current="@(n == _step ? "step" : null)">@StepNames[n]</li>
+                                }
+                            </ol>
+                        }
+                        @if (_user != null)
+                        {
+                            <HistoryLink Target="@_user.Login" />
+                        }
                         <button type="button" class="link" @onclick="LeaveUserAsync">← Retour à la liste</button>
                     </div>
                     @if (!editable)
                     {
                         <div class="notice info">Ce compte a des rôles que vous ne gérez pas : consultation seule.</div>
                     }
-                    <form @onsubmit="SaveUserAsync" style="display:flex;flex-direction:column;gap:12px">
+                    @if (_problems.Count > 0)
+                    {
+                        <div class="notice error" role="alert">@FieldError.Summary(_problems.Select(p => p.Message))</div>
+                    }
+                    <form @onsubmit="SubmitUserAsync" style="display:flex;flex-direction:column;gap:12px">
+                        <div class="steps-body">
+                        @if (Shows(0))
+                        {
                         <div class="form" @ref="_userForm">
                             @if (_user == null)
                             {
-                                <div class="f"><label for="u-login">Identifiant</label><input id="u-login" @bind="_form.Login" @bind:event="oninput" placeholder="prenom.nom" /></div>
+                                <div class="f"><label for="u-login">Identifiant</label><input id="u-login" @bind="_form.Login" @bind:event="oninput" placeholder="prenom.nom" @attributes="@(Mark("login", "u-login"))" /><FieldError For="u-login" Text="@Wrong("login")" /></div>
                             }
-                            <div class="f grow"><label for="u-name">Nom affiché</label><input id="u-name" @bind="_form.Name" @bind:event="oninput" disabled="@(!editable)" /></div>
+                            <div class="f grow"><label for="u-name">Nom affiché</label><input id="u-name" @bind="_form.Name" @bind:event="oninput" disabled="@(!editable)" @attributes="@(Mark("name", "u-name"))" /><FieldError For="u-name" Text="@Wrong("name")" /></div>
                             <label class="check"><input type="checkbox" @bind="_form.Active" disabled="@(!editable)" />Compte actif</label>
                         </div>
+                        }
 
+                        @if (Shows(1))
+                        {
                         <h3 class="sub">Rôles attribués</h3>
+                        <FieldError Text="@Wrong("roles")" />
                         @if (!FormCoversTeams)
                         {
                             <p class="nd" style="font-size:12px;margin:0">
@@ -322,34 +350,37 @@
                                 <div class="form">
                                     <div class="f grow">
                                         <label for="@($"a{index}-role")">Rôle @(index + 1)</label>
-                                        <select id="@($"a{index}-role")" @bind="a.RoleId" disabled="@(!editable)">
+                                        <select id="@($"a{index}-role")" @bind="a.RoleId" disabled="@(!editable)" @attributes="@(Mark($"a{index}.role", $"a{index}-role"))">
                                             @foreach (var r in RoleChoices(a.RoleId))
                                             {
                                                 <option value="@r.Id">@r.Name@(r.IsActive ? "" : " (inactif)")</option>
                                             }
                                         </select>
+                                        <FieldError For="@($"a{index}-role")" Text="@Wrong($"a{index}.role")" />
                                     </div>
                                     @if (editable)
                                     {
-                                        <button type="button" class="link danger" style="margin-bottom:9px" @onclick="() => _form.Assignments.RemoveAt(index)">Retirer</button>
+                                        <button type="button" class="link danger" style="margin-bottom:9px" @onclick="() => RemoveAssignment(index)">Retirer</button>
                                     }
                                 </div>
                                 <div class="form">
                                     <div class="f"><label for="@($"a{index}-from")">Valide du</label><input id="@($"a{index}-from")" type="date" @bind="a.From" disabled="@(!editable)" /></div>
-                                    <div class="f"><label for="@($"a{index}-to")">au</label><input id="@($"a{index}-to")" type="date" @bind="a.To" disabled="@(!editable)" /></div>
+                                    <div class="f"><label for="@($"a{index}-to")">au</label><input id="@($"a{index}-to")" type="date" @bind="a.To" disabled="@(!editable)" @attributes="@(Mark($"a{index}.dates", $"a{index}-to"))" /><FieldError For="@($"a{index}-to")" Text="@Wrong($"a{index}.dates")" /></div>
                                     <div class="f">
                                         <label for="@($"a{index}-team")">Équipe</label>
-                                        <select id="@($"a{index}-team")" @bind="a.Team" disabled="@(!editable)">
+                                        <select id="@($"a{index}-team")" @bind="a.Team" disabled="@(!editable)" @attributes="@(Mark($"a{index}.team", $"a{index}-team"))">
                                             <option value="" disabled="@(!FormCoversTeams)">Toutes les équipes@(FormCoversTeams ? "" : " (responsables)")</option>
                                             @foreach (var t in Plant.Teams)
                                             {
                                                 <option value="@t">@t</option>
                                             }
                                         </select>
+                                        <FieldError For="@($"a{index}-team")" Text="@Wrong($"a{index}.team")" />
                                     </div>
                                 </div>
                                 <div class="f">
                                     <span>Plateformes <small class="nd">(aucune = toute l'usine)</small></span>
+                                    <FieldError Text="@Wrong($"a{index}.platforms")" />
                                     @if (_platforms.Count == 0 && a.Platforms.Count == 0)
                                     {
                                         <small class="nd">Aucune plateforme définie@(Session.Can(Perm.PlateformesGerer) ? " : créez-les dans l'onglet Plateformes." : ".")</small>
@@ -385,9 +416,28 @@
                         {
                             <button type="button" class="link" style="align-self:flex-start" @onclick="AddAssignment">+ Ajouter un rôle</button>
                         }
+                        }
 
+                        @if (Shows(2))
+                        {
+                        @if (_user == null)
+                        {
+                            <h3 class="sub">Résumé</h3>
+                            <div class="account-sum" @ref="_summary">
+                                <p><b>@_form.Name.Trim()</b> se connectera avec l'identifiant <b>@_form.Login.Trim().ToLowerInvariant()</b>@(_form.Active ? "." : ", une fois son compte activé : il est créé désactivé.")</p>
+                                <ul>
+                                    @foreach (var a in BuildAssignments())
+                                    {
+                                        <li><b>@a.RoleName</b> : @a.Scope.Describe(Plant.NameOf), @a.Validity().@(_roles.FirstOrDefault(r => r.Id == a.RoleId) is { IsActive: false } ? " Ce rôle est inactif : il ne donne aucun droit." : "")</li>
+                                    }
+                                </ul>
+                                <p class="nd">Un mot de passe temporaire est affiché une seule fois après la création ; il devra le changer à sa première connexion.</p>
+                            </div>
+                        }
                         <h3 class="sub">Droits effectifs aujourd'hui</h3>
                         <EffectiveRights Grants="PreviewGrants()" />
+                        }
+                        </div>
 
                         @if (_user != null)
                         {
@@ -399,9 +449,13 @@
                         }
 
                         <div class="segs">
+                            @if (_user == null && _step > 0)
+                            {
+                                <button type="button" class="bar" @onclick="() => GoToStep(_step - 1)">Précédent</button>
+                            }
                             @if (editable && CanAccounts)
                             {
-                                <button class="bar acc" type="submit">@(_user == null ? "Créer le compte" : "Enregistrer")</button>
+                                <button class="bar acc" type="submit" disabled="@_savingUser">@(_user != null ? "Enregistrer" : _step < 2 ? "Continuer" : "Créer le compte")</button>
                             }
                             @if (_user != null && editable && CanAccounts)
                             {
@@ -464,6 +518,10 @@
                 <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
                         <h2>@(_platform == null ? "Nouvelle plateforme" : _platform.Name) <small>@Plural.Of(_pfMachines.Count, "machine")</small></h2>
+                        @if (_platform != null)
+                        {
+                            <HistoryLink Target="@_platform.Name" />
+                        }
                         @if (CanPlatforms && _platform != null)
                         {
                             <button type="button" class="bar small danger" @onclick="DeletePlatformAsync" disabled="@(_platform.AssignmentCount > 0)"
@@ -555,7 +613,10 @@
     {
         var canEdit = Session.Can(Perm.SecuriteGerer);
         <section class="card" style="max-width:760px">
-            <h2>Règles de sécurité <small>appliquées à tous les comptes</small></h2>
+            <div class="card-head">
+                <h2>Règles de sécurité <small>appliquées à tous les comptes</small></h2>
+                <HistoryLink Target="Sécurité" />
+            </div>
             <form @onsubmit="SavePolicyAsync" style="display:flex;flex-direction:column;gap:14px">
                 <div class="form">
                     <div class="f"><label for="p-len">Longueur minimale du mot de passe</label><input id="p-len" type="number" min="8" max="64" @bind="_policy.MinPasswordLength" disabled="@(!canEdit)" /></div>
@@ -597,7 +658,23 @@
 
     private int _tab;
     private ElementReference _userForm;
+    private ElementReference _summary;
     private bool _revealUser;
+
+    // A new account, step by step; an existing one is shown whole.
+    private static readonly string[] StepNames = { "Identité", "Rôles et périmètre", "Résumé" };
+    private int _step;
+    private bool _savingUser;
+    private bool Shows(int step) => _user != null || _step == step;
+
+    // The fields refused at the last « Continuer » or « Enregistrer ».
+    private IReadOnlyList<FieldProblem> _problems = Array.Empty<FieldProblem>();
+    private bool _focusProblem;
+    private string? Wrong(string field) => _problems.FirstOrDefault(p => p.Field == field)?.Message;
+    private IReadOnlyDictionary<string, object>? Mark(string field, string id) => FieldError.Mark(Wrong(field), id);
+
+    private ElementReference _secretText;
+    private bool _copied;
     // The role or the platform just chosen in its list.
     private ElementReference _opened;
     private bool _showOpened;
@@ -705,12 +782,22 @@
             _showOpened = false;
             await ShowOpenedAsync();
         }
+        if (_focusProblem)
+        {
+            _focusProblem = false;
+            await FieldError.FocusFirstAsync(JS);
+        }
         if (_revealUser && _form != null)
         {
             _revealUser = false;
+            if (_user == null && _step == 1)
+            {
+                await FieldError.FocusAsync(JS, "#a0-role");
+                return;
+            }
             try
             {
-                await JS.InvokeVoidAsync("spigaShell.reveal", _userForm);
+                await JS.InvokeVoidAsync("spigaShell.reveal", _user == null && _step == 2 ? _summary : _userForm);
             }
             catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or JSException)
             {
@@ -1042,6 +1129,13 @@
     private void AddAssignment()
         => _form!.Assignments.Add(new AssignmentForm { RoleId = _assignable.FirstOrDefault(r => !r.IsSystem)?.Id ?? _assignable.FirstOrDefault()?.Id ?? 0 });
 
+    private void RemoveAssignment(int index)
+    {
+        _form!.Assignments.RemoveAt(index);
+        // They are numbered: the marks would move to another role.
+        _problems = Array.Empty<FieldProblem>();
+    }
+
     private void EditUser(AppUser u)
     {
         _screen = null;
@@ -1067,6 +1161,8 @@
 
     private void UserOpened()
     {
+        _step = 0;
+        _problems = Array.Empty<FieldProblem>();
         _formRead = System.Text.Json.JsonSerializer.Serialize(_form);
         _revealUser = true;
     }
@@ -1119,6 +1215,66 @@
             .Select(x => new Actor.Grant(x.Role!, x.Assignment))
             .ToList();
 
+    private void GoToStep(int step)
+    {
+        _step = step;
+        _problems = Array.Empty<FieldProblem>();
+        Error = null;
+        _revealUser = true;
+    }
+
+    private async Task SubmitUserAsync()
+    {
+        // Two quick clicks are one: the second would skip the summary.
+        if (_savingUser)
+            return;
+        _savingUser = true;
+        try
+        {
+            // Every field refused, not only the first one. On the way, those
+            // of the steps already filled in.
+            var draft = new UserDraft(_form!.Login, _form.Name, BuildAssignments(), _form.Active);
+            IReadOnlyList<FieldProblem> found = Array.Empty<FieldProblem>();
+            if (!await Run(async () => found = await Admin.CheckUserAsync(Actor, draft, isNew: _user == null)))
+                return;
+            _problems = _user != null ? found : found.Where(p => StepOf(p) <= _step).ToList();
+            if (_problems.Count > 0)
+            {
+                if (_user == null)
+                    _step = _problems.Min(StepOf);
+                _focusProblem = true;
+            }
+            else if (_user == null && _step < 2)
+                GoToStep(_step + 1);
+            else
+                await SaveUserAsync();
+        }
+        finally
+        {
+            _savingUser = false;
+        }
+    }
+
+    private static int StepOf(FieldProblem p) => p.Field is "login" or "name" ? 0 : 1;
+
+    // The clipboard of the browser asks for HTTPS, which the plant's address
+    // may not have: the text is selected and copied the older way.
+    private async Task CopySecretAsync()
+    {
+        try
+        {
+            await using var selection = await JS.InvokeAsync<IJSObjectReference>("getSelection");
+            await selection.InvokeVoidAsync("selectAllChildren", _secretText);
+            _copied = await JS.InvokeAsync<bool>("document.execCommand", "copy");
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or JSException)
+        {
+            _copied = false;
+        }
+        if (!_copied)
+            Feedback.Warn("Copie impossible : sélectionnez le mot de passe et copiez-le.");
+    }
+
     private async Task SaveUserAsync()
     {
         var form = _form!;
@@ -1132,6 +1288,7 @@
             string? password = null;
             if (await Run(async () => password = await Admin.CreateUserAsync(Actor, draft), "Compte créé."))
             {
+                _copied = false;
                 _secret = ("Compte créé", AccessAdminService.CheckLogin(form.Login), password!);
                 CloseUser();
                 await ReloadAsync();
@@ -1158,6 +1315,7 @@
         string? password = null;
         if (await Run(async () => password = await Admin.ResetPasswordAsync(Actor, user.Id), "Mot de passe réinitialisé, compte débloqué."))
         {
+            _copied = false;
             _secret = ("Mot de passe réinitialisé", user.Login, password!);
             await ReloadAsync();
         }

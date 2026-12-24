@@ -35,6 +35,39 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         return (await store.ListLinesAsync()).OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
+    // ---------- checks of the forms ----------
+
+    // Everything wrong in the window of an employee at once ("name",
+    // "matricule", "team", "function", "post", "from"), with the checks of the
+    // save, which makes them again. null = that part is not being saved.
+    public async Task<IReadOnlyList<FieldProblem>> CheckEmployeeAsync(Actor actor, int employeeId, EmployeeDraft? draft, PostingDraft? posting)
+    {
+        actor.Demand(Perm.ReferentielsSaisir);
+        var problems = new List<FieldProblem>();
+        if (draft != null)
+            ApplyDraft(new Employee(), draft, (await store.ListEmployeesAsync()).Where(e => e.Id != employeeId).ToList(), problems);
+        if (posting != null)
+            await CheckPosting(posting, employeeId, problems);
+        return problems;
+    }
+
+    // The same for a ligne: "name", "machines".
+    public async Task<IReadOnlyList<FieldProblem>> CheckLineAsync(Actor actor, int id, string name, IReadOnlyCollection<string> machines)
+    {
+        actor.Demand(Perm.ReferentielsSaisir);
+        var problems = new List<FieldProblem>();
+        await CheckLine(id, name, machines, await store.ListLinesAsync(), problems);
+        return problems;
+    }
+
+    // Without a list, the first problem is thrown.
+    private static void Refuse(List<FieldProblem>? problems, string field, string message)
+    {
+        if (problems == null)
+            throw new RuleViolationException(message);
+        problems.Add(new FieldProblem(field, message));
+    }
+
     // ---------- employees ----------
 
     public async Task<Employee> AddEmployeeAsync(Actor actor, EmployeeDraft draft, PostingDraft posting)
@@ -234,28 +267,35 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
         var line = id == 0 ? new ProductionLine() : lines.FirstOrDefault(l => l.Id == id)
             ?? throw new RuleViolationException("Ligne introuvable (supprimée entre-temps ?).");
         var before = id == 0 ? null : Describe(line);
-        name = (name ?? "").Trim();
-        if (name.Length == 0 || name.Length > 40)
-            throw new RuleViolationException("Donnez un nom à la ligne (40 caractères au plus).");
-        if (lines.Any(l => l.Id != id && string.Equals(l.Name, name, StringComparison.CurrentCultureIgnoreCase)))
-            throw new RuleViolationException($"Une ligne s'appelle déjà « {name} ».");
-        var plantMachines = await plant.GetMachinesAsync();
-        var known = plantMachines.Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string NameOf(string machineId) => plantMachines.FirstOrDefault(m => string.Equals(m.Id, machineId, StringComparison.OrdinalIgnoreCase))?.Name ?? machineId;
-        var chosen = machines.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (chosen.Count == 0)
-            throw new RuleViolationException("Choisissez au moins une machine.");
-        if (chosen.FirstOrDefault(m => !known.Contains(m)) is { } unknown)
-            throw new RuleViolationException($"Machine inconnue : {unknown}.");
-        foreach (var other in lines.Where(l => l.Id != id && l.IsActive))
-            if (chosen.FirstOrDefault(m => other.Machines.Contains(m, StringComparer.OrdinalIgnoreCase)) is { } taken)
-                throw new RuleViolationException($"{NameOf(taken)} est déjà dans la ligne « {other.Name} » : une machine n'est que dans une ligne.");
+        (name, var chosen) = await CheckLine(id, name, machines, lines, null);
         line.Name = name;
         line.Machines = chosen.OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList();
         line.IsActive = isActive;
         line.Id = await store.SaveLineAsync(line);
         await Write(actor, AuditActions.LineSaved, $"Ligne {line.Name}", "", before, Describe(line));
         return line;
+    }
+
+    private async Task<(string Name, List<string> Machines)> CheckLine(int id, string name, IReadOnlyCollection<string> machines,
+        IReadOnlyList<ProductionLine> lines, List<FieldProblem>? problems)
+    {
+        name = (name ?? "").Trim();
+        if (name.Length == 0 || name.Length > 40)
+            Refuse(problems, "name", "Donnez un nom à la ligne (40 caractères au plus).");
+        if (lines.Any(l => l.Id != id && string.Equals(l.Name, name, StringComparison.CurrentCultureIgnoreCase)))
+            Refuse(problems, "name", $"Une ligne s'appelle déjà « {name} ».");
+        var plantMachines = await plant.GetMachinesAsync();
+        var known = plantMachines.Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string NameOf(string machineId) => plantMachines.FirstOrDefault(m => string.Equals(m.Id, machineId, StringComparison.OrdinalIgnoreCase))?.Name ?? machineId;
+        var chosen = machines.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (chosen.Count == 0)
+            Refuse(problems, "machines", "Choisissez au moins une machine.");
+        if (chosen.FirstOrDefault(m => !known.Contains(m)) is { } unknown)
+            Refuse(problems, "machines", $"Machine inconnue : {unknown}.");
+        foreach (var other in lines.Where(l => l.Id != id && l.IsActive))
+            if (chosen.FirstOrDefault(m => other.Machines.Contains(m, StringComparer.OrdinalIgnoreCase)) is { } taken)
+                Refuse(problems, "machines", $"{NameOf(taken)} est déjà dans la ligne « {other.Name} » : une machine n'est que dans une ligne.");
+        return (name, chosen);
     }
 
     private static string Describe(ProductionLine l) => $"{l.Name} : {string.Join(", ", l.Machines)}{(l.IsActive ? "" : " (inactive)")}";
@@ -280,43 +320,44 @@ public sealed class StaffService(IStaffStore store, IPlantReferential plant, IAu
 
     // ---------- internals ----------
 
-    private static void ApplyDraft(Employee employee, EmployeeDraft draft, IReadOnlyList<Employee> others)
+    private static void ApplyDraft(Employee employee, EmployeeDraft draft, IReadOnlyList<Employee> others, List<FieldProblem>? problems = null)
     {
         var name = string.Join(' ', (draft.FullName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
         if (name.Length < 3 || name.Length > MaxName)
-            throw new RuleViolationException($"Indiquez le nom et le prénom (3 à {MaxName} caractères).");
+            Refuse(problems, "name", $"Indiquez le nom et le prénom (3 à {MaxName} caractères).");
         var matricule = (draft.Matricule ?? "").Trim();
         if (matricule.Length > 20)
-            throw new RuleViolationException("Le matricule est limité à 20 caractères.");
+            Refuse(problems, "matricule", "Le matricule est limité à 20 caractères.");
         if (others.Any(o => string.Equals(o.FullName, name, StringComparison.CurrentCultureIgnoreCase)))
-            throw new RuleViolationException($"« {name} » existe déjà : ajoutez le prénom complet ou le matricule pour les distinguer.");
+            Refuse(problems, "name", $"« {name} » existe déjà : ajoutez le prénom complet ou le matricule pour les distinguer.");
         if (matricule.Length > 0 && others.Any(o => string.Equals(o.Matricule, matricule, StringComparison.OrdinalIgnoreCase)))
-            throw new RuleViolationException($"Le matricule {matricule} est déjà donné à un autre employé.");
+            Refuse(problems, "matricule", $"Le matricule {matricule} est déjà donné à un autre employé.");
         employee.FullName = name;
         employee.Matricule = matricule;
     }
 
-    private async Task<EmployeePosting> CheckPosting(PostingDraft d, int employeeId)
+    private async Task<EmployeePosting> CheckPosting(PostingDraft d, int employeeId, List<FieldProblem>? problems = null)
     {
         if (!plant.Teams.Contains(d.Team ?? "", StringComparer.OrdinalIgnoreCase))
-            throw new RuleViolationException("Choisissez l'équipe.");
-        var team = plant.Teams.First(t => string.Equals(t, d.Team, StringComparison.OrdinalIgnoreCase));
+            Refuse(problems, "team", "Choisissez l'équipe.");
+        var team = plant.Teams.FirstOrDefault(t => string.Equals(t, d.Team, StringComparison.OrdinalIgnoreCase)) ?? "";
         if (!StaffFunctions.All.Contains(d.Function))
-            throw new RuleViolationException("Choisissez la fonction.");
+            Refuse(problems, "function", "Choisissez la fonction.");
         if (d.ValidFrom.Year < 2020 || d.ValidFrom.Date > Now.Date.AddYears(1))
-            throw new RuleViolationException("Date d'effet invalide.");
+            Refuse(problems, "from", "Date d'effet invalide.");
         string? machine = null;
         int? lineId = null;
         if (StaffFunctions.HoldsMachine(d.Function))
         {
-            machine = (await plant.GetMachinesAsync()).FirstOrDefault(m => string.Equals(m.Id, d.MachineId, StringComparison.OrdinalIgnoreCase))?.Id
-                      ?? throw new RuleViolationException($"Un poste « {StaffFunctions.Label(d.Function)} » tient une machine : choisissez-la.");
+            machine = (await plant.GetMachinesAsync()).FirstOrDefault(m => string.Equals(m.Id, d.MachineId, StringComparison.OrdinalIgnoreCase))?.Id;
+            if (machine == null)
+                Refuse(problems, "post", $"Un poste « {StaffFunctions.Label(d.Function)} » tient une machine : choisissez-la.");
         }
         else if (StaffFunctions.HoldsLine(d.Function))
         {
-            var line = (await store.ListLinesAsync()).FirstOrDefault(l => l.Id == d.LineId && l.IsActive)
-                       ?? throw new RuleViolationException("Un chef d'équipe a la charge d'une ligne : choisissez-la (Personnel et lignes › Lignes).");
-            lineId = line.Id;
+            lineId = (await store.ListLinesAsync()).FirstOrDefault(l => l.Id == d.LineId && l.IsActive)?.Id;
+            if (lineId == null)
+                Refuse(problems, "post", "Un chef d'équipe a la charge d'une ligne : choisissez-la (Personnel et lignes › Lignes).");
         }
         return new EmployeePosting
         {
