@@ -1282,6 +1282,7 @@ table.cal { border-collapse: separate; border-spacing: 0; font-size: 12px; font-
 .spiga-root .t thead { z-index: 1; }
 .spiga-root .t thead th { background: var(--tile); }
 .spiga-root .scroll[data-fits] > .t > thead { position: sticky; top: var(--ctx-h); }
+.spiga-root dialog .scroll > .t > thead { position: sticky; top: 0; }
 .spiga-root .grid-wrap { overflow: auto; }
 .spiga-root .grid-wrap .t thead { position: sticky; top: 0; z-index: 2; }
 .spiga-root .grid-wrap .t thead tr.grid-filter th { padding-top: 0; padding-bottom: 6px; }

@@ -326,7 +326,8 @@ window.spigaShell = (function () {
     function fit(box) {
         var t = box && box.querySelector("table");
         if (!t || !box.clientWidth) return;
-        var fits = t.offsetWidth <= box.clientWidth + 1;
+        // In a window there is no page to scroll: the box keeps its own height.
+        var fits = !box.closest("dialog, [role=dialog]") && t.offsetWidth <= box.clientWidth + 1;
         if (fits !== box.hasAttribute("data-fits")) box.toggleAttribute("data-fits", fits);
         more(box);
     }

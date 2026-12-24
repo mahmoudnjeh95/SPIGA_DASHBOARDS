@@ -243,4 +243,45 @@ public sealed class RotationDateTests
         Assert.NotNull(mine.RotationNotice);
         Assert.Equal(day.AddDays(3), mine.SavedFrom);
     }
+
+    // The window « Paramètres modifiés entre-temps » and the journal.
+    [Fact]
+    public void Only_the_date_is_said_when_only_the_date_of_a_rotation_changed()
+    {
+        static (string Before, string After) Text(TeamRotationSettings a, TeamRotationSettings b) => SharedSettingsChanges.RotationText(a, b, a.TeamNames);
+        var saved = Changed().TeamRotation;
+        Assert.Equal(("", ""), Text(saved, Changed().TeamRotation));
+
+        // Another date for the last one.
+        var moved = Changed().TeamRotation;
+        moved.Earlier![0].Until = From.AddDays(1);
+        var text = Text(saved, moved);
+        Assert.EndsWith("10/12/2026", text.Before);
+        Assert.EndsWith("11/12/2026", text.After);
+        Assert.DoesNotContain("J1", text.Before + text.After);
+        Assert.DoesNotContain("jour 1", text.Before + text.After);
+
+        // Another day 1.
+        var shifted = Changed().TeamRotation;
+        shifted.RotationStartDate = saved.RotationStartDate.AddDays(2);
+        text = Text(saved, shifted);
+        Assert.StartsWith("jour 1 le ", text.Before);
+        Assert.NotEqual(text.Before, text.After);
+        Assert.DoesNotContain("J1", text.Before + text.After);
+
+        // The same teams from another day 1, as the page saves it: dates only.
+        var next = Changed().TeamRotation;
+        next.Earlier = next.EarlierBefore(From.AddDays(10));
+        next.RotationStartDate = next.RotationStartDate.AddDays(1);
+        text = Text(saved, next);
+        Assert.Contains("20/12/2026", text.After);
+        Assert.DoesNotContain("J1", text.Before + text.After);
+
+        // Other teams: they are written.
+        var other = Changed().TeamRotation;
+        other.Pattern = Always(2, 2, 2);
+        text = Text(saved, other);
+        Assert.Contains("J1 D/A/B", text.Before);
+        Assert.Contains("J1 C/C/C", text.After);
+    }
 }
