@@ -236,6 +236,15 @@ else
             }
         </div>
     }
+    @* The stop alert as a thin band (Paramètres > Affichage): in the page, not
+       over the slide, for as long as a stop has no cause. *@
+    @if (AlertAsBand && _alert is { Count: > 0 } band && !_picking)
+    {
+        <div class="dk-band" role="status">
+            <span class="dk-band-text"><b>@(band.Count == 1 ? "Arrêt sans cause" : $"{band.Count} arrêts sans cause")</b> @BandText(band)</span>
+            <button type="button" class="dk-alert-close" aria-label="Fermer" title="Fermer, jusqu'au prochain arrêt ou 30 min" @onclick="CloseBand">×</button>
+        </div>
+    }
     @if (_canEditNote && !Tv)
     {
         <div class="dk-note edit" role="note">
@@ -326,7 +335,7 @@ else
     @* Stop pop-up (kiosk: StopAlertPopup): the lines stopped with no cause
        yet. Comes up when a new one appears, then as a reminder every 30 min
        while any is left, and goes away after 20 s or a click. *@
-    @if (_alert is { Count: > 0 } alert && !_picking)
+    @if (!AlertAsBand && _alert is { Count: > 0 } alert && !_picking)
     {
         <div class="dk-alert" role="alert" @onclick="DismissAlert">
             <div class="dk-alert-head">
@@ -716,7 +725,7 @@ else
                     // Out of the way of the slide list; shown its full time once closed.
                     if (_picking)
                         _alertSince = Deck.Now;
-                    if (_alert != null && Deck.Now - _alertSince >= AlertShown)
+                    if (_alert != null && !AlertAsBand && Deck.Now - _alertSince >= AlertShown)
                         DismissAlert();
                     if (Tv)
                         ReadShift();
@@ -1032,6 +1041,9 @@ else
                 _alert = open;
                 _alertSince = _lastAlert = Deck.Now;
             }
+            // The band stays: its stops and durations follow.
+            else if (AlertAsBand && _alert != null)
+                _alert = open;
         }
         catch (Exception ex)
         {
@@ -1040,6 +1052,21 @@ else
     }
 
     private void DismissAlert() => _alert = null;
+
+    private bool AlertAsBand => Deck.Settings.WebStopAlert == SpigaDashboards.App.Models.StopAlertDisplay.Band;
+
+    private void CloseBand()
+    {
+        DismissAlert();
+        _lastAlert = Deck.Now; // the reminder counts from here
+    }
+
+    // « Peseuse CC01, 12 min · Peseuse PC02, 1 h 05 · + 2 autres »: the longest first.
+    private const int BandStops = 3;
+
+    private string BandText(List<SpigaDashboards.App.Models.OngoingStop> stops)
+        => string.Join(" · ", stops.Take(BandStops).Select(s => $"{NameOf(s.MachineId)}, {s.DurationText}"))
+           + (stops.Count - BandStops is var more and > 0 ? $" · + {Spiga.Core.Plural.Of(more, "autre", "autres")}" : "");
 
     // The document of the screens (PDF, image or text, ScreenDocumentService)
     // adds the document slide to the deck. « Document »: imported from here

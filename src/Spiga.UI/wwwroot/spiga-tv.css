@@ -215,6 +215,8 @@
 .tv-fit .dk-alert-row b { font-size: 36px; line-height: 1.1; }
 .tv-fit .dk-alert-row small, .tv-fit .dk-alert-more { font-size: 28px; opacity: 1; }
 .tv-fit .dk-alert-row > span { font-size: 44px; white-space: nowrap; }
+.tv-fit .dk-band { font-size: 28px; line-height: 1.2; padding: 6px 10px 6px 20px; gap: 20px; }
+.tv-fit .dk-band-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-fit .dk-alert-close { width: 48px; height: 48px; font-size: 32px; }
 
 /* The figures of the tiles on one line, whatever the label above takes. */

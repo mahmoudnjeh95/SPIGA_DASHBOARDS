@@ -350,9 +350,21 @@ public class AppSettings
     // minutes is listed as a stop (Arrets window / printed sheet).
     public int StopThresholdMinutes { get; set; } = 5;
 
-    // Stop pop-up of the web dashboard and TV screen (Paramètres > Affichage),
-    // shared: off = on none of them.
-    public bool ShowWebStopAlerts { get; set; } = true;
+    // Alert of the stops with no cause on the web dashboard and TV screen
+    // (Paramètres > Affichage), shared: how it is shown, or not at all.
+    public StopAlertDisplay WebStopAlert { get; set; } = StopAlertDisplay.Window;
+
+    // The same as the older versions know it, on or off (their settings.json
+    // and their shared copy): follows WebStopAlert, never set apart from it.
+    public bool ShowWebStopAlerts
+    {
+        get => WebStopAlert != StopAlertDisplay.Hidden;
+        set
+        {
+            if (value != ShowWebStopAlerts)
+                WebStopAlert = value ? StopAlertDisplay.Window : StopAlertDisplay.Hidden;
+        }
+    }
 
     // Stop pop-up (lines stopped with no cause yet), on this PC only: shown
     // or not, and where it was dragged to, as an offset from its place at the

@@ -596,7 +596,23 @@ else
         </div>
 
         <h3 class="pe-sub">Alerte des arrêts (tableau de bord web et écran TV)</h3>
-        <label class="check"><input type="checkbox" @bind="Editor.ShowWebStopAlerts" /> Afficher l'alerte des arrêts sans cause (fenêtre rouge) sur tous les écrans web</label>
+        <div class="form">
+            <div class="f">
+                <label for="se-alert">Arrêts sans cause, sur tous les écrans web</label>
+                <select id="se-alert" @bind="Editor.WebStopAlert">
+                    @foreach (var display in StopAlertDisplays.All)
+                    {
+                        <option value="@display">@StopAlertDisplays.Label(display)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <p class="nd">@(Editor.WebStopAlert switch
+        {
+            StopAlertDisplay.Band => "Une ligne au-dessus de la diapositive, qui reste entière. Elle reste tant qu'un arrêt n'a pas de cause.",
+            StopAlertDisplay.Hidden => "Rien n'est affiché. Les arrêts à qualifier restent visibles dans Maintenance.",
+            _ => "Fenêtre rouge en bas à droite, sur une partie de la diapositive. Elle se ferme seule après 20 s et revient pour un nouvel arrêt, ou toutes les 30 min.",
+        })</p>
 
         <h3 class="pe-sub">Diapositives : ordre, affichage et durée</h3>
         <div class="segs" role="group" aria-label="Rotation" style="margin-bottom:8px">
