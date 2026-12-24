@@ -4,6 +4,7 @@
 @inject AttendanceService Attendance
 @inject StaffService Staff
 @inject PlantData Plant
+@inject IJSRuntime JS
 
 @* The chef de conditionnement's pointage: his team's sheet of a poste of
    yesterday or today. Each row comes with the poste's hours: one tap on ✓
@@ -111,7 +112,7 @@
                     Absent: s.Lines.Count(l => l.Status == LineStatus.Absent), Exceptions: s.Lines.Count(l => IsException(s, l)));
                 <div class="pt-tools">
                     <div class="segs" role="group" aria-label="Afficher">
-                        <button type="button" class="seg @(_show == 0 ? "on" : "")" @onclick="() => _show = 0">Tous (@counts.All)</button>
+                        <button type="button" class="seg @(_show == 0 ? "on" : "")" @ref="_showAll" @onclick="() => _show = 0">Tous (@counts.All)</button>
                         <button type="button" class="seg @(_show == 1 ? "on" : "")" @onclick="() => _show = 1">À confirmer (@counts.Pending)</button>
                         <button type="button" class="seg @(_show == 2 ? "on" : "")" @onclick="() => _show = 2">Absents (@counts.Absent)</button>
                         <button type="button" class="seg @(_show == 3 ? "on" : "")" @onclick="() => _show = 3"
@@ -153,7 +154,7 @@
                                     continue;
                                 var pending = group.Where(l => l.Status == LineStatus.AConfirmer).ToList();
                                 var mine = pending.Where(Touch).ToList();
-                                <tr class="pt-group">
+                                <tr class="pt-group" @key="title">
                                     <td colspan="4">
                                         <b>@title</b>
                                         <small>@Plural.Of(group.Count, "personne")@(pending.Count > 0 ? $" · {pending.Count} à confirmer" : "")</small>
@@ -168,7 +169,8 @@
                                 {
                                     var rowProblems = problems.Where(p => p.EmployeeId == l.EmployeeId).ToList();
                                     var rowEditable = editable && Touch(l);
-                                    <tr class="pt-@(l.Status.ToString().ToLowerInvariant()) @(rowProblems.Count > 0 ? "pt-bad" : "")">
+                                    @* Keyed: a row keeps its own buttons when others go (FocusRow). *@
+                                    <tr @key="l" class="pt-@(l.Status.ToString().ToLowerInvariant()) @(rowProblems.Count > 0 ? "pt-bad" : "")">
                                         <td>
                                             @l.FullName
                                             @if (l.IsRenfort)
@@ -218,7 +220,7 @@
                                             }
                                             else if (rowEditable)
                                             {
-                                                <button type="button" class="pt-ok @(l.Status == LineStatus.Present ? "on" : "")" title="Présent aux heures indiquées"
+                                                <button type="button" class="pt-ok @(l.Status == LineStatus.Present ? "on" : "")" title="Présent aux heures indiquées" @ref="_presentButtons[l.EmployeeId]"
                                                         @onclick="() => SetPresent(l)">✓ Présent</button>
                                                 <select class="pt-abs @(l.Status == LineStatus.Absent ? "on" : "")" aria-label="Absence de @l.FullName"
                                                         value="@(l.Status == LineStatus.Absent ? l.Absence?.ToString() : "")" @onchange="e => SetAbsent(l, e.Value?.ToString())">
@@ -239,7 +241,7 @@
                                                 else if (l.PermutationId == null && !_correcting)
                                                 {
                                                     <button type="button" class="link" title="Échanger son poste du jour avec une personne d'une autre équipe"
-                                                            @onclick="() => OpenPermuteAsync(l)">Permuter…</button>
+                                                            @ref="_permButtons[l.EmployeeId]" @onclick="e => OpenPermuteAsync(l, e)">Permuter…</button>
                                                 }
                                             }
                                             else
@@ -291,20 +293,20 @@
                                                 {
                                                     @if (rowEditable && _editTimes == l.EmployeeId)
                                                     {
-                                                        <div class="pt-times">
+                                                        <div class="pt-times" tabindex="-1" @ref="_timesBox">
                                                             @{ var (earliest, latest) = Window(s, l); }
                                                             <TimePicker Label="Entrée" Value="l.EntryAt" ValueChanged="t => SetEntry(l, t)"
                                                                         Min="earliest" Max="latest" />
                                                             <b>→</b>
                                                             <TimePicker Label="Sortie" Value="l.ExitAt" ValueChanged="t => SetExit(l, t)"
                                                                         Min="earliest" Max="latest" />
-                                                            <button type="button" class="bar small" @onclick="() => _editTimes = null">OK</button>
+                                                            <button type="button" class="bar small" @onclick="() => CloseTimes(l)">OK</button>
                                                         </div>
                                                     }
                                                     else if (rowEditable)
                                                     {
                                                         <button type="button" class="pt-hours @(l.EntryAt != s.Start || l.ExitAt != s.End ? "chg" : "")"
-                                                                title="Changer l'heure d'entrée ou de sortie" @onclick="() => _editTimes = l.EmployeeId">
+                                                                title="Changer l'heure d'entrée ou de sortie" @ref="_hoursButtons[l.EmployeeId]" @onclick="e => OpenTimes(l, e)">
                                                             @l.EntryAt?.ToString("HH:mm") – @l.ExitAt?.ToString("HH:mm") <span aria-hidden="true">✎</span>
                                                         </button>
                                                     }
@@ -367,10 +369,10 @@
                 <div class="pt-add">
                     @* The other teams side by side, one column each: a plain select
                        can only stack them. *@
-                    <div class="f pt-pick" @onkeydown="@(e => { if (e.Key == "Escape") _pickOpen = false; })">
+                    <div class="f pt-pick" @onkeydown="@(e => { if (e.Key == "Escape") ClosePick(); })">
                         <label for="pt-renfort">Ajouter un renfort (autre équipe)</label>
-                        <button type="button" id="pt-renfort" class="pt-pick-btn @(_pickOpen ? "open" : "")" aria-expanded="@(_pickOpen ? "true" : "false")"
-                                @onclick="() => { _pickOpen = !_pickOpen; _pickFilter = string.Empty; }">
+                        <button type="button" id="pt-renfort" class="pt-pick-btn @(_pickOpen ? "open" : "")" aria-expanded="@(_pickOpen ? "true" : "false")" @ref="_pickButton"
+                                @onclick="TogglePick">
                             <span>@(_candidates.FirstOrDefault(c => c.Employee.Id == _renfort) is { Employee: not null } sel
                                     ? $"{sel.Employee.FullName} · {sel.Posting.Team}"
                                     : "Choisir une personne…")</span>
@@ -378,9 +380,9 @@
                         </button>
                         @if (_pickOpen)
                         {
-                            <div class="pt-pick-shade" @onclick="() => _pickOpen = false"></div>
-                            <div class="pt-pick-panel" role="dialog" aria-label="Choisir un renfort">
-                                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom"
+                            <div class="pt-pick-shade" @onclick="ClosePick"></div>
+                            <div class="pt-pick-panel" role="dialog" aria-label="Choisir un renfort" tabindex="-1" @ref="_pickPanel">
+                                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom" @ref="_pickFind"
                                        @bind="_pickFilter" @bind:event="oninput" />
                                 <div class="pt-pick-cols">
                                     @foreach (var team in _candidates.GroupBy(c => c.Posting.Team).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
@@ -395,7 +397,7 @@
                                                 var id = c.Employee.Id;
                                                 <button type="button" class="pt-pick-item @(id == _renfort ? "on" : "")" disabled="@(refusal != null)"
                                                         title="@($"{team.Key} · {StaffFunctions.Label(c.Posting.Function)}{(refusal != null ? " — " + refusal : "")}")"
-                                                        @onclick="() => { _renfort = id; _pickOpen = false; }">
+                                                        @onclick="() => { _renfort = id; ClosePick(); }">
                                                     <b>@c.Employee.FullName</b>
                                                     <small>@StaffFunctions.Label(c.Posting.Function)@(refusal != null ? " — " + RefusalShort(c.Employee.Id) : "")</small>
                                                 </button>
@@ -417,7 +419,7 @@
             @if (editable || CanCorrectNow)
             {
                 var blocking = AttendanceService.Problems(s, validating: true).Concat(overtimeProblems).ToList();
-                <div class="savebar pt-save">
+                <div class="savebar pt-save" tabindex="-1" @ref="_saveBar">
                     @if (_correcting)
                     {
                         <div class="f" style="flex:1 1 320px">
@@ -685,11 +687,11 @@
     private AttendancePermutation? SwapOf(AttendanceLine l)
         => l.PermutationId is { } id ? _swaps.FirstOrDefault(p => p.Id == id) : null;
 
-    private async Task OpenPermuteAsync(AttendanceLine l)
+    private async Task OpenPermuteAsync(AttendanceLine l, MouseEventArgs e)
     {
         if (_permFor == l.EmployeeId)
         {
-            _permFor = null;
+            ClosePermute();
             return;
         }
         _permFor = l.EmployeeId;
@@ -698,11 +700,136 @@
         _permRefusal = null;
         _permCandidates = Array.Empty<AttendanceService.PermutationCandidate>();
         if (Dirty)
-        {
             _permRefusal = "Enregistrez d'abord la feuille : la permutation est enregistrée tout de suite et recharge la feuille.";
+        else
+            await Run(async () => (_permRefusal, _permCandidates) = await Attendance.PermutationCandidatesAsync(Actor, _sheet!, l.EmployeeId));
+        // Once read: a refusal takes the place of the search field.
+        if (_permFor == l.EmployeeId)
+            FocusInto(e, () => _permPanel, () => _permRefusal == null ? _permFind : _permClose);
+    }
+
+    private void ClosePermute()
+    {
+        if (_permFor is not { } id)
+            return;
+        _permFor = null;
+        FocusRow(_permButtons, id);
+    }
+
+    // Échap: a name being searched is not lost without a word.
+    private async Task PermKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape")
+            return;
+        if (_permRefusal == null && _permFilter.Trim().Length > 0
+            && !await ConfirmAsync("Fermer la permutation ?", $"La recherche « {_permFilter.Trim()} » sera effacée. Rien n'a été permuté.", yes: "Fermer", danger: false))
+            return;
+        ClosePermute();
+    }
+
+    // ---------- where the keyboard goes ----------
+
+    // What opens in the sheet replaces or adds elements around the one that
+    // had the focus: it is sent into what opened, then back to the button of
+    // the row. Done once the page shows the change.
+    private readonly Dictionary<int, ElementReference> _hoursButtons = new(), _permButtons = new(), _presentButtons = new();
+    private ElementReference _timesBox, _permPanel, _permFind, _permClose, _pickButton, _pickPanel, _pickFind, _saveBar, _showAll;
+    private Func<Task>? _focusNext;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        if (_focusNext is not { } focus)
+            return;
+        _focusNext = null;
+        await focus();
+    }
+
+    // From the keyboard (a click without a pointer has no count): its first
+    // field. From the mouse or a finger: the panel itself, enough for Échap
+    // and Tab, without bringing up the keyboard of a tablet.
+    private void FocusInto(MouseEventArgs e, Func<ElementReference> box, Func<ElementReference>? field = null)
+        => _focusNext = async () =>
+        {
+            if (e.Detail > 0)
+                await FocusAsync(box(), stay: true);
+            else if (field != null)
+                await FocusAsync(field());
+            else
+                await JS.InvokeVoidAsync("spigaShell.reveal", box());
+        };
+
+    // The button that opened it; else another one of the row, else the
+    // nearest row still shown.
+    private void FocusRow(Dictionary<int, ElementReference> buttons, int employeeId)
+        => _focusNext = async () =>
+        {
+            if (_sheet is not { } s)
+                return;
+            var rows = Groups(s).SelectMany(g => g.Lines).Select(l => l.EmployeeId).ToList();
+            var at = rows.IndexOf(employeeId);
+            foreach (var id in rows.Select((id, i) => (id, Far: Math.Abs(i - at))).OrderBy(x => x.Far).Select(x => x.id).Prepend(employeeId))
+                foreach (var kind in new[] { buttons, _hoursButtons, _permButtons, _presentButtons }.Distinct())
+                    if (kind.TryGetValue(id, out var button))
+                    {
+                        if (await FocusAsync(button))
+                            return;
+                        // Gone from the page: its row is not shown, or without it.
+                        kind.Remove(id);
+                    }
+            await FocusAsync(_showAll);
+        };
+
+    // False: the element is no longer in the page.
+    private static async Task<bool> FocusAsync(ElementReference element, bool stay = false)
+    {
+        if (element.Context == null)
+            return false;
+        try
+        {
+            await element.FocusAsync(preventScroll: stay);
+            return true;
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException)
+        {
+            return true;
+        }
+    }
+
+    private void OpenTimes(AttendanceLine l, MouseEventArgs e)
+    {
+        _editTimes = l.EmployeeId;
+        FocusInto(e, () => _timesBox);
+    }
+
+    private void CloseTimes(AttendanceLine l)
+    {
+        _editTimes = null;
+        FocusRow(_hoursButtons, l.EmployeeId);
+    }
+
+    private void TogglePick(MouseEventArgs e)
+    {
+        if (_pickOpen)
+        {
+            ClosePick();
             return;
         }
-        await Run(async () => (_permRefusal, _permCandidates) = await Attendance.PermutationCandidatesAsync(Actor, _sheet!, l.EmployeeId));
+        _pickOpen = true;
+        _pickFilter = string.Empty;
+        FocusInto(e, () => _pickPanel, () => _pickFind);
+    }
+
+    private void ClosePick()
+    {
+        if (!_pickOpen)
+            return;
+        _pickOpen = false;
+        _focusNext = () => FocusAsync(_pickButton);
     }
 
     private async Task PermuteAsync(AttendanceLine l, AttendanceService.PermutationCandidate c)
@@ -712,6 +839,7 @@
             return;
         var message = $"Permutation enregistrée : {done!.Describe()}. {c.Employee.FullName} est ajouté en renfort, à confirmer.";
         await LoadAsync();
+        FocusRow(_permButtons, l.EmployeeId);
         Done(message, () => CancelSwapNowAsync(done));
     }
 
@@ -744,14 +872,14 @@
 
     private RenderFragment PermutePanel(AttendanceLine l) => __builder =>
     {
-        <div class="pt-pick-panel pt-perm">
+        <div class="pt-pick-panel pt-perm" tabindex="-1" @ref="_permPanel" @onkeydown="PermKeyAsync">
             <div class="pt-perm-head">
                 <b>Permuter @l.FullName avec…</b>
                 <small>
                     une personne d'une autre équipe qui travaille un autre poste le @_sheet!.ProductionDate.ToString("dd/MM") :
                     chacun fait le poste de l'autre. Enregistrée tout de suite, sur les deux feuilles.
                 </small>
-                <button type="button" class="link" @onclick="() => _permFor = null">Fermer</button>
+                <button type="button" class="link" @ref="_permClose" @onclick="ClosePermute">Fermer</button>
             </div>
             @if (_permRefusal != null)
             {
@@ -768,7 +896,7 @@
                         <button type="button" class="link" @onclick="() => _permAll = !_permAll">@(_permAll ? "Masquer les impossibles" : $"Voir aussi les {refused.Count} impossibles")</button>
                     </p>
                 }
-                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom"
+                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom" @ref="_permFind"
                        @bind="_permFilter" @bind:event="oninput" />
                 <div class="pt-pick-cols">
                     @foreach (var team in _permCandidates.GroupBy(c => c.Posting.Team).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
@@ -825,7 +953,8 @@
 
     private bool Visible(AttendanceSheet s, AttendanceLine l, IReadOnlyList<(int EmployeeId, string Message)> problems) => _show switch
     {
-        1 => l.Status == LineStatus.AConfirmer || problems.Any(p => p.EmployeeId == l.EmployeeId),
+        // Choosing an hour confirms the person: his row stays until « OK ».
+        1 => l.Status == LineStatus.AConfirmer || _editTimes == l.EmployeeId || problems.Any(p => p.EmployeeId == l.EmployeeId),
         2 => l.Status == LineStatus.Absent,
         3 => IsException(s, l) || _editTimes == l.EmployeeId || _assignFor == l.EmployeeId,
         _ => true,
@@ -1208,7 +1337,15 @@
             Error = message;
             if (_book != null && _book.Problems(_sheet).Count > 0)
                 _show = 1;
+            return ok;
         }
+        // The sheet was drawn again, and « Enregistrer » is greyed: the bar
+        // it is in, or the list when a validated sheet has none.
+        _focusNext = async () =>
+        {
+            if (!await FocusAsync(_saveBar, stay: true))
+                await FocusAsync(_showAll, stay: true);
+        };
         return ok;
     }
 }
