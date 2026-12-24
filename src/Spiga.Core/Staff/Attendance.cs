@@ -86,6 +86,19 @@ public sealed class AttendanceLine
 
     public AttendanceLine Clone() => (AttendanceLine)MemberwiseClone();
 
+    // What is typed on the sheet for this person.
+    public bool SameEntry(AttendanceLine o)
+        => (Status, Absence, EntryAt, ExitAt, MachineId, LineId) == (o.Status, o.Absence, o.EntryAt, o.ExitAt, o.MachineId, o.LineId)
+           && (ReplacesEmployeeId, ActingFunction, ActingMachineId, ActingLineId, ActingFrom)
+           == (o.ReplacesEmployeeId, o.ActingFunction, o.ActingMachineId, o.ActingLineId, o.ActingFrom);
+
+    public void TakeEntry(AttendanceLine o)
+    {
+        (Status, Absence, EntryAt, ExitAt, MachineId, LineId) = (o.Status, o.Absence, o.EntryAt, o.ExitAt, o.MachineId, o.LineId);
+        (ReplacesEmployeeId, ActingFunction, ActingMachineId, ActingLineId, ActingFrom)
+            = (o.ReplacesEmployeeId, o.ActingFunction, o.ActingMachineId, o.ActingLineId, o.ActingFrom);
+    }
+
     public string Describe() => Status switch
     {
         LineStatus.Present => $"présent {EntryAt:HH:mm}–{ExitAt:HH:mm}"
@@ -125,6 +138,21 @@ public sealed class AttendanceSheet
         var copy = (AttendanceSheet)MemberwiseClone();
         copy.Lines = Lines.Select(l => l.Clone()).ToList();
         return copy;
+    }
+
+    // A save answered while this copy stayed open and perhaps went on being
+    // changed: `sent` is what was given to it, `saved` what it stored. Takes
+    // the identity and the version, and the rows not touched since; a row
+    // changed meanwhile keeps what was typed. The rows stay the same objects:
+    // the screen holds them.
+    public void Adopt(AttendanceSheet saved, AttendanceSheet sent)
+    {
+        (Id, Version, Status) = (saved.Id, saved.Version, saved.Status);
+        (CreatedBy, CreatedAt, UpdatedBy, UpdatedAt) = (saved.CreatedBy, saved.CreatedAt, saved.UpdatedBy, saved.UpdatedAt);
+        foreach (var l in Lines)
+            if (saved.Lines.FirstOrDefault(x => x.EmployeeId == l.EmployeeId) is { } now
+                && sent.Lines.FirstOrDefault(x => x.EmployeeId == l.EmployeeId) is { } was && l.SameEntry(was))
+                l.TakeEntry(now);
     }
 
     public string Summary()

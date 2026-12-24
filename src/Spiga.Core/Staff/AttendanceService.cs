@@ -501,7 +501,48 @@ public sealed class AttendanceService(
     // validate: the chef validates the sheet (every row confirmed). A
     // validated sheet stays validated; changing it is a correction, with a
     // reason.
-    public async Task<AttendanceSheet> SaveAsync(Actor actor, AttendanceSheet draft, bool validate, string? correctionReason)
+    public Task<AttendanceSheet> SaveAsync(Actor actor, AttendanceSheet draft, bool validate, string? correctionReason)
+        => SaveAsync(actor, draft, validate, correctionReason, auto: false);
+
+    // Saved: the draft as stored. Else why not, in words; Stop: trying again
+    // is of no use, someone else changed or validated the sheet.
+    public sealed record AutoSave(AttendanceSheet? Saved, string Problem = "", bool Stop = false);
+
+    // The draft saved by the screen itself, that nobody asked for. Same
+    // checks as « Enregistrer », and less: never validates, never touches a
+    // validated sheet, never writes over a version it has not read, never
+    // changes another team's sheet (a transfer waits for « Enregistrer »).
+    // Changes nothing in `draft`.
+    public async Task<AutoSave> AutoSaveAsync(Actor actor, AttendanceSheet draft)
+    {
+        if (await OvertakenAsync(draft) is { } why)
+            return new(null, why, Stop: true);
+        try
+        {
+            return new(await SaveAsync(actor, draft, validate: false, null, auto: true));
+        }
+        catch (Exception ex) when (ex is RuleViolationException or AccessDeniedException)
+        {
+            // Overtaken between the two.
+            return await OvertakenAsync(draft) is { } late ? new(null, late, Stop: true) : new(null, ex.Message);
+        }
+    }
+
+    // Who changed the sheet since `draft` was read; null = nobody.
+    private async Task<string?> OvertakenAsync(AttendanceSheet draft)
+    {
+        var stored = await store.FindAsync(draft.ProductionDate.Date, draft.ShiftId, draft.Team);
+        if (stored == null)
+            return draft.IsNew ? null : "La feuille n'existe plus.";
+        if (stored.Id == draft.Id && stored.Version == draft.Version && stored.Status == SheetStatus.Brouillon)
+            return null;
+        var last = (await store.ListRevisionsAsync(stored.Id)).LastOrDefault();
+        var by = last?.UserLogin ?? stored.UpdatedBy ?? stored.CreatedBy;
+        var at = last?.At ?? stored.UpdatedAt ?? stored.CreatedAt;
+        return $"{by} a {(stored.Status == SheetStatus.Validee ? "validé" : "modifié")} cette feuille à {at:HH:mm}.";
+    }
+
+    private async Task<AttendanceSheet> SaveAsync(Actor actor, AttendanceSheet draft, bool validate, string? correctionReason, bool auto)
     {
         var stored = draft.IsNew ? null : await store.GetAsync(draft.Id) ?? throw new RuleViolationException("Feuille introuvable (supprimée entre-temps ?).");
         if (stored == null && await store.FindAsync(draft.ProductionDate.Date, draft.ShiftId, draft.Team) != null)
@@ -513,6 +554,8 @@ public sealed class AttendanceService(
             throw new RuleViolationException("Le roulement des équipes a changé pour ce poste : rechargez la feuille.");
 
         var correcting = stored?.Status == SheetStatus.Validee;
+        if (auto && correcting)
+            throw Changed();
         var permission = correcting ? Perm.PointageCorriger : Perm.PointageSaisir;
         actor.Demand(permission);
         if (!actor.AllowsTeam(permission, team))
@@ -559,8 +602,11 @@ public sealed class AttendanceService(
         await CheckRowsAsync(actor, stored ?? draft, stored, sheet);
         await TransferredAwayAsync(sheet);
         await CheckAsync(sheet, sheet.Status == SheetStatus.Validee);
+        if (auto && await TransfersAsync(sheet, stored) is { Count: > 0 } moved)
+            throw new RuleViolationException($"Elle change aussi la feuille de {string.Join(" et de ", moved.Select(m => m.Before.Team).Distinct())} : enregistrez-la vous-même.");
 
-        var action = correcting ? AuditActions.SheetCorrected : sheet.Status == SheetStatus.Validee ? AuditActions.SheetValidated : AuditActions.SheetSaved;
+        var action = correcting ? AuditActions.SheetCorrected : sheet.Status == SheetStatus.Validee ? AuditActions.SheetValidated
+            : auto ? AuditActions.SheetAutoSaved : AuditActions.SheetSaved;
         var changes = Diff(stored, sheet);
         if (stored != null && changes.Count == 0 && stored.Status == sheet.Status)
             return stored;
@@ -647,36 +693,11 @@ public sealed class AttendanceService(
     // transferred there = absent again with the code he had.
     private async Task SyncTransfersAsync(Actor actor, AttendanceSheet sheet, AttendanceSheet? stored)
     {
-        var present = sheet.Lines.Where(l => l.Status == LineStatus.Present).Select(l => l.EmployeeId).ToHashSet();
-        var concerned = present.Concat(stored?.Lines.Where(l => l.Status == LineStatus.Present).Select(l => l.EmployeeId) ?? Array.Empty<int>()).ToHashSet();
-        if (concerned.Count == 0)
-            return;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var others = await SameDayAsync(sheet);
             var conflict = false;
-            foreach (var other in others.Where(o => o.Lines.Any(l => concerned.Contains(l.EmployeeId))))
+            foreach (var (other, copy, changes) in await TransfersAsync(sheet, stored))
             {
-                var copy = other.Clone();
-                var changes = new List<string>();
-                foreach (var l in copy.Lines.Where(l => concerned.Contains(l.EmployeeId)))
-                {
-                    if (l.Status == LineStatus.Absent && l.Absence is { } was && TransferCodes.Contains(was) && present.Contains(l.EmployeeId))
-                    {
-                        l.Status = LineStatus.Ailleurs;
-                        l.EntryAt = l.ExitAt = null;
-                        ClearActingOf(l);
-                        changes.Add(Moved(l, was, sheet));
-                    }
-                    else if (l.Status == LineStatus.Ailleurs && l.Absence is { } code && !present.Contains(l.EmployeeId)
-                             && PresentIn(others.Where(o => o.Id != other.Id), l.EmployeeId) == null)
-                    {
-                        l.Status = LineStatus.Absent;
-                        changes.Add($"{l.FullName} : transfert au poste {Shifts.Label(sheet.ShiftId)} · {sheet.Team} annulé → {code} ({AbsenceCodes.Label(code)})");
-                    }
-                }
-                if (changes.Count == 0)
-                    continue;
                 copy.Version = other.Version + 1;
                 copy.UpdatedBy = actor.Login;
                 copy.UpdatedAt = Now;
@@ -700,6 +721,42 @@ public sealed class AttendanceService(
             if (!conflict)
                 return;
         }
+    }
+
+    // The other sheets of the day that saving `sheet` changes: as they are,
+    // as they become, and what changes in words.
+    private async Task<List<(AttendanceSheet Before, AttendanceSheet After, List<string> Changes)>> TransfersAsync(AttendanceSheet sheet, AttendanceSheet? stored)
+    {
+        var result = new List<(AttendanceSheet, AttendanceSheet, List<string>)>();
+        var present = sheet.Lines.Where(l => l.Status == LineStatus.Present).Select(l => l.EmployeeId).ToHashSet();
+        var concerned = present.Concat(stored?.Lines.Where(l => l.Status == LineStatus.Present).Select(l => l.EmployeeId) ?? Array.Empty<int>()).ToHashSet();
+        if (concerned.Count == 0)
+            return result;
+        var others = await SameDayAsync(sheet);
+        foreach (var other in others.Where(o => o.Lines.Any(l => concerned.Contains(l.EmployeeId))))
+        {
+            var copy = other.Clone();
+            var changes = new List<string>();
+            foreach (var l in copy.Lines.Where(l => concerned.Contains(l.EmployeeId)))
+            {
+                if (l.Status == LineStatus.Absent && l.Absence is { } was && TransferCodes.Contains(was) && present.Contains(l.EmployeeId))
+                {
+                    l.Status = LineStatus.Ailleurs;
+                    l.EntryAt = l.ExitAt = null;
+                    ClearActingOf(l);
+                    changes.Add(Moved(l, was, sheet));
+                }
+                else if (l.Status == LineStatus.Ailleurs && l.Absence is { } code && !present.Contains(l.EmployeeId)
+                         && PresentIn(others.Where(o => o.Id != other.Id), l.EmployeeId) == null)
+                {
+                    l.Status = LineStatus.Absent;
+                    changes.Add($"{l.FullName} : transfert au poste {Shifts.Label(sheet.ShiftId)} · {sheet.Team} annulé → {code} ({AbsenceCodes.Label(code)})");
+                }
+            }
+            if (changes.Count > 0)
+                result.Add((other, copy, changes));
+        }
+        return result;
     }
 
     // People pointed "accident de travail" on another poste of the day: not

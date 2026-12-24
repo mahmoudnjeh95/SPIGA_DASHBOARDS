@@ -67,6 +67,7 @@ public static class AuditActions
     public const string LineSaved = "Ligne enregistrée";
     public const string LineDeleted = "Ligne supprimée";
     public const string SheetSaved = "Pointage enregistré";
+    public const string SheetAutoSaved = "Pointage enregistré automatiquement";
     public const string SheetValidated = "Pointage validé";
     public const string SheetCorrected = "Pointage validé corrigé";
     public const string SheetTransfer = "Pointage : transfert de poste";
