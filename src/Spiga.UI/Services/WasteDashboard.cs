@@ -9,7 +9,7 @@ namespace Spiga.UI.Services;
 // A machine narrows to packaging waste: product waste has no machine.
 public sealed record WasteFilter(
     DateTime From, DateTime To, string? Sector = null, string? MachineId = null, string? Team = null, int? ShiftId = null,
-    bool ValidatedOnly = false);
+    bool ValidatedOnly = false, string? Reason = null);
 
 // Waste of one day / machine / sector / team / poste / reason, beside the
 // production packed there (production is 0 where it does not apply).
@@ -36,6 +36,32 @@ public static class WastePercent
     // Same formula as the Vue d'ensemble tile: waste / (packed + waste).
     public static double? Of(double wasteKg, double productionKg)
         => productionKg > 0 ? wasteKg / (productionKg + wasteKg) * 100 : null;
+
+    // The same share said in kg per tonne: 0,014 % is 0,14 kg/t, a figure one
+    // can picture. Never fewer than two significant digits under 10 kg/t.
+    public static string PerTonne(double? percent)
+        => percent is { } p
+            ? (p * 10).ToString((p * 10) switch { >= 100 => "N0", >= 10 => "N1", >= 0.1 or <= 0 => "N2", _ => "N3" }, Fmt.French) + Fmt.Nbsp + "kg/t"
+            : Fmt.Missing;
+}
+
+// The same figures over as many days just before, with the same filters.
+public sealed record WastePrevious(DateTime First, DateTime Last, WasteGroup Total)
+{
+    public int Days => (Last - First).Days + 1;
+
+    public string Label => (Days == 1 ? "la veille (" : $"les {Days} jours précédents ({First:dd/MM} au ") + $"{Last:dd/MM})";
+
+    // « 2,51 kg/t contre 2,10 (+19 %) ». Rates, not weights: a day still going
+    // on compares with a whole one. Null when one of the two is unknown.
+    public static string? Compare(double? now, double? before)
+    {
+        if (now is not { } n || before is not { } b)
+            return null;
+        var change = b > 0 ? Math.Round((n - b) / b * 100) : (double?)null;
+        var said = change switch { null => "", 0 => " (stable)", > 0 => $" (+{change.Value.ToString("N0", Fmt.French)}{Fmt.Nbsp}%)", _ => $" (−{(-change.Value).ToString("N0", Fmt.French)}{Fmt.Nbsp}%)" };
+        return $"{WastePercent.PerTonne(n)} contre {WastePercent.PerTonne(b)}{said}";
+    }
 }
 
 public sealed class WasteReport
@@ -67,6 +93,15 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
     public static readonly string View = Perm.View(Modules.Dechets);
     private const int LatestCount = 20;
 
+    // Null when the production of those days cannot be read: no rate to compare.
+    public async Task<WastePrevious?> PreviousAsync(Actor actor, WasteFilter f)
+    {
+        var before = f with { From = f.From - (f.To - f.From), To = f.From };
+        var report = await LoadAsync(actor, before);
+        return report.ProductionError == null && report.Total.ProductionKg > 0
+            ? new WastePrevious(before.From.Date, before.To.AddDays(-1).Date, report.Total) : null;
+    }
+
     public async Task<WasteReport> LoadAsync(Actor actor, WasteFilter f)
     {
         actor.Demand(View);
@@ -77,6 +112,7 @@ public sealed class WasteDashboard(PlantData plant, WasteService waste)
             .Where(e => f.MachineId == null || e.MachineId == f.MachineId)
             .Where(e => f.Team == null || e.Team == f.Team)
             .Where(e => f.ShiftId == null || e.ShiftId == f.ShiftId)
+            .Where(e => f.Reason == null || e.Reason == f.Reason)
             .Where(e => !f.ValidatedOnly || e.Status == WasteStatus.Validee)
             .ToList();
 

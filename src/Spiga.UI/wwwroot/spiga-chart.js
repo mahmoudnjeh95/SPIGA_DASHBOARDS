@@ -591,6 +591,25 @@ window.spigaChart = (function () {
             live.add(el);
             if (window.spigaTvFit && onTv(el, el.__spSpec)) window.spigaTvFit.refit();
         },
+        // SpigaChart.OnPick: a click anywhere in the column of a label, so that
+        // a very short bar can be chosen too. A double click enlarges instead.
+        pick: function (el, ref) {
+            if (!el || el.__spPick) return;
+            el.__spPick = true;
+            el.style.cursor = "pointer";
+            var timer = null;
+            el.addEventListener("dblclick", function () { clearTimeout(timer); timer = null; });
+            el.addEventListener("click", function (e) {
+                clearTimeout(timer);
+                timer = null;
+                var c = window.echarts && echarts.getInstanceByDom(el);
+                if (!c || e.detail > 1) return;
+                var box = el.getBoundingClientRect(), at = [e.clientX - box.left, e.clientY - box.top];
+                if (!c.containPixel("grid", at)) return;
+                var index = c.convertFromPixel({ xAxisIndex: 0, yAxisIndex: 0 }, at)[0];
+                timer = setTimeout(function () { ref.invokeMethodAsync("Picked", Math.round(index)).catch(function () { }); }, 280);
+            });
+        },
         resetZoom: function (el) {
             var c = el && window.echarts && echarts.getInstanceByDom(el);
             if (c) c.dispatchAction({ type: "dataZoom", start: 0, end: 100 });

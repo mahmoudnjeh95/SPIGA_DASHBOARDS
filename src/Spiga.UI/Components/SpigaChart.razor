@@ -13,7 +13,7 @@
 
 <div class="chart @(_expanded ? "chart-expanded" : "")">
     @Toolbar(false)
-    <div class="chart-plot" @ref="_small" role="img" aria-label="@Title" title="Double-clic : agrandir" @ondblclick="Open"
+    <div class="chart-plot" @ref="_small" role="img" aria-label="@Title" title="@(OnPick.HasDelegate ? "Clic : filtrer sur cette barre · double-clic : agrandir" : "Double-clic : agrandir")" @ondblclick="Open"
          style="height:@(Height)px"></div>
 </div>
 
@@ -49,6 +49,15 @@
     [Parameter] public bool Integer { get; set; }
     [Parameter] public string? Key { get; set; }
     [Parameter] public int Height { get; set; } = 220;
+
+    // A click on a bar (or on its column) of the small chart: the index of its
+    // label. Not for a time axis. The same filter must exist elsewhere on the
+    // page, for the keyboard.
+    [Parameter] public EventCallback<int> OnPick { get; set; }
+
+    [JSInvokable]
+    public Task Picked(int index)
+        => index >= 0 && index < Count ? InvokeAsync(() => OnPick.InvokeAsync(index)) : Task.CompletedTask;
 
     private ElementReference _small, _big, _window;
     private DotNetObjectReference<SpigaChart>? _ref;
@@ -114,6 +123,8 @@
         {
             _drawnSmall = small;
             await Js("spigaChart.set", _small, small);
+            if (firstRender && OnPick.HasDelegate)
+                await Js("spigaChart.pick", _small, _ref ??= DotNetObjectReference.Create(this));
         }
         if (_expanded != _windowOpen)
         {

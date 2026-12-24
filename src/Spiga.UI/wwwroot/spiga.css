@@ -2211,6 +2211,7 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 /* Product waste beside packaging waste (blue): two hues, not two blues. */
 .spiga-root { --waste-product: #C2710C; }
 .spiga-root[data-theme="dark"] { --waste-product: #E8963A; }
+.waste-trend { margin: 2px 4px 0; color: var(--fg2); font-weight: 600; }
 .waste-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* Entries as cards where the table would have to scroll: phones and the line's
    tablets. By the width of the list, not of the screen. */

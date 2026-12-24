@@ -20,16 +20,17 @@ public static class WasteExport
 
     // period, filters: as written on the screen. nameOf: the name of a machine.
     public static (string Name, string Mime, byte[] Bytes) Build(
-        Actor actor, WasteReport report, string period, string filters, Func<string, string> nameOf, DateTime now, bool pdf)
+        Actor actor, WasteReport report, string period, string filters, Func<string, string> nameOf, DateTime now, bool pdf, Func<string?, string>? personOf = null)
     {
+        personOf ??= login => login ?? "";
         if (!Allowed(actor))
             throw new AccessDeniedException("Vos rôles ne permettent pas d'exporter les déchets.");
         if (report.Entries.Count == 0)
             throw new RuleViolationException("Aucune saisie à exporter sur la période et les filtres choisis.");
         var name = $"dechets_{report.Filter.From:yyyyMMdd}_{report.Filter.To.AddDays(-1):yyyyMMdd}";
         return pdf
-            ? (name + ".pdf", "application/pdf", Pdf(report, period, filters, nameOf, now))
-            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Excel(report, period, filters, nameOf, now));
+            ? (name + ".pdf", "application/pdf", Pdf(report, period, filters, nameOf, now, personOf))
+            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Excel(report, period, filters, nameOf, now, personOf));
     }
 
     private static string Place(WasteEntry e, Func<string, string> nameOf) => e.MachineId is { } id ? nameOf(id) : Sectors.Label(e.Sector);
@@ -44,7 +45,7 @@ public static class WasteExport
 
     // ---------- Excel ----------
 
-    private static byte[] Excel(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now)
+    private static byte[] Excel(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now, Func<string?, string> personOf)
     {
         using var book = new XLWorkbook();
         var t = r.Total;
@@ -69,10 +70,10 @@ public static class WasteExport
 
         foreach (var (title, first, rows) in Breakdowns(r))
             Table(book.Worksheets.Add(title),
-                new[] { first, "Production (kg)", "Emballage (kg)", "Emballage (%)", "Produit (kg)", "Produit (%)", "Saisies", "À valider", "Renvoyées" },
+                new[] { first, "Production (kg)", "Emballage (kg)", "Emballage (%)", "Emballage (kg/t)", "Produit (kg)", "Produit (%)", "Produit (kg/t)", "Saisies", "À valider", "Renvoyées" },
                 rows.Select(g => new XLCellValue[]
                 {
-                    g.Label, g.ProductionKg > 0 ? g.ProductionKg : Blank.Value, g.PackagingKg, Cell(g.PackagingPercent), g.ProductKg, Cell(g.ProductPercent),
+                    g.Label, g.ProductionKg > 0 ? g.ProductionKg : Blank.Value, g.PackagingKg, Cell(g.PackagingPercent), Cell(g.PackagingPercent * 10), g.ProductKg, Cell(g.ProductPercent), Cell(g.ProductPercent * 10),
                     g.Entries, g.ToValidate, g.Returned,
                 }));
 
@@ -81,7 +82,7 @@ public static class WasteExport
             r.Entries.Select(e => new XLCellValue[]
             {
                 e.Id, e.ProductionDate, Shifts.Label(e.ShiftId), e.Team, KindLabel(e), Place(e, nameOf), e.QuantityKg, e.Reason, e.Comment,
-                WasteStatuses.Label(e.Status), e.CreatedBy, e.ValidatedBy ?? "",
+                WasteStatuses.Label(e.Status), personOf(e.CreatedBy), personOf(e.ValidatedBy),
             }));
         using var stream = new MemoryStream();
         book.SaveAs(stream);
@@ -120,7 +121,7 @@ public static class WasteExport
     // The PDF's Arial may not draw the narrow no-break space of fr-FR.
     private static string Plain(string text) => text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
 
-    private static byte[] Pdf(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now)
+    private static byte[] Pdf(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now, Func<string?, string> personOf)
     {
         var document = new PdfDocument();
         document.Info.Title = "Déchets";
@@ -210,7 +211,7 @@ public static class WasteExport
             r.Entries.Select(e => new[]
             {
                 e.Id.ToString(), e.ProductionDate.ToString("dd/MM/yyyy"), Shifts.Label(e.ShiftId), e.Team, KindLabel(e), Place(e, nameOf), Fmt.KgExact(e.QuantityKg),
-                e.Reason + (string.IsNullOrWhiteSpace(e.Comment) ? "" : " · " + e.Comment), WasteStatuses.Label(e.Status), e.CreatedBy,
+                e.Reason + (string.IsNullOrWhiteSpace(e.Comment) ? "" : " · " + e.Comment), WasteStatuses.Label(e.Status), personOf(e.CreatedBy),
             }));
         g?.Dispose();
         using var output = new MemoryStream();
