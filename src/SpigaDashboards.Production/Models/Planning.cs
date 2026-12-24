@@ -105,6 +105,24 @@ public class StopQualification
            && ExpectedEnd == other.ExpectedEnd && IsManual == other.IsManual;
 }
 
+// A person took the cause off a stop that this slot of the Planification
+// explains: the slot does not give it again (table PlanCalendarRefusals).
+// Known by the slot's number: moved or renamed it is still the same one,
+// another slot over the same stop is not concerned.
+public sealed class CalendarRefusal
+{
+    public string MachineId { get; set; } = "";
+    public DateTime StopStart { get; set; }
+    public DateTime StopEnd { get; set; }
+    public int SlotId { get; set; }
+
+    // The same stop, read again: its start can move by a reading (as in
+    // StopMatching), and the stop beside it is another one.
+    public bool IsAbout(string machineId, DateTime start, DateTime end)
+        => MachineId == machineId && Math.Abs((StopStart - start).TotalMinutes) <= Services.StopMatching.ToleranceMinutes
+           && StopStart < end && StopEnd > start;
+}
+
 // A cause that could not be written: Wanted, what was to be saved or removed;
 // Stored, what the database holds at that time now (null: the cause was taken
 // off); By and At, who did it and when, from the audit trail (null: not found).

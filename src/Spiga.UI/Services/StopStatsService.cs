@@ -227,6 +227,7 @@ public sealed class StopStatsService(
         var stops = StopDetector.Detect(segments, from, now, settings, teams, names);
         var quals = (await planning.GetQualificationsAsync(from.AddHours(-1), now.AddHours(1))).Where(q => names.ContainsKey(q.MachineId)).ToList();
         var slots = await planning.GetEventsAsync(from, now);
+        var refused = await planning.GetRefusalsAsync(from, now);
 
         // Matched as the qualification page matches them.
         var matched = StopMatching.Nearest(stops, quals);
@@ -239,7 +240,7 @@ public sealed class StopStatsService(
             if (matched.Any(m => !m.Value.IsManual && m.Key.MachineId == s.MachineId && m.Key.RunStart == s.RunStart && m.Key.Start < s.Start))
                 return true;
             // In a planned stop or maintenance slot.
-            return StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, now) != null;
+            return StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, now, refused) != null;
         }
 
         var open = stops.Where(s => (team == null || s.Team == team) && StopRules.Sees(actor, Permission, s.Team) && !HasCause(s)).ToList();

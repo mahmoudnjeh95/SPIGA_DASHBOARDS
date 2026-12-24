@@ -14,7 +14,8 @@ namespace Spiga.UI.Services;
 // - a cause given to one poste of a long stop goes to every poste it covers;
 // - the postes a long stop runs into later get the cause it already has;
 // - a stop lying in a planned stop or maintenance of the calendar is
-//   qualified by itself ("Pas de production prévue" / "Maintenance préventive").
+//   qualified by itself ("Pas de production prévue" / "Maintenance préventive");
+//   taken off by a person, that slot does not give it again.
 // These last two write new causes under the name « Suivi automatique », when
 // the page is opened: they never change a cause already saved, except the end
 // of a stop still going on, and never overlap one.
@@ -343,8 +344,14 @@ public sealed class StopQualificationService(
             throw new RuleViolationException("Cet arrêt a commencé sur le poste d'une autre équipe, qui lui a donné cette cause. "
                                              + "Donnez-lui une autre cause au lieu de la retirer.");
         var (_, planning) = Repositories(actor, author);
+        // A cause taken off stays off: the calendar does not give it back at
+        // the next opening. A declared panne has no stop left to explain.
+        var stops = mine.Where(r => !r.IsManual).ToList();
+        var slots = stops.Count == 0 ? new() : await planning.GetEventsAsync(stops.Min(r => r.Start), stops.Max(r => r.End));
+        var refused = stops.SelectMany(r => StopRules.Refusals(r.MachineId, r.Start, r.End, r.Qualification!.Comment, slots)).ToList();
         await planning.WriteQualificationsAsync(Array.Empty<StopQualification>(),
-            mine.SelectMany(r => Known(r, replace, may) is var (known, others) ? others.Append(known) : others).OfType<StopQualification>().DistinctBy(q => q.Id).ToList());
+            mine.SelectMany(r => Known(r, replace, may) is var (known, others) ? others.Append(known) : others).OfType<StopQualification>().DistinctBy(q => q.Id).ToList(),
+            refused: refused);
         foreach (var r in mine)
         {
             // A declared panne is only its cause: it leaves the list.
@@ -613,7 +620,8 @@ public sealed class StopQualificationService(
         => !saved.Any(q => q.MachineId == row.MachineId && Overlap(q, row.Start, row.End));
 
     // A detected stop lying in a planned stop or a maintenance of the
-    // calendar (StopRules.SlotOf) gets its cause by itself. One still running
+    // calendar (StopRules.SlotOf) gets its cause by itself, unless a person
+    // took it off that slot (CalendarRefusal). One still running
     // shows the reason of its slot, and nothing is written, on none of its
     // postes, before it ends.
     private static async Task<int> QualifyFromCalendarAsync(PlanningRepository planning, List<QualRow> rows, List<StopQualification> saved,
@@ -623,11 +631,12 @@ public sealed class StopQualificationService(
         if (open.Count == 0)
             return 0;
         var slots = await planning.GetEventsAsync(from, to);
+        var refused = await planning.GetRefusalsAsync(from, to);
         var running = rows.Where(r => r.IsLive).Select(r => (r.MachineId, r.RunStart)).ToHashSet();
         var count = 0;
         foreach (var row in open)
         {
-            if (StopRules.SlotOf(row.MachineId, row.Start, row.End, row.IsLive, slots, now) is not { } slot)
+            if (StopRules.SlotOf(row.MachineId, row.Start, row.End, row.IsLive, slots, now, refused) is not { } slot)
                 continue;
             if (running.Contains((row.MachineId, row.RunStart)))
             {

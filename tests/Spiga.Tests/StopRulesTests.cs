@@ -121,12 +121,12 @@ public class StopRulesTests
     public void The_slot_of_a_stop_follows_the_other_screens_while_it_runs()
     {
         var (start, now) = (Day.AddHours(14), Day.AddHours(15));
-        MaintenanceEvent? Of(bool live, DateTime at, params MaintenanceEvent[] slots) => StopRules.SlotOf("CC04", start, at, live, slots, at);
+        MaintenanceEvent? Of(bool live, DateTime at, params MaintenanceEvent[] slots) => StopRules.SlotOf("CC04", start, at, live, slots, at, Array.Empty<CalendarRefusal>());
 
         var cleaning = Slot(start.AddMinutes(30), Day.AddHours(16));
         // In the slot right now, even if the stop began before it (OngoingStopService says so too).
         Assert.Same(cleaning, Of(true, now, cleaning));
-        Assert.Null(StopRules.SlotOf("CC01", start, now, true, new[] { cleaning }, now));
+        Assert.Null(StopRules.SlotOf("CC01", start, now, true, new[] { cleaning }, now, Array.Empty<CalendarRefusal>()));
         // Not begun, or over with the line still stopped: a cause is needed.
         Assert.Null(Of(true, now, Slot(Day.AddHours(15.5), Day.AddHours(16))));
         Assert.Null(Of(true, now, Slot(start, now)));

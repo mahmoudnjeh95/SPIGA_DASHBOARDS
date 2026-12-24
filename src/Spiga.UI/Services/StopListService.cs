@@ -124,8 +124,9 @@ public sealed class StopListService(
         try
         {
             var slots = await planning.GetEventsAsync(from, to);
+            var refused = await planning.GetRefusalsAsync(from, to);
             foreach (var s in stops.Where(s => s.Qualification == null))
-                s.Slot = StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, Now);
+                s.Slot = StopRules.SlotOf(s.MachineId, s.Start, s.End, s.IsLive, slots, Now, refused);
         }
         catch (Exception ex)
         {

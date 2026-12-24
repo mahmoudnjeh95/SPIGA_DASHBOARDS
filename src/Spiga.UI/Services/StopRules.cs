@@ -48,16 +48,31 @@ public static class StopRules
     // stop before a maintenance, exactly as OngoingStopService: « Arrêt
     // planifié » on the other screens is never « sans cause » here, and once
     // the slot is over with the line still stopped, it is on both. Finished:
-    // a slot covering 80 % of it or more.
-    public static MaintenanceEvent? SlotOf(string machineId, DateTime start, DateTime end, bool isLive, IReadOnlyList<MaintenanceEvent> slots, DateTime now)
+    // a slot covering 80 % of it or more, that nobody refused for this stop
+    // (a cause taken off stays off). While the line is stopped the slot is a
+    // fact, not a cause: refused or not, it is said as on the live screens.
+    public static MaintenanceEvent? SlotOf(string machineId, DateTime start, DateTime end, bool isLive, IReadOnlyList<MaintenanceEvent> slots, DateTime now,
+        IReadOnlyList<CalendarRefusal> refused)
     {
         var line = slots.Where(e => e.MachineId == machineId);
         if (isLive)
             return line.Where(e => e.IsActiveAt(now)).MaxBy(e => e.Kind);
-        var length = (end - start).TotalMinutes;
-        return length <= 0 ? null : line.FirstOrDefault(e =>
-            ((e.ActualEnd < end ? e.ActualEnd : end) - (e.PlannedStart > start ? e.PlannedStart : start)).TotalMinutes >= 0.8 * length);
+        return line.FirstOrDefault(e => Explains(e, start, end) && !refused.Any(r => r.SlotId == e.Id && r.IsAbout(machineId, start, end)));
     }
+
+    private static bool Explains(MaintenanceEvent slot, DateTime start, DateTime end)
+        => end > start && Common(slot, start, end) >= 0.8 * (end - start).TotalMinutes;
+
+    private static double Common(MaintenanceEvent slot, DateTime start, DateTime end)
+        => ((slot.ActualEnd < end ? slot.ActualEnd : end) - (slot.PlannedStart > start ? slot.PlannedStart : start)).TotalMinutes;
+
+    // What taking the cause off this stop refuses: every slot that would give
+    // one again at the next opening, and the one the cause came from (its
+    // name is in the comment) even if it was shortened since.
+    public static IEnumerable<CalendarRefusal> Refusals(string machineId, DateTime start, DateTime end, string? comment, IReadOnlyList<MaintenanceEvent> slots)
+        => slots.Where(e => e.MachineId == machineId && (Explains(e, start, end)
+                || comment == StopQualificationService.AutoComment + e.Task && Common(e, start, end) > 0))
+            .Select(e => new CalendarRefusal { MachineId = machineId, StopStart = start, StopEnd = end, SlotId = e.Id });
 
     // The postes of a team the account may see with this right: its own
     // team(s); every team without a limit.

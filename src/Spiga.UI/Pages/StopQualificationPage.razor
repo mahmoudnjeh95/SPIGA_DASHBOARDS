@@ -736,7 +736,8 @@ else
                 row.IsManual ? $"Supprimer la panne déclarée sur {row.MachineName} ?" : $"Retirer la cause « {row.CauseLabel} » de {row.MachineName} ?",
                 $"{Day(causes[0].Row.Start)}, {causes.Min(c => c.Row.Start):HH:mm} → {causes.Max(c => c.Row.End):HH:mm}"
                 + (causes.Count > 1 ? $", {causes.Count} postes" : "") + ". "
-                + (row.IsManual ? "Elle n'existe que par sa saisie : elle quitte la liste et les statistiques." : "L'arrêt redevient « sans cause »."),
+                + (row.IsManual ? "Elle n'existe que par sa saisie : elle quitte la liste et les statistiques." : "L'arrêt redevient « sans cause »"
+                   + (row.IsAuto ? " et le calendrier ne la redonnera pas : ce sera à vous de le qualifier." : ".")),
                 row.IsManual ? "Supprimer" : "Retirer"))
             return;
         await RemoveAsync(board, row, causes, null);
