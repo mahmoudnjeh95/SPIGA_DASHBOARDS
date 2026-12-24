@@ -117,4 +117,17 @@ public class WasteFiguresTests
         Assert.Equal("parti", people.Of("parti"));
         Assert.Equal("", people.Of(null));
     }
+
+    [Fact]
+    public async Task Own_machines_are_kept_per_account_and_empty_means_all()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        var board = new PosteBoard(null!, app.WasteService, app.Clock, app.Settings);
+        Assert.Empty(await board.OwnMachinesAsync(admin));
+        await board.SetOwnMachinesAsync(admin, new[] { "CC01", "PL02" });
+        Assert.Equal(new[] { "CC01", "PL02" }, await board.OwnMachinesAsync(admin));
+        await board.SetOwnMachinesAsync(admin, Array.Empty<string>());
+        Assert.Empty(await board.OwnMachinesAsync(admin));
+    }
 }

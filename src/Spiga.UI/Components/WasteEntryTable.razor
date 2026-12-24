@@ -46,7 +46,7 @@ else
                     @if (ByPoste && _groups.TryGetValue(e.Id, out var group))
                     {
                         var ready = group.Where(x => Waste.CanValidate(Actor, x, Session.Policy)).ToList();
-                        <tr class="grp">
+                        <tr class="waste-grp">
                             <td colspan="@Columns">
                                 <div class="grp-in">
                                     <span><b>@Shifts.Label(e.ShiftId) du @e.ProductionDate.ToString("dd/MM/yyyy")</b> · @e.Team · @Plural.Of(group.Count, "saisie"), @Fmt.Kg(group.Sum(x => x.QuantityKg))</span>

@@ -177,7 +177,7 @@
             <section class="card" style="flex:6 1 560px">
                 <div class="card-head"><h2>Par machine <small>déchet emballage</small></h2></div>
                 <div class="scroll">
-                    <table class="t">
+                    <table class="t waste-machines">
                         <thead><tr><th>Machine</th><th class="r">Production</th><th class="r">Déchet emb.</th><th class="r" title="Déchet par tonne (production et déchet)">Par tonne</th><th class="r">Saisies</th></tr></thead>
                         <tbody>
                             @foreach (var m in _r.Machines)
@@ -187,7 +187,7 @@
                                     <td class="r">@(m.ProductionKg > 0 ? Fmt.Mass(m.ProductionKg) : "—")</td>
                                     <td class="r">@(m.Entries == 0 ? "—" : Fmt.Kg(m.PackagingKg))</td>
                                     <td class="r">@if (m.Entries == 0) { <text>—</text> } else { @WastePercent.PerTonne(m.PackagingPercent)<small>@Fmt.SharePct(m.PackagingPercent)</small> }</td>
-                                    <td class="r">@m.EntriesText</td>
+                                    <td class="r">@(m.Entries == 0 ? "—" : m.Entries)<small>@m.Open</small></td>
                                 </tr>
                             }
                         </tbody>
@@ -197,7 +197,7 @@
             <section class="card" style="flex:4 1 420px">
                 <div class="card-head"><h2>Par secteur</h2></div>
                 <div class="scroll">
-                    <table class="t">
+                    <table class="t waste-machines">
                         <thead><tr><th>Secteur</th><th class="r">Production</th><th class="r">Emballage</th><th class="r">Produit</th><th class="r">Saisies</th></tr></thead>
                         <tbody>
                             @foreach (var s in _r.Sectors)
@@ -205,9 +205,9 @@
                                 <tr>
                                     <td><b>@s.Label</b></td>
                                     <td class="r">@(s.ProductionKg > 0 ? Fmt.Mass(s.ProductionKg) : "—")</td>
-                                    <td class="r">@(s.PackagingKg > 0 ? Fmt.Kg(s.PackagingKg) : "—")<small>@(s.PackagingKg > 0 ? PctOfProduction(s.PackagingPercent) : "")</small></td>
-                                    <td class="r">@(s.ProductKg > 0 ? Fmt.Kg(s.ProductKg) : "—")<small>@(s.ProductKg > 0 ? PctOfProduction(s.ProductPercent) : "")</small></td>
-                                    <td class="r">@s.EntriesText</td>
+                                    <td class="r">@(s.PackagingKg > 0 ? Fmt.Kg(s.PackagingKg) : "—")<small title="@Fmt.SharePct(s.PackagingPercent)">@(s.PackagingKg > 0 ? WastePercent.PerTonne(s.PackagingPercent) : "")</small></td>
+                                    <td class="r">@(s.ProductKg > 0 ? Fmt.Kg(s.ProductKg) : "—")<small title="@Fmt.SharePct(s.ProductPercent)">@(s.ProductKg > 0 ? WastePercent.PerTonne(s.ProductPercent) : "")</small></td>
+                                    <td class="r">@(s.Entries == 0 ? "—" : s.Entries)<small>@s.Open</small></td>
                                 </tr>
                             }
                         </tbody>
