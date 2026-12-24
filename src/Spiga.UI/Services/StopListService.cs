@@ -93,6 +93,7 @@ public sealed class StopListService(
         var stops = list.Stops
             .Where(s => filter.ShiftId == null || s.ShiftId == filter.ShiftId)
             .Where(s => team == null || s.Team == team)
+            .Where(filter.About)
             .ToList();
         return list with { Stops = stops, Teams = TeamStopTotal.Of(stops) };
     }
@@ -154,7 +155,21 @@ public sealed class StopListService(
 }
 
 // Days (both included, any order), one line or all, one poste (1-3) or all, one team or all.
-public sealed record StopsFilter(DateTime From, DateTime To, string? MachineId = null, int? ShiftId = null, string? Team = null);
+// From a bar of Statistiques des arrêts: one cause (its label) or component, as counted there; pannes only.
+public sealed record StopsFilter(DateTime From, DateTime To, string? MachineId = null, int? ShiftId = null, string? Team = null,
+    string? Cause = null, string? Component = null, bool PannesOnly = false)
+{
+    public bool IsAbout => Cause != null || Component != null || PannesOnly;
+
+    public bool About(ProductionStop s)
+        => (Cause == null || s.Qualification != null && StopCauses.Label(s.Qualification.CauseCode) == Cause)
+           && (Component == null || string.Equals(s.Qualification?.Component?.Trim(), Component, StringComparison.OrdinalIgnoreCase))
+           && (!PannesOnly || s.Qualification?.IsPanne == true);
+
+    // "cause « Réglage »", "composant « Capteur », pannes seulement"
+    public string AboutText => string.Join(", ", new[]
+        { Cause == null ? null : $"cause « {Cause} »", Component == null ? null : $"composant « {Component} »", PannesOnly ? "pannes seulement" : null }.OfType<string>());
+}
 
 public sealed record StopList(List<ProductionStop> Stops, List<TeamStopTotal> Teams, DateTime From, DateTime To, string? ProductionError = null)
 {

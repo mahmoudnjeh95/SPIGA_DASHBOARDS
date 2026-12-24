@@ -117,11 +117,11 @@ else
 
         <div class="row">
             <section class="card" style="flex:1 1 440px">
-                @Chart("Pareto par composant", "stats-component", s.ByComponent, 300)
+                @Pareto("Pareto par composant", s.ByComponent, g => About(null, g.Label))
                 <p class="nd stat-cap">@s.ParetoCaption</p>
             </section>
             <section class="card" style="flex:1 1 440px">
-                @Chart("Temps d'arrêt par cause", "stats-cause", s.ByCause, 300)
+                @Pareto("Temps d'arrêt par cause", s.ByCause, g => About(g.Label, null))
             </section>
         </div>
 
@@ -366,11 +366,52 @@ else
             : $"Du {from:dd/MM/yyyy} jusqu'à aujourd'hui ({Plural.Of(_days, "jour")})";
     }
 
-    // Stop time, in hours. A Pareto: each bar as its share of the time, on
-    // the same axis (%) as the cumulated line, its label in hours. The number
-    // of stops has another scale: under the chart, not as a line across it.
-    // The cumulated line starts at the second bar: at the first it is the bar
-    // itself, and would cross its label.
+    // The stops behind a bar: Arrêts on the same days, line and team.
+    private StopsFilter About(string? cause, string? component)
+        => new(_stats!.From.Date, SpigaDashboards.App.Models.Postes.Of(Now).ShiftDate, _machine, null, _team, cause, component, _pannesOnly);
+
+    private void OpenStops(StopsFilter filter)
+    {
+        Ui.Stops = filter;
+        Nav.NavigateTo(NativePages.Route(NativePage.Stops));
+    }
+
+    // Longest first, names in full beside their bar; the share of the total
+    // and the cumulated one in figures, not as a second line to read.
+    private RenderFragment Pareto(string title, List<StatGroup> groups, Func<StatGroup, StopsFilter> filter) => __builder =>
+    {
+        <h2>@title</h2>
+        if (groups.Count == 0 || groups.All(g => g.Minutes <= 0))
+        {
+            <p class="empty">Aucun arrêt qualifié sur la période.</p>
+            return;
+        }
+        var (total, longest) = (groups.Sum(g => g.Minutes), groups.Max(g => g.Minutes));
+        <ol class="st-pareto">
+            @foreach (var g in groups)
+            {
+                RenderFragment bar = @<text>
+                    <span class="st-p-name">@g.Label</span>
+                    <span class="st-p-bar" aria-hidden="true"><i style="width:@((g.Minutes / longest * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></i></span>
+                    <span class="st-p-time">@StopStatsService.Duration(g.Minutes)</span>
+                    <small>@Plural.Of(g.Count, "arrêt") · @((g.Minutes / total * 100).ToString("0")) % · cumul @((g.Cumul ?? 0).ToString("0")) %</small>
+                </text>;
+                <li>
+                    @if (g.IsRest)
+                    {
+                        <div class="st-p-row" title="Plusieurs ensemble">@bar</div>
+                    }
+                    else
+                    {
+                        <button type="button" class="st-p-row" title="@($"Voir ces arrêts : {g.Label}")" @onclick="() => OpenStops(filter(g))">@bar</button>
+                    }
+                </li>
+            }
+        </ol>
+        <p class="nd stat-cap">Cliquez sur une barre pour voir ses arrêts.</p>
+    };
+
+    // Stop time, in hours.
     private RenderFragment Chart(string title, string key, List<StatGroup> groups, int height, bool counts = true) => __builder =>
     {
         if (groups.Count == 0 || groups.All(g => g.Minutes <= 0))
@@ -380,27 +421,12 @@ else
             return;
         }
         var labels = groups.Select(g => g.Label).ToList();
-        if (groups.Any(g => g.Cumul != null))
+        var series = new List<ChartSeries>
         {
-            var total = groups.Sum(g => g.Minutes);
-            var series = new List<ChartSeries>
-            {
-                new("Temps d'arrêt", groups.Select(g => (double?)(g.Minutes / total * 100)).ToList(), "var(--bar)",
-                    Format: v => StopStatsService.Hours(v / 100 * total / 60)),
-                new("Cumul (%)", groups.Select((g, i) => i == 0 && groups.Count > 1 ? null : (double?)Math.Round(g.Cumul ?? 0)).ToList(), "var(--ok)", ChartKind.Line,
-                    ScaleMax: 100, Format: v => $"{v:0} %"),
-            };
-            <SpigaChart Title="@title" Key="@key" Height="height" YMin="0" YMax="100" Labels="@labels" Series="@series" Format="@(v => $"{v:0} %")" />
-        }
-        else
-        {
-            var series = new List<ChartSeries>
-            {
-                new("Temps d'arrêt", groups.Select(g => (double?)Math.Round(g.Minutes / 60, 2)).ToList(), "var(--bar)", Format: StopStatsService.Hours),
-            };
-            <SpigaChart Title="@title" Key="@key" Height="height" YMin="0" Labels="@labels" Series="@series"
-                        Format="@(v => v.ToString("0.#", Fmt.French) + " h")" />
-        }
+            new("Temps d'arrêt", groups.Select(g => (double?)Math.Round(g.Minutes / 60, 2)).ToList(), "var(--bar)", Format: StopStatsService.Hours),
+        };
+        <SpigaChart Title="@title" Key="@key" Height="height" YMin="0" Labels="@labels" Series="@series"
+                    Format="@(v => v.ToString("0.#", Fmt.French) + " h")" />
         if (counts)
         {
             <p class="nd stat-cap">Nombre d'arrêts : @string.Join(" · ", groups.Select(g => $"{g.Label} {g.Count}"))</p>

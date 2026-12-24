@@ -378,4 +378,23 @@ public class StopRulesTests
         Assert.Equal(1, await service.QualifyAsync(chef, Author, board, new[] { row }, new QualForm("MECA")));
         Assert.Equal("Equipe Alpha", Assert.Single(await new PlanningRepository(app.AppData, live.Factory).GetQualificationsAsync(Day, Day.AddDays(1))).Team);
     }
+
+    // A bar of the Pareto opens on Arrêts the stops it counted.
+    [Fact]
+    public void A_bar_of_the_pareto_keeps_its_own_stops()
+    {
+        ProductionStop Stop(string? cause, string? component = null) => new()
+        {
+            MachineId = "CC01", Team = "Equipe B", Qualification = cause == null ? null : new StopQualification { CauseCode = cause, Component = component },
+        };
+        var all = new List<ProductionStop> { Stop("MECA", "Capteur"), Stop("ELEC", " capteur"), Stop("NETT", "Capteur"), Stop("MECA"), Stop(null) };
+        var any = new StopsFilter(Day, Day);
+        int Left(StopsFilter f) => all.Count(f.About);
+        Assert.False(any.IsAbout);
+        Assert.Equal(5, Left(any));
+        Assert.Equal(2, Left(any with { Cause = "Panne mécanique" }));
+        Assert.Equal(3, Left(any with { Component = "Capteur" }));
+        Assert.Equal(2, Left(any with { Component = "Capteur", PannesOnly = true }));
+        Assert.Equal("composant « Capteur », pannes seulement", (any with { Component = "Capteur", PannesOnly = true }).AboutText);
+    }
 }

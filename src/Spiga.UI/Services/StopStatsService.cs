@@ -254,17 +254,18 @@ public sealed class StopStatsService(
     {
         var list = groups.Select(g => (g.Key, mins: g.Sum(net), n: g.Count()))
             .OrderByDescending(x => x.mins).ToList();
-        if (list.Count > take)
+        var cut = list.Count > take;
+        if (cut)
         {
             var rest = list.Skip(take - 1).ToList();
             list = list.Take(take - 1).Append(("Autres", rest.Sum(x => x.mins), rest.Sum(x => x.n))).ToList();
         }
         double cum = 0;
-        return list.Select(x =>
+        return list.Select((x, i) =>
         {
             cum += x.mins;
             return new StatGroup(x.Key, x.mins, x.n, total > 0 ? cum / total * 100 : 0,
-                $"{x.Key} : {Duration(x.mins)} · {Stops(x.n)} · {(total > 0 ? x.mins / total * 100 : 0):0} % du total");
+                $"{x.Key} : {Duration(x.mins)} · {Stops(x.n)} · {(total > 0 ? x.mins / total * 100 : 0):0} % du total", cut && i == take - 1);
         }).ToList();
     }
 
@@ -323,8 +324,8 @@ public sealed record StatsFilter(int PeriodDays, string? MachineId, string? Team
 public sealed record StatTile(string Label, string Value, string Hint, string Delta = "", string? DeltaCss = null);
 
 // One bar of a chart: stop time, number of stops and, for a Pareto, the
-// cumulated share of the total stop time.
-public sealed record StatGroup(string Label, double Minutes, int Count, double? Cumul = null, string Tooltip = "");
+// cumulated share of the total stop time (IsRest: « Autres », several of them).
+public sealed record StatGroup(string Label, double Minutes, int Count, double? Cumul = null, string Tooltip = "", bool IsRest = false);
 
 // The same component failing again and again on one line. PlanRule: its
 // preventive maintenance rule, null = none.

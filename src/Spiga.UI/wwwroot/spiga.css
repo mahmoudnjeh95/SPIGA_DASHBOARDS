@@ -2334,6 +2334,18 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .kpi .s.parts > .st-change { font-size: 12px; font-weight: 400; color: var(--fg3); white-space: normal; }
 .st-delta { font-weight: 700; }
 .st-delta.bad { color: var(--bad); } .st-delta.ok { color: var(--ok); }
+/* Statistiques: the Pareto, one bar per row, each one opens its stops. */
+.st-pareto { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.st-p-row { display: grid; grid-template-columns: minmax(110px, 190px) minmax(60px, 1fr) 74px; align-items: center; gap: 2px 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; }
+button.st-p-row { cursor: pointer; }
+button.st-p-row:hover { background: var(--hover); }
+button.st-p-row:focus-visible { outline: 3px solid var(--accent); outline-offset: -1px; }
+.st-p-name { overflow-wrap: anywhere; font-size: 13.5px; font-weight: 600; }
+.st-p-bar { height: 14px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.st-p-bar i { display: block; height: 100%; min-width: 2px; border-radius: 4px; background: var(--bar); }
+.st-p-time { text-align: right; font-weight: 700; font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-p-row small { grid-column: 2 / -1; color: var(--fg3); font-size: 12px; }
+@media (max-width: 700px) { .st-p-row { grid-template-columns: minmax(0, 1fr) 74px; } .st-p-bar, .st-p-row small { grid-column: 1 / -1; order: 1; } }
 /* The form or the panel brought into view by the keyboard focus: under the
    top bar, and without a frame around the whole of it. */
 .q-form-title, .pb-side { scroll-margin-top: 84px; outline: none; }
