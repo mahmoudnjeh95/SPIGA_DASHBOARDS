@@ -3,7 +3,6 @@ import { signIn, expectShell, watchErrors } from './helpers';
 
 // The draft of the pointage saves itself once the typing pauses: said on
 // screen, the focus where it was, still a draft, still there after a reload.
-// Needs the people of 67-keyboard-focus, or adds its own.
 test('the pointage draft saves itself without moving the focus', async ({ page }) => {
   test.setTimeout(90_000);
   const errors = watchErrors(page);
@@ -23,9 +22,9 @@ test('the pointage draft saves itself without moving the focus', async ({ page }
   const open = async () => {
     await page.click('.seg:text-is("Hier")');
     await expect(page.locator('.seg.on', { hasText: 'Hier' })).toBeVisible();
-    // A poste the other specs do not validate.
-    await page.locator('.filters .seg', { hasText: 'Nuit' }).click();
-    await expect(page.locator('.seg.on', { hasText: 'Nuit' })).toBeVisible();
+    // 67-keyboard-focus validates the last poste of the day.
+    await page.locator('.filters .seg', { hasText: 'Matin' }).click();
+    await expect(page.locator('.seg.on', { hasText: 'Matin' })).toBeVisible();
   };
   await open();
   const present = page.locator('table.pt tbody tr', { hasText: 'BROUILLON Seul' }).first().getByRole('button', { name: '✓ Présent', exact: true });
