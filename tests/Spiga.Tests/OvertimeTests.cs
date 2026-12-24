@@ -1,6 +1,7 @@
 using Spiga.Core.Audit;
 using Spiga.Core.Security;
 using Spiga.Core.Staff;
+using Spiga.Data;
 
 namespace Spiga.Tests;
 
@@ -10,12 +11,12 @@ public class OvertimeTests
 {
     private static readonly DateTime Today = new(2026, 11, 17);
 
-    private sealed record Setup(TestApp App, Actor Resp, Actor ChefB, Actor ChefA, Dictionary<string, Employee> People)
+    private sealed record Setup(TestApp App, Actor Resp, Actor ChefB, Actor ChefA, Dictionary<string, Employee> People, Actor? Extra = null)
     {
         public int this[string name] => People[name].Id;
     }
 
-    private static async Task<Setup> TeamAsync(TestApp app)
+    private static async Task<Setup> TeamAsync(TestApp app, string? extraRole = null)
     {
         app.Clock.Now = Today.AddHours(13).AddMinutes(30);
         var admin = await app.SetupAdminAsync();
@@ -30,7 +31,7 @@ public class OvertimeTests
         await Add("TRIKI Faez", "Equipe B", StaffFunction.Conducteur, "PC01");
         await Add("GUEDDICH Moez", "Equipe B", StaffFunction.Emballage, "CC01");
         await Add("AYADI Khalil", "Equipe A", StaffFunction.Conducteur, "PL01");
-        return new Setup(app, resp, chefB, chefA, people);
+        return new Setup(app, resp, chefB, chefA, people, extraRole == null ? null : await app.UserAsync(admin, "extra", extraRole));
     }
 
     private static AttendanceLine Line(AttendanceSheet s, Setup t, string name) => s.Lines.Single(l => l.EmployeeId == t[name]);
@@ -49,6 +50,58 @@ public class OvertimeTests
         if (trikiOut != null)
             Line(sheet, t, "TRIKI Faez").ExitAt = trikiOut;
         return sheet;
+    }
+
+    [Fact]
+    public async Task The_rh_manager_reads_everything_and_changes_nothing()
+    {
+        using var app = new TestApp();
+        var t = await TeamAsync(app, "resp-rh");
+        var ban = await app.Overtime.BanAsync(t.Resp, t["TRIKI Faez"], "santé");
+        var rh = t.Extra!;
+        Assert.True(OvertimeService.CanRead(rh));
+        Assert.False(app.Overtime.CanManage(rh));
+        Assert.Contains(ModuleCatalog.Navigation.Where(n => n.IsOpenTo(rh.Can)), n => n.Key == "heures-sup");
+
+        var (_, rows) = await app.Overtime.MonthAsync(rh, Today);
+        Assert.Equal((await app.Overtime.MonthAsync(t.Resp, Today)).Rows.Count, rows.Count);
+        Assert.Equal("santé", rows.Single(r => r.Employee.FullName == "TRIKI Faez").State.Ban!.Reason);
+        Assert.Single(await app.Overtime.DecisionsAsync(rh));
+
+        await Assert.ThrowsAsync<AccessDeniedException>(() => app.Overtime.SetLimitAsync(rh, 10));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => app.Overtime.BanAsync(rh, t["GUEDDICH Moez"], "test"));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => app.Overtime.AllowOverLimitAsync(rh, t["GUEDDICH Moez"], Today, "test"));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => app.Overtime.LiftAsync(rh, ban.Id));
+        Assert.True(Assert.Single(await app.Overtime.DecisionsAsync(t.Resp)).IsActive);
+
+        // Nobody else gained the screen.
+        Assert.False(OvertimeService.CanRead(t.ChefB));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => app.Overtime.DecisionsAsync(t.ChefB));
+        Assert.Equal(new[] { "resp-rh" }, RoleTemplates.All.Where(x => x.Permissions.Contains(Perm.HeuresSupVoir)).Select(x => x.Code));
+    }
+
+    [Fact]
+    public async Task Version_15_gives_the_reading_right_to_the_rh_role_of_an_existing_database()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        // Renamed since it was created: known by its code.
+        var role = await app.RoleAsync("resp-rh");
+        await app.Admin.UpdateRoleAsync(admin, role.Id, new RoleChange("Service du personnel", "", true, role.Permissions, Array.Empty<int>()));
+        async Task BackAsync(string sql)
+        {
+            using var c = await app.Db.OpenAsync();
+            await Dapper.SqlMapper.ExecuteAsync(c, "DELETE FROM SchemaVersion WHERE Version = 15;" + sql);
+        }
+        await BackAsync("DELETE FROM RoleGrants WHERE Permission = 'pointage:heures-sup-voir'");
+        var before = (await app.Roles.ListAsync()).ToDictionary(r => r.Id, r => r.Permissions);
+
+        Assert.Equal(1, await new Migrator(app.Db).MigrateAsync());
+        // Run again: nothing twice, no error.
+        await BackAsync("");
+        await new Migrator(app.Db).MigrateAsync();
+        foreach (var r in await app.Roles.ListAsync())
+            Assert.Equal(r.Code == "resp-rh" ? new[] { Perm.HeuresSupVoir } : Array.Empty<string>(), r.Permissions.Keys.Except(before[r.Id].Keys));
     }
 
     [Fact]

@@ -46,6 +46,8 @@ public static class Perm
     public const string PointageAnciens = "pointage:anciens";
     // Heures supplémentaires: interdire, limite mensuelle, statistiques.
     public const string HeuresSup = "pointage:heures-sup";
+    // The same screen, read only (HeuresSup opens it too).
+    public const string HeuresSupVoir = "pointage:heures-sup-voir";
     public const string ReferentielsSaisir = "referentiels:saisir";
     public const string Polyvalence = "rh-nominatif:polyvalence";
 
@@ -145,6 +147,8 @@ public static class PermissionCatalog
         Add(Modules.Pointage, "saisir", "Pointer son équipe", "Feuille du poste de son équipe, d'hier ou d'aujourd'hui");
         Add(Modules.Pointage, "corriger", "Corriger un pointage validé", "Avec un motif, gardé dans l'historique de la feuille");
         Add(Modules.Pointage, "anciens", "Pointer et corriger avant hier", "Sans ce droit : uniquement les postes d'hier et d'aujourd'hui");
+        Add(Modules.Pointage, "heures-sup-voir", "Consulter les heures supplémentaires",
+            "Heures par personne, limite, interdictions et dérogations, sans rien changer ; avec « Consulter les feuilles de pointage »");
         Add(Modules.Pointage, "heures-sup", "Gérer les heures supplémentaires",
             "Chef de production : interdire des personnes, fixer la limite mensuelle par personne, statistiques par personne");
 
