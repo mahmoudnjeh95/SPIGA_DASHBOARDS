@@ -416,7 +416,13 @@ window.spigaShell = (function () {
         // The first match; given again when the page, still being redrawn,
         // took the focus away.
         focus: function (selector) {
-            function go() { var el = document.querySelector(selector); if (el) el.focus(); }
+            function go() {
+                var el = document.querySelector(selector);
+                if (!el) return;
+                el.focus();
+                // A refused field in the middle: clear of the message at the bottom.
+                if (el.getAttribute("aria-invalid") === "true") el.scrollIntoView({ block: "center" });
+            }
             go();
             setTimeout(function () { if (!document.activeElement || document.activeElement === document.body) go(); }, 150);
         },
