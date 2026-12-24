@@ -1562,7 +1562,7 @@ a.tab { display: inline-flex; align-items: center; text-decoration: none; }
 .pb-block { position: absolute; top: 3px; height: 21px; border-radius: 7px; overflow: hidden; cursor: pointer; z-index: 1; display: flex; align-items: center;
     border: 1.5px solid transparent; box-sizing: border-box; padding: 0 6px; font-size: 11px; min-width: 4px; transition: box-shadow .2s var(--ease); }
 .pb-block[data-drag] { cursor: grab; }
-.pb-block[data-drag]::before, .pb-block[data-drag]::after { content: ""; position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.pb-block[data-drag]::before, .pb-block[data-drag]::after { content: ""; position: absolute; top: 0; bottom: 0; width: min(6px, 25%); cursor: ew-resize; }
 .pb-block[data-drag]::before { left: 0; } .pb-block[data-drag]::after { right: 0; }
 .pb-block.dragging { cursor: grabbing; opacity: .85; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); z-index: 5; }
 .pb-block.sel { box-shadow: 0 0 0 2px var(--accent); z-index: 4; }

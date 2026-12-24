@@ -198,8 +198,10 @@ window.spigaBoard = {
             if (!track) return;
             if (block) {
                 var r = block.getBoundingClientRect();
+                // A narrow block keeps its middle half to be moved by.
+                var edge = Math.min(8, r.width / 4);
                 var mode = !block.hasAttribute("data-drag") ? "click"
-                    : e.clientX - r.left < 8 ? "Start" : r.right - e.clientX < 8 ? "End" : "Move";
+                    : e.clientX - r.left < edge ? "Start" : r.right - e.clientX < edge ? "End" : "Move";
                 state = { kind: "block", block: block, track: track, mode: mode, x: e.clientX,
                     left: parseFloat(block.style.left), width: parseFloat(block.style.width), moved: false };
             } else {
