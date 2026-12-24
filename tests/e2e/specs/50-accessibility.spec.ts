@@ -55,6 +55,7 @@ test.describe('accessibility', () => {
     await page.goto('/admin/acces');
     await page.click('button[role=tab]:has-text("Utilisateurs")');
     await page.click('button:has-text("Nouvel utilisateur")');
+    await expect(page.locator('#u-login')).toBeVisible();
     await everyFieldHasALabel(page);
     await page.fill('#u-login', 'e2e.etiquettes');
     await page.fill('#u-name', 'Étiquettes');

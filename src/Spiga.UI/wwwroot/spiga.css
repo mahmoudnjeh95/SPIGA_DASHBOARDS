@@ -2362,7 +2362,8 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .cal .cal-sum { white-space: nowrap; }
 /* A field refused, and why, under it (FieldError). */
 .f [aria-invalid="true"], .assign [aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
-.field-err { display: block; margin-top: 3px; max-width: 26em; color: var(--bad); font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: normal; text-align: left; }
+small.field-err, .t td small.field-err, .f small.field-err { display: block; margin-top: 3px; max-width: 26em; color: var(--bad); font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: normal; text-align: left; }
+.t td small.field-err { max-width: 17em; }
 .form:has(.field-err) { align-items: flex-start; }
 .steps-body { display: flex; flex-direction: column; gap: 12px; }
 .card-head .steps { margin: 0 auto 0 0; flex-wrap: wrap; }

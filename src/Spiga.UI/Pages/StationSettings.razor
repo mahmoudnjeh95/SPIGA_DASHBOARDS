@@ -3,6 +3,7 @@
 @inject StationSettingsEditor Editor
 @inject ClientInfo Client
 @inject PlantData Plant
+@inject IJSRuntime JS
 
 @* Paramètres: was the WPF Paramètres page of the desktop application
    (SettingsView) until the web migration. The shared part works in both
@@ -35,6 +36,7 @@ else
     else
     {
         <div class="tabrow" role="tablist">
+            @{ Editor.Recheck(); }
             @foreach (var tab in Tabs)
             {
                 var problem = Editor.Problems.ContainsKey(tab);
@@ -47,7 +49,7 @@ else
 
         @if (Editor.Problems.TryGetValue(_tab, out var message))
         {
-            <div class="notice error" role="alert">@message</div>
+            <div class="notice error" role="alert">@(Editor.ErrorsOf(_tab) is { Count: > 1 } all ? FieldError.Summary(all) : message)</div>
         }
 
         <section class="card settings">
@@ -202,11 +204,23 @@ else
             await ReloadAsync();
     }
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_loaded && Dirty != Editor.HasChanges)
             Dirty = Editor.HasChanges;
+        if (_focusError)
+        {
+            _focusError = false;
+            await FieldError.FocusFirstAsync(JS);
+        }
     }
+
+    private bool _focusError;
+
+    // A field refused by the editor: outlined, and the reason under it.
+    private IReadOnlyDictionary<string, object>? Bad(object row, string field) => FieldError.Mark(Editor.ErrorOf(row, field));
+
+    private RenderFragment Why(object row, string field) => @<FieldError Text="@Editor.ErrorOf(row, field)" />;
 
     private async Task ReloadAsync()
     {
@@ -237,8 +251,9 @@ else
         }
         if (Editor.Validate() is { } bad)
         {
+            // Said over the tab and under each field; the first one is opened.
             _tab = bad;
-            Error = Editor.Problems[bad];
+            _focusError = true;
             return;
         }
         if (!await Run(async () => _renames = await Editor.RenamesAsync()))
@@ -469,13 +484,13 @@ else
                                 <td><label class="check"><input type="checkbox" @bind="m.Visible" aria-label="Afficher @m.MachineId" /></label></td>
                             }
                             <td><span class="machine-id">@m.MachineId</span><small>@Machine.SectorLabel(m.Sector)</small></td>
-                            <td><input class="input" @bind="m.Name" aria-label="Nom affiché de @m.MachineId" /></td>
-                            <td><input class="input num-in" inputmode="decimal" placeholder="85" @bind="m.TrsTarget" aria-label="TRS cible de @m.MachineId" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.TrsTolerance" aria-label="Tolérance TRS de @m.MachineId" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverGood" aria-label="Au-dessus, vert jusqu'à" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverWarning" aria-label="Au-dessus, orange jusqu'à" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderWarning" aria-label="En dessous, vert jusqu'à" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderBad" aria-label="En dessous, orange jusqu'à" /></td>
+                            <td><input class="input" @bind="m.Name" aria-label="Nom affiché de @m.MachineId" @attributes="Bad(m, nameof(m.Name))" />@Why(m, nameof(m.Name))</td>
+                            <td><input class="input num-in" inputmode="decimal" placeholder="85" @bind="m.TrsTarget" aria-label="TRS cible de @m.MachineId" @attributes="Bad(m, nameof(m.TrsTarget))" />@Why(m, nameof(m.TrsTarget))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.TrsTolerance" aria-label="Tolérance TRS de @m.MachineId" @attributes="Bad(m, nameof(m.TrsTolerance))" />@Why(m, nameof(m.TrsTolerance))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverGood" aria-label="Au-dessus, vert jusqu'à" @attributes="Bad(m, nameof(m.OverGood))" />@Why(m, nameof(m.OverGood))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverWarning" aria-label="Au-dessus, orange jusqu'à" @attributes="Bad(m, nameof(m.OverWarning))" />@Why(m, nameof(m.OverWarning))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderWarning" aria-label="En dessous, vert jusqu'à" @attributes="Bad(m, nameof(m.UnderWarning))" />@Why(m, nameof(m.UnderWarning))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderBad" aria-label="En dessous, orange jusqu'à" @attributes="Bad(m, nameof(m.UnderBad))" />@Why(m, nameof(m.UnderBad))</td>
                         </tr>
                     }
                 </tbody>
@@ -485,6 +500,7 @@ else
 
     private RenderFragment SlideTable(List<SlideRow> slides) => __builder =>
     {
+        @Why(slides, "")
         <div class="scroll">
             <table class="t settings-t">
                 <thead><tr><th>#</th><th>Affichée</th><th>Diapositive</th><th>Durée (s)</th><th></th></tr></thead>
@@ -497,7 +513,7 @@ else
                             <td class="n">@(i + 1)</td>
                             <td><label class="check"><input type="checkbox" @bind="row.Enabled" aria-label="Afficher @row.Label" /></label></td>
                             <td>@row.Label@(Pinned(row) ? " (toujours en premier)" : "")</td>
-                            <td><input class="input num-in" inputmode="numeric" placeholder="@Editor.SlideDurationSeconds" @bind="row.Duration" aria-label="Durée de @row.Label" /></td>
+                            <td><input class="input num-in" inputmode="numeric" placeholder="@Editor.SlideDurationSeconds" @bind="row.Duration" aria-label="Durée de @row.Label" @attributes="Bad(row, nameof(row.Duration))" />@Why(row, nameof(row.Duration))</td>
                             <td class="r">
                                 <span class="actions">
                                     <button type="button" class="link" title="Monter (passe plus tôt)" disabled="@(index == 0 || Pinned(row) || Pinned(slides[index - 1]))" @onclick="() => StationSettingsEditor.MoveSlide(slides, row, -1)">▲</button>
@@ -530,17 +546,18 @@ else
                         var index = i;
                         <tr>
                             <td><i class="dk-lc" style="--lc:@WebDeck.ColorAt(index)" title="Couleur de la ligne" aria-hidden="true"></i></td>
-                            <td><input class="input" style="width:7em" maxlength="20" @bind="row.Name" aria-label="Nom de la ligne" placeholder="ex. CC1" /></td>
+                            <td><input class="input" style="width:7em" maxlength="20" @bind="row.Name" aria-label="Nom de la ligne" placeholder="ex. CC1" @attributes="Bad(row, nameof(row.Name))" />@Why(row, nameof(row.Name))</td>
                             <td>
-                                <select class="input" @bind="row.Sector" aria-label="Secteur de la ligne @row.Name">
+                                <select class="input" @bind="row.Sector" aria-label="Secteur de la ligne @row.Name" @attributes="Bad(row, nameof(row.Sector))">
                                     @foreach (var s in SpigaDashboards.App.ViewModels.Slides.SlideDeck.SectorOrder)
                                     {
                                         <option value="@s">@SpigaDashboards.App.Models.Machine.SectorLabel(s)</option>
                                     }
                                 </select>
+                                @Why(row, nameof(row.Sector))
                             </td>
                             <td>
-                                <input class="input" style="min-width:16em" @bind="row.Machines" aria-label="Machines de la ligne @row.Name" placeholder="ex. CC03, CC04" />
+                                <input class="input" style="min-width:16em" @bind="row.Machines" aria-label="Machines de la ligne @row.Name" placeholder="ex. CC03, CC04" @attributes="Bad(row, nameof(row.Machines))" />@Why(row, nameof(row.Machines))
                                 <small class="nd" style="display:block">@Editor.LinePreview(row)</small>
                                 @if (Editor.FreeMachines is { Count: > 0 } free)
                                 {
@@ -584,13 +601,13 @@ else
         <div class="form">
             <div class="f">
                 <label for="se-slide">Durée par défaut d'une diapositive (s)</label>
-                <input id="se-slide" type="number" min="1" max="3600" @bind="Editor.SlideDurationSeconds" />
+                <input id="se-slide" type="number" min="1" max="3600" @bind="Editor.SlideDurationSeconds" @attributes="Bad(Editor, nameof(Editor.SlideDurationSeconds))" />@Why(Editor, nameof(Editor.SlideDurationSeconds))
             </div>
             @if (Station != null)
             {
                 <div class="f">
                     <label for="se-refresh">Actualisation des données (min, ce poste)</label>
-                    <input id="se-refresh" type="number" min="1" max="60" @bind="Editor.DataRefreshMinutes" />
+                    <input id="se-refresh" type="number" min="1" max="60" @bind="Editor.DataRefreshMinutes" @attributes="Bad(Editor, nameof(Editor.DataRefreshMinutes))" />@Why(Editor, nameof(Editor.DataRefreshMinutes))
                 </div>
             }
         </div>
@@ -668,9 +685,9 @@ else
                                     }
                                 </select>
                             </td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="row.Weight" aria-label="Poids" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="row.Rate" aria-label="Cadence" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="row.Tare" aria-label="Sachet vide" /></td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="row.Weight" aria-label="Poids" @attributes="Bad(row, nameof(row.Weight))" />@Why(row, nameof(row.Weight))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="row.Rate" aria-label="Cadence" @attributes="Bad(row, nameof(row.Rate))" />@Why(row, nameof(row.Rate))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="row.Tare" aria-label="Sachet vide" @attributes="Bad(row, nameof(row.Tare))" />@Why(row, nameof(row.Tare))</td>
                             <td class="r">
                                 <span class="actions">
                                     <button type="button" class="link" title="Copier cette ligne (pour une autre machine)" @onclick="() => Editor.DuplicateRate(row)">Dupliquer</button>
@@ -724,8 +741,8 @@ else
                 @foreach (var row in Editor.Breaks)
                 {
                     <tr>
-                        <td><input class="input num-in" placeholder="10:00" @bind="row.Start" aria-label="Début de la pause" /></td>
-                        <td><input class="input num-in" inputmode="numeric" @bind="row.Duration" aria-label="Durée de la pause" /></td>
+                        <td><input class="input num-in" placeholder="10:00" @bind="row.Start" aria-label="Début de la pause" @attributes="Bad(row, nameof(row.Start))" />@Why(row, nameof(row.Start))</td>
+                        <td><input class="input num-in" inputmode="numeric" @bind="row.Duration" aria-label="Durée de la pause" @attributes="Bad(row, nameof(row.Duration))" />@Why(row, nameof(row.Duration))</td>
                         <td class="r"><button type="button" class="link danger" @onclick="() => Editor.Breaks.Remove(row)">Supprimer</button></td>
                     </tr>
                 }
@@ -735,7 +752,7 @@ else
         <div class="form">
             <div class="f">
                 <label for="se-threshold">Seuil d'arrêt (min)</label>
-                <input id="se-threshold" inputmode="numeric" @bind="Editor.StopThreshold" />
+                <input id="se-threshold" inputmode="numeric" @bind="Editor.StopThreshold" @attributes="Bad(Editor, nameof(Editor.StopThreshold))" />@Why(Editor, nameof(Editor.StopThreshold))
             </div>
         </div>
         <p class="nd">Tout arrêt du compteur au moins égal à cette durée, hors pauses, apparaît dans les arrêts et sur la fiche à imprimer.</p>
@@ -751,7 +768,8 @@ else
                 var index = i;
                 <div class="f">
                     <label for="se-team@(index)">Équipe @(index + 1)</label>
-                    <input id="se-team@(index)" value="@Editor.TeamNames[index]" @onchange="e => Editor.TeamNames[index] = e.Value as string ?? string.Empty" />
+                    <input id="se-team@(index)" value="@Editor.TeamNames[index]" @onchange="e => Editor.TeamNames[index] = e.Value as string ?? string.Empty" @attributes="Bad(Editor.TeamNames, index.ToString(CultureInfo.InvariantCulture))" />
+                    @Why(Editor.TeamNames, index.ToString(CultureInfo.InvariantCulture))
                 </div>
             }
             <div class="f">
@@ -762,7 +780,7 @@ else
             {
                 <div class="f">
                     <label for="se-rot-from">Nouveau planning à partir du</label>
-                    <input id="se-rot-from" type="date" @bind="Editor.RotationFrom" />
+                    <input id="se-rot-from" type="date" @bind="Editor.RotationFrom" @attributes="Bad(Editor, nameof(Editor.RotationFrom))" />@Why(Editor, nameof(Editor.RotationFrom))
                     <small>les jours d'avant gardent leur rotation</small>
                 </div>
             }
@@ -784,7 +802,7 @@ else
                 {
                     <div class="f">
                         <label for="se-rot-start">La dernière rotation commence le</label>
-                        <input id="se-rot-start" type="date" @bind="Editor.SavedFrom" />
+                        <input id="se-rot-start" type="date" @bind="Editor.SavedFrom" @attributes="Bad(Editor, nameof(Editor.SavedFrom))" />@Why(Editor, nameof(Editor.SavedFrom))
                     </div>
                     @if (Editor.CanCancelRotation)
                     {
@@ -810,6 +828,10 @@ else
                 }
             </tbody>
         </table>
+        @if (Editor.Roster.Count > 0)
+        {
+            @Why(Editor.Roster[^1], "")
+        }
         <div class="form">
             <button type="button" class="bar small" @onclick="Editor.AddRosterDay">+ Jour</button>
             <button type="button" class="bar small" disabled="@(Editor.Roster.Count <= 1)" @onclick="Editor.RemoveRosterDay">− Jour</button>
@@ -838,29 +860,29 @@ else
                 <tr>
                     <td>TRS <small>machines sans tolérance</small></td>
                     <td class="n">≥ cible de la machine</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.TrsWarning" aria-label="TRS, orange à partir de" /> % de la cible</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.TrsWarning" aria-label="TRS, orange à partir de" @attributes="Bad(c, nameof(c.TrsWarning))" /> % de la cible@(Why(c, nameof(c.TrsWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
                 <tr>
                     <td>Disponibilité</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityGood" aria-label="Disponibilité, vert" /> %</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityWarning" aria-label="Disponibilité, orange" /> %</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityGood" aria-label="Disponibilité, vert" @attributes="Bad(c, nameof(c.AvailabilityGood))" /> %@(Why(c, nameof(c.AvailabilityGood)))</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityWarning" aria-label="Disponibilité, orange" @attributes="Bad(c, nameof(c.AvailabilityWarning))" /> %@(Why(c, nameof(c.AvailabilityWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
                 <tr>
                     <td>Performance</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceGood" aria-label="Performance, vert" /> %</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceWarning" aria-label="Performance, orange" /> %</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceGood" aria-label="Performance, vert" @attributes="Bad(c, nameof(c.PerformanceGood))" /> %@(Why(c, nameof(c.PerformanceGood)))</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceWarning" aria-label="Performance, orange" @attributes="Bad(c, nameof(c.PerformanceWarning))" /> %@(Why(c, nameof(c.PerformanceWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
                 <tr>
                     <td>Performance <small>orange aussi au-dessus de</small></td>
-                    <td class="n" colspan="3"><input class="input num-in" @bind="c.PerformanceHigh" aria-label="Performance, orange au-dessus de" /> % (cadence nominale probablement trop basse)</td>
+                    <td class="n" colspan="3"><input class="input num-in" @bind="c.PerformanceHigh" aria-label="Performance, orange au-dessus de" @attributes="Bad(c, nameof(c.PerformanceHigh))" /> % (cadence nominale probablement trop basse)@(Why(c, nameof(c.PerformanceHigh)))</td>
                 </tr>
                 <tr>
                     <td>Conformité (Qualité)</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.QualityGood" aria-label="Conformité, vert" /> %</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.QualityWarning" aria-label="Conformité, orange" /> %</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.QualityGood" aria-label="Conformité, vert" @attributes="Bad(c, nameof(c.QualityGood))" /> %@(Why(c, nameof(c.QualityGood)))</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.QualityWarning" aria-label="Conformité, orange" @attributes="Bad(c, nameof(c.QualityWarning))" /> %@(Why(c, nameof(c.QualityWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
             </tbody>
@@ -874,12 +896,12 @@ else
         <div class="form">
             <div class="f">
                 <label for="se-speed">Vitesse (pixels / s, @StopTickerSettings.MinSpeed à @StopTickerSettings.MaxSpeed)</label>
-                <input id="se-speed" inputmode="numeric" @bind="t.Speed" @bind:event="oninput" />
+                <input id="se-speed" inputmode="numeric" @bind="t.Speed" @bind:event="oninput" @attributes="Bad(t, nameof(t.Speed))" />@Why(t, nameof(t.Speed))
             </div>
-            @ColorField("se-panne", "Panne / cause à définir", t.Panne, v => t.Panne = v)
-            @ColorField("se-other", "Autre cause", t.Other, v => t.Other = v)
-            @ColorField("se-planned", "Arrêt planifié / maintenance", t.Planned, v => t.Planned = v)
-            @ColorField("se-text", "Texte", t.Text, v => t.Text = v)
+            @ColorField("se-panne", "Panne / cause à définir", t.Panne, v => t.Panne = v, nameof(t.Panne))
+            @ColorField("se-other", "Autre cause", t.Other, v => t.Other = v, nameof(t.Other))
+            @ColorField("se-planned", "Arrêt planifié / maintenance", t.Planned, v => t.Planned = v, nameof(t.Planned))
+            @ColorField("se-text", "Texte", t.Text, v => t.Text = v, nameof(t.Text))
         </div>
         var speed = int.TryParse(t.Speed, out var s) ? Math.Clamp(s, StopTickerSettings.MinSpeed, StopTickerSettings.MaxSpeed) : 120;
         var ink = StationSettingsEditor.CssColor(t.Text) ?? "#fff";
@@ -890,7 +912,7 @@ else
         <div class="form"><button type="button" class="bar small" title="Vitesse et couleurs d'origine (appliquées à l'enregistrement)" @onclick="() => Editor.ResetTicker()">Valeurs par défaut</button></div>
     };
 
-    private RenderFragment ColorField(string id, string label, string value, Action<string> set) => __builder =>
+    private RenderFragment ColorField(string id, string label, string value, Action<string> set, string field) => __builder =>
     {
         var css = StationSettingsEditor.CssColor(value);
         <div class="f">
@@ -898,8 +920,9 @@ else
             <span class="color-in">
                 <input type="color" class="color-pick" aria-label="@label : choisir la couleur" value="@(value.StartsWith('#') && css != null ? css : "#000000")" @oninput="e => set((e.Value as string ?? string.Empty).ToUpperInvariant())" />
                 <i style="background:@(css ?? "transparent")" class="@(css == null ? "bad" : "")"></i>
-                <input id="@id" class="@(css == null ? "invalid" : "")" value="@value" @oninput="e => set(e.Value as string ?? string.Empty)" />
+                <input id="@id" class="@(css == null ? "invalid" : "")" @attributes="Bad(Editor.Ticker, field)" value="@value" @oninput="e => set(e.Value as string ?? string.Empty)" />
             </span>
+            @Why(Editor.Ticker, field)
         </div>
     };
 }

@@ -100,6 +100,28 @@ public sealed class StationSettingsEditor(
     // What is wrong, per tab (shown on that tab).
     public Dictionary<SettingsTab, string> Problems { get; } = new();
 
+    // Every field refused by the last Validate(): the row it is in (the
+    // editor itself for a single setting) and the name of its property.
+    private Dictionary<(object Row, string Field), (SettingsTab Tab, string Message)> FieldErrors { get; } = new(new ByReference());
+
+    public string? ErrorOf(object row, string field) => FieldErrors.TryGetValue((row, field), out var e) ? e.Message : null;
+
+    // What is marked follows what is typed: a field corrected is no longer red.
+    public void Recheck()
+    {
+        if (FieldErrors.Count > 0)
+            Validate();
+    }
+
+    public IReadOnlyList<string> ErrorsOf(SettingsTab tab) => FieldErrors.Values.Where(e => e.Tab == tab).Select(e => e.Message).Distinct().ToList();
+
+    // Two equal rows are still two rows.
+    private sealed class ByReference : IEqualityComparer<(object Row, string Field)>
+    {
+        public bool Equals((object Row, string Field) a, (object Row, string Field) b) => ReferenceEquals(a.Row, b.Row) && a.Field == b.Field;
+        public int GetHashCode((object Row, string Field) key) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Row), key.Field);
+    }
+
     // Machines of the database, by id: the cadence table names them.
     public IEnumerable<(string Id, string Label)> MachineChoices
         => Machines.Select(m => (m.MachineId, m.Label))
@@ -196,6 +218,7 @@ public sealed class StationSettingsEditor(
             _typedAtOpen[tab] = Typed(tab);
         // Reading the form back is no check: nothing was typed yet.
         Problems.Clear();
+        FieldErrors.Clear();
         foreach (var (tab, text) in problems)
             Problems[tab] = text;
     }
@@ -491,78 +514,90 @@ public sealed class StationSettingsEditor(
         }) ?? Task.FromResult((false, "Propre au poste : réglé dans l'application installée."));
 
     // Every cell checked; the first tab with a problem, or null.
+    // Every tab and every field is read (& and not &&): all that is refused
+    // is marked at once.
     public SettingsTab? Validate()
     {
         Problems.Clear();
+        FieldErrors.Clear();
         var bad = new List<SettingsTab>();
         void Check(SettingsTab tab, bool ok)
         {
             if (!ok)
                 bad.Add(tab);
         }
-        Check(SettingsTab.Machines, CheckNames() && ParseTrsTargets() != null && ParseTrsTolerances() != null && ParseWeightBands() != null);
+        Check(SettingsTab.Machines, CheckNames() & ParseTrsTargets() != null & ParseTrsTolerances() != null & ParseWeightBands() != null);
         Check(SettingsTab.Lignes, Machines.Count == 0 || ParseLines() != null);
-        Check(SettingsTab.Affichage, ParseSlides() != null && ParseWebSlides() != null && ParseDisplay());
+        Check(SettingsTab.Affichage, ParseSlides() != null & ParseWebSlides() != null & ParseDisplay());
         Check(SettingsTab.Cadences, ParseRates() != null);
-        Check(SettingsTab.Pauses, ParseBreaks() != null && ParseStopThreshold() != null);
+        Check(SettingsTab.Pauses, ParseBreaks() != null & ParseStopThreshold() != null);
         Check(SettingsTab.Equipes, CheckTeams());
-        Check(SettingsTab.Couleurs, ParseColors() != null && ParseTicker() != null);
+        Check(SettingsTab.Couleurs, ParseColors() != null & ParseTicker() != null);
         return bad.Count == 0 ? null : bad.Min();
     }
 
     private bool CheckNames()
     {
+        var ok = true;
         foreach (var m in Renamed(blankToo: true))
         {
             var name = m.Name.Trim();
             if (name.Length == 0)
-                return Fails(SettingsTab.Machines, $"Donnez un nom à {m.MachineId} (elle s'appelait « {m.OriginalName} »).");
-            if (name.Length > 100)
-                return Fails(SettingsTab.Machines, $"Le nom de {m.MachineId} est trop long (100 caractères au plus).");
-            if (Machines.FirstOrDefault(o => o != m && Fold(o.Label) == Fold(name)) is { } twin)
-                return Fails(SettingsTab.Machines, $"{m.MachineId} et {twin.MachineId} ne peuvent pas avoir le même nom (« {name} ») : on ne les distinguerait plus.");
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.Name), $"Donnez un nom à {m.MachineId} (elle s'appelait « {m.OriginalName} »).");
+            else if (name.Length > 100)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.Name), $"Le nom de {m.MachineId} est trop long (100 caractères au plus).");
+            else if (Machines.FirstOrDefault(o => o != m && Fold(o.Label) == Fold(name)) is { } twin)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.Name), $"{m.MachineId} et {twin.MachineId} ne peuvent pas avoir le même nom (« {name} ») : on ne les distinguerait plus.");
         }
-        return true;
+        return ok;
     }
 
     private bool CheckTeams()
     {
-        var saved = _opened.Settings.TeamRotation.TeamNames;
+        var ok = true;
         for (var i = 0; i < 4; i++)
         {
-            var (name, old) = (TeamNames[i].Trim(), saved.ElementAtOrDefault(i) ?? "");
-            if (name.Length == 0)
-            {
-                // A site with fewer teams: a place left empty from the start.
-                if (old.Trim().Length == 0 && !Roster.Any(d => d.Matin == i || d.Soir == i || d.Nuit == i))
-                    continue;
-                return Fails(SettingsTab.Equipes, $"Donnez un nom à l'équipe {i + 1}{(old.Length > 0 ? $" (elle s'appelle « {old} »)" : "")}.");
-            }
-            if (name.Length > 40)
-                return Fails(SettingsTab.Equipes, $"Le nom « {name} » est trop long (40 caractères au plus).");
-            if (Fold(name) == Fold(TeamScheduleService.NoTeam))
-                return Fails(SettingsTab.Equipes, $"« {name} » désigne les postes sans équipe : choisissez un autre nom.");
-            for (var j = 0; j < 4; j++)
-            {
-                if (j < i && Fold(TeamNames[j]) == Fold(name))
-                    return Fails(SettingsTab.Equipes, $"Deux équipes ne peuvent pas avoir le même nom (« {name} »).");
-                // Swapped names: is it the people or the postes that change?
-                if (j != i && name != old && Fold(saved.ElementAtOrDefault(j) ?? "") == Fold(name))
-                    return Fails(SettingsTab.Equipes, $"« {name} » est encore le nom de l'équipe {j + 1}. Pour échanger les postes de deux équipes, changez le planning du cycle ; "
-                        + "pour échanger leurs noms, passez par un nom provisoire, en deux enregistrements.");
-            }
+            if (TeamNameProblem(i) is { } problem)
+                ok = Refuse(SettingsTab.Equipes, TeamNames, i.ToString(CultureInfo.InvariantCulture), problem);
         }
         if (Roster.Count > 1 && Roster[^1] is { Matin: < 0, Soir: < 0, Nuit: < 0 } && PlanningChanged)
-            return Fails(SettingsTab.Equipes, $"Le jour {Roster.Count}, dernier du cycle, n'a aucune équipe : donnez-en une, ou retirez ce jour.");
+            ok = Refuse(SettingsTab.Equipes, Roster[^1], "", $"Le jour {Roster.Count}, dernier du cycle, n'a aucune équipe : donnez-en une, ou retirez ce jour.");
         bool Valid(DateTime day) => day.Year >= 2020 && day.Date <= Today.AddYears(1);
-        if (PlanningChanged && !Valid(RotationFrom) || RotationMoved && !Valid(SavedFrom!.Value))
-            return Fails(SettingsTab.Equipes, "Date d'effet de la rotation invalide.");
+        const string wrongDate = "Date d'effet de la rotation invalide.";
+        if (PlanningChanged && !Valid(RotationFrom))
+            ok = Refuse(SettingsTab.Equipes, this, nameof(RotationFrom), wrongDate);
+        else if (PlanningChanged && BaseRotation().Earlier?.Where(e => e.Until.Date <= Today && e.Until.Date > RotationFrom.Date).Select(e => (DateTime?)e.Until).Max() is { } started)
+            ok = Refuse(SettingsTab.Equipes, this, nameof(RotationFrom), $"Une rotation a commencé le {started:dd/MM/yyyy} : la nouvelle ne peut pas commencer avant, elle l'effacerait.");
         // A wrong date must not erase a rotation that was really worked.
-        if (RotationMoved && SavedRotation.WithoutLast().LastStart() is { } before && SavedFrom!.Value.Date <= before)
-            return Fails(SettingsTab.Equipes, $"La rotation d'avant commence le {before:dd/MM/yyyy} : choisissez une date après, pour ne pas la perdre.");
-        if (PlanningChanged && BaseRotation().Earlier?.Where(e => e.Until.Date <= Today && e.Until.Date > RotationFrom.Date).Select(e => (DateTime?)e.Until).Max() is { } started)
-            return Fails(SettingsTab.Equipes, $"Une rotation a commencé le {started:dd/MM/yyyy} : la nouvelle ne peut pas commencer avant, elle l'effacerait.");
-        return true;
+        if (RotationMoved && !Valid(SavedFrom!.Value))
+            ok = Refuse(SettingsTab.Equipes, this, nameof(SavedFrom), wrongDate);
+        else if (RotationMoved && SavedRotation.WithoutLast().LastStart() is { } before && SavedFrom!.Value.Date <= before)
+            ok = Refuse(SettingsTab.Equipes, this, nameof(SavedFrom), $"La rotation d'avant commence le {before:dd/MM/yyyy} : choisissez une date après, pour ne pas la perdre.");
+        return ok;
+    }
+
+    private string? TeamNameProblem(int i)
+    {
+        var saved = _opened.Settings.TeamRotation.TeamNames;
+        var (name, old) = (TeamNames[i].Trim(), saved.ElementAtOrDefault(i) ?? "");
+        if (name.Length == 0)
+            // A site with fewer teams: a place left empty from the start.
+            return old.Trim().Length == 0 && !Roster.Any(d => d.Matin == i || d.Soir == i || d.Nuit == i) ? null
+                : $"Donnez un nom à l'équipe {i + 1}{(old.Length > 0 ? $" (elle s'appelle « {old} »)" : "")}.";
+        if (name.Length > 40)
+            return $"Le nom « {name} » est trop long (40 caractères au plus).";
+        if (Fold(name) == Fold(TeamScheduleService.NoTeam))
+            return $"« {name} » désigne les postes sans équipe : choisissez un autre nom.";
+        for (var j = 0; j < 4; j++)
+        {
+            if (j < i && Fold(TeamNames[j]) == Fold(name))
+                return $"Deux équipes ne peuvent pas avoir le même nom (« {name} »).";
+            // Swapped names: is it the people or the postes that change?
+            if (j != i && name != old && Fold(saved.ElementAtOrDefault(j) ?? "") == Fold(name))
+                return $"« {name} » est encore le nom de l'équipe {j + 1}. Pour échanger les postes de deux équipes, changez le planning du cycle ; "
+                    + "pour échanger leurs noms, passez par un nom provisoire, en deux enregistrements.";
+        }
+        return null;
     }
 
     private static string Fold(string text) => Components.GridColumn<string>.Fold(text);
@@ -802,53 +837,57 @@ public sealed class StationSettingsEditor(
 
     private Dictionary<string, double>? ParseTrsTargets()
     {
-        var targets = new Dictionary<string, double>();
+        var (targets, ok) = (new Dictionary<string, double>(), true);
         foreach (var m in Machines)
         {
             if (!TryParse(m.TrsTarget, out var target) || target > 100)
-                return Fail<Dictionary<string, double>>(SettingsTab.Machines, $"TRS cible invalide pour {m.Label} : « {m.TrsTarget} » (0 à 100 %).");
-            if (target > 0)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.TrsTarget), $"TRS cible invalide pour {m.Label} : « {m.TrsTarget} » (0 à 100 %).");
+            else if (target > 0)
                 targets[m.MachineId] = target;
         }
-        return targets;
+        return ok ? targets : null;
     }
 
     private Dictionary<string, double>? ParseTrsTolerances()
     {
-        var tolerances = new Dictionary<string, double>();
+        var (tolerances, ok) = (new Dictionary<string, double>(), true);
         foreach (var m in Machines.Where(m => m.TrsTolerance.Trim().Length > 0))
         {
             if (!TryParse(m.TrsTolerance, out var tolerance) || tolerance > 100)
-                return Fail<Dictionary<string, double>>(SettingsTab.Machines,
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.TrsTolerance),
                     $"Tolérance invalide pour {m.Label} : « {m.TrsTolerance} » (0 à 100 %, vide = règle de l'onglet Couleurs).");
-            tolerances[m.MachineId] = tolerance;
+            else
+                tolerances[m.MachineId] = tolerance;
         }
-        return tolerances;
+        return ok ? tolerances : null;
     }
 
     private Dictionary<string, WeightBand>? ParseWeightBands()
     {
-        var bands = new Dictionary<string, WeightBand>();
+        var (bands, ok) = (new Dictionary<string, WeightBand>(), true);
         foreach (var m in Machines)
         {
-            double? Read(string text, string what)
+            double? Read(string text, string what, string field)
             {
                 if (text.Trim().Length > 0 && TryParse(text, out var value) && value <= 100)
                     return value;
-                Problems[SettingsTab.Machines] = $"Écart de poids {what} invalide pour {m.Label} : « {text} » (0 à 100 %).";
+                ok = Refuse(SettingsTab.Machines, m, field, $"Écart de poids {what} invalide pour {m.Label} : « {text} » (0 à 100 %).");
                 return null;
             }
-            if (Read(m.OverGood, "au-dessus (vert)") is not { } overGood
-                || Read(m.OverWarning, "au-dessus (orange)") is not { } overWarning
-                || Read(m.UnderWarning, "en dessous (vert)") is not { } underWarning
-                || Read(m.UnderBad, "en dessous (orange)") is not { } underBad)
-                return null;
-            if (overWarning < overGood || underBad < underWarning)
-                return Fail<Dictionary<string, WeightBand>>(SettingsTab.Machines,
-                    $"Écart de poids pour {m.Label} : la limite orange doit être supérieure ou égale à la limite verte, de chaque côté.");
-            bands[m.MachineId] = new WeightBand { OverGood = overGood, OverWarning = overWarning, UnderWarning = underWarning, UnderBad = underBad };
+            var overGood = Read(m.OverGood, "au-dessus (vert)", nameof(m.OverGood));
+            var overWarning = Read(m.OverWarning, "au-dessus (orange)", nameof(m.OverWarning));
+            var underWarning = Read(m.UnderWarning, "en dessous (vert)", nameof(m.UnderWarning));
+            var underBad = Read(m.UnderBad, "en dessous (orange)", nameof(m.UnderBad));
+            // A side with an unreadable value (null) is already refused.
+            var order = $"Écart de poids pour {m.Label} : la limite orange doit être supérieure ou égale à la limite verte, de chaque côté.";
+            if (overWarning < overGood)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.OverWarning), order);
+            if (underBad < underWarning)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.UnderBad), order);
+            if (overGood is { } og && overWarning is { } ow && underWarning is { } uw && underBad is { } ub)
+                bands[m.MachineId] = new WeightBand { OverGood = og, OverWarning = ow, UnderWarning = uw, UnderBad = ub };
         }
-        return bands;
+        return ok ? bands : null;
     }
 
     private List<SlideSetting>? ParseSlides() => ParseSlides(Slides, _opened.Settings.Slides ?? new(), "");
@@ -857,126 +896,133 @@ public sealed class StationSettingsEditor(
 
     private List<DashboardLine>? ParseLines()
     {
-        var (lines, problem) = WebDeck.Parse(Lines, Machines.Select(m => m.MachineId).ToList(),
-            (_opened.Settings.DashboardLines ?? new()).SelectMany(l => l.MachineIds).ToList());
-        return problem != null ? Fail<List<DashboardLine>>(SettingsTab.Lignes, problem) : lines;
+        return WebDeck.Parse(Lines, Machines.Select(m => m.MachineId).ToList(),
+            (_opened.Settings.DashboardLines ?? new()).SelectMany(l => l.MachineIds).ToList(),
+            (row, field, problem) => Refuse(SettingsTab.Lignes, row, field, problem)).Lines;
     }
 
     private List<SlideSetting>? ParseSlides(List<SlideRow> rows, List<SlideSetting> saved, string deck)
     {
-        var slides = new List<SlideSetting>();
+        var (slides, ok) = (new List<SlideSetting>(), true);
         foreach (var row in rows)
         {
             int? seconds = null;
             if (row.Duration.Trim().Length > 0)
             {
                 if (!int.TryParse(row.Duration.Trim(), out var value) || value < 1 || value > 3600)
-                    return Fail<List<SlideSetting>>(SettingsTab.Affichage,
+                    ok = Refuse(SettingsTab.Affichage, row, nameof(row.Duration),
                         $"Durée invalide pour « {row.Label} »{deck} : « {row.Duration} » (1 à 3600 s, vide = durée par défaut).");
                 seconds = value;
             }
             slides.Add(new SlideSetting { Key = row.Key, Enabled = row.Enabled, DurationSeconds = seconds });
         }
         if (rows.Count > 0 && !rows.Any(r => r.Enabled))
-            return Fail<List<SlideSetting>>(SettingsTab.Affichage, $"Au moins une diapositive doit être affichée{deck}.");
+            ok = Refuse(SettingsTab.Affichage, rows, "", $"Au moins une diapositive doit être affichée{deck}.");
         // Slides of machines no longer active keep their place for when they come back.
         var listed = slides.Select(s => s.Key).ToHashSet();
         slides.AddRange(saved.Where(s => !listed.Contains(s.Key)));
-        return slides;
+        return ok ? slides : null;
     }
 
     private bool ParseDisplay()
     {
+        var ok = true;
         if (SlideDurationSeconds is < 1 or > 3600)
-            return Fails(SettingsTab.Affichage, "Durée d'affichage par défaut invalide (1 à 3600 s).");
+            ok = Refuse(SettingsTab.Affichage, this, nameof(SlideDurationSeconds), "Durée d'affichage par défaut invalide (1 à 3600 s).");
         if (Station != null && DataRefreshMinutes is < 1 or > 60)
-            return Fails(SettingsTab.Affichage, "Fréquence d'actualisation invalide (1 à 60 min).");
-        return true;
+            ok = Refuse(SettingsTab.Affichage, this, nameof(DataRefreshMinutes), "Fréquence d'actualisation invalide (1 à 60 min).");
+        return ok;
     }
 
     private List<NominalRateEntry>? ParseRates()
     {
-        var entries = new List<NominalRateEntry>();
+        var (entries, ok) = (new List<NominalRateEntry>(), true);
         foreach (var row in Rates)
         {
             if (row.Weight.Trim().Length == 0 && row.Rate.Trim().Length == 0 && row.Tare.Trim().Length == 0)
                 continue;
             var machine = row.MachineId;
             var where = machine.Length == 0 ? "" : $" ({machine})";
-            if (!TryParse(row.Weight, out var weight) || weight <= 0)
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences, $"Poids invalide{where} : « {row.Weight} » (nombre de grammes attendu).");
+            bool Wrong(string field, string problem) => ok = Refuse(SettingsTab.Cadences, row, field, problem);
+
+            var weightRead = TryParse(row.Weight, out var weight) && weight > 0;
+            if (!weightRead)
+                Wrong(nameof(row.Weight), $"Poids invalide{where} : « {row.Weight} » (nombre de grammes attendu).");
+            else if (entries.Any(e => e.MachineId == machine && e.WeightGrams == weight))
+                Wrong(nameof(row.Weight), $"Le poids {row.Weight} g apparaît deux fois pour {(machine.Length == 0 ? "Toutes" : machine)}.");
             if (!TryParse(row.Rate, out var rate))
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences, $"Cadence invalide pour {row.Weight} g{where} : « {row.Rate} ».");
-            if (!TryParse(row.Tare, out var tare) || tare >= weight)
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences, $"Poids du sachet vide invalide pour {row.Weight} g{where} : « {row.Tare} ».");
-            if (entries.Any(e => e.MachineId == machine && e.WeightGrams == weight))
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences,
-                    $"Le poids {row.Weight} g apparaît deux fois pour {(machine.Length == 0 ? "Toutes" : machine)}.");
+                Wrong(nameof(row.Rate), $"Cadence invalide pour {row.Weight} g{where} : « {row.Rate} ».");
+            if (!TryParse(row.Tare, out var tare) || weightRead && tare >= weight)
+                Wrong(nameof(row.Tare), $"Poids du sachet vide invalide pour {row.Weight} g{where} : « {row.Tare} ».");
             entries.Add(new NominalRateEntry { MachineId = machine, WeightGrams = weight, RatePerMinute = rate, TareGrams = tare });
         }
-        return entries.OrderBy(e => e.MachineId).ThenBy(e => e.WeightGrams).ToList();
+        return ok ? entries.OrderBy(e => e.MachineId).ThenBy(e => e.WeightGrams).ToList() : null;
     }
 
     private List<PlannedBreak>? ParseBreaks()
     {
-        var breaks = new List<PlannedBreak>();
+        var (breaks, ok) = (new List<PlannedBreak>(), true);
         foreach (var row in Breaks)
         {
             if (row.Start.Trim().Length == 0 && row.Duration.Trim().Length == 0)
                 continue;
             if (!TryParseTime(row.Start, out var start))
-                return Fail<List<PlannedBreak>>(SettingsTab.Pauses, $"Heure de pause invalide : « {row.Start} » (format 10:00 attendu).");
+                ok = Refuse(SettingsTab.Pauses, row, nameof(row.Start), $"Heure de pause invalide : « {row.Start} » (format 10:00 attendu).");
             if (!int.TryParse(row.Duration.Trim(), out var minutes) || minutes <= 0 || minutes > 480)
-                return Fail<List<PlannedBreak>>(SettingsTab.Pauses, $"Durée invalide pour la pause de {row.Start} : « {row.Duration} » (1 à 480 min).");
+                ok = Refuse(SettingsTab.Pauses, row, nameof(row.Duration), $"Durée invalide pour la pause de {row.Start} : « {row.Duration} » (1 à 480 min).");
             breaks.Add(new PlannedBreak { Start = start, DurationMinutes = minutes });
         }
-        return breaks.OrderBy(b => b.Start).ToList();
+        return ok ? breaks.OrderBy(b => b.Start).ToList() : null;
     }
 
     private int? ParseStopThreshold()
     {
         if (int.TryParse(StopThreshold.Trim(), out var minutes) && minutes is >= 1 and <= 240)
             return minutes;
-        Problems[SettingsTab.Pauses] = $"Seuil d'arrêt invalide : « {StopThreshold} » (1 à 240 min).";
+        Refuse(SettingsTab.Pauses, this, nameof(StopThreshold), $"Seuil d'arrêt invalide : « {StopThreshold} » (1 à 240 min).");
         return null;
     }
 
     private ColorThresholds? ParseColors()
     {
         var c = Colors;
-        double? Read(string text, string what, double max)
+        var ok = true;
+        double? Read(string text, string what, double max, string field)
         {
             if (text.Trim().Length > 0 && TryParse(text, out var value) && value <= max)
                 return value;
-            Problems[SettingsTab.Couleurs] = $"{what} invalide : « {text} » (nombre de 0 à {max:0} attendu).";
+            ok = Refuse(SettingsTab.Couleurs, c, field, $"{what} invalide : « {text} » (nombre de 0 à {max:0} attendu).");
             return null;
         }
-        if (Read(c.TrsWarning, "TRS : seuil orange", 100) is not { } trsWarning
-            || Read(c.AvailabilityGood, "Disponibilité : seuil vert", 100) is not { } availabilityGood
-            || Read(c.AvailabilityWarning, "Disponibilité : seuil orange", 100) is not { } availabilityWarning
-            || Read(c.PerformanceGood, "Performance : seuil vert", 200) is not { } performanceGood
-            || Read(c.PerformanceWarning, "Performance : seuil orange", 200) is not { } performanceWarning
-            || Read(c.PerformanceHigh, "Performance : seuil haut", 200) is not { } performanceHigh
-            || Read(c.QualityGood, "Conformité : seuil vert", 100) is not { } qualityGood
-            || Read(c.QualityWarning, "Conformité : seuil orange", 100) is not { } qualityWarning)
+        var trsWarning = Read(c.TrsWarning, "TRS : seuil orange", 100, nameof(c.TrsWarning));
+        var availabilityGood = Read(c.AvailabilityGood, "Disponibilité : seuil vert", 100, nameof(c.AvailabilityGood));
+        var availabilityWarning = Read(c.AvailabilityWarning, "Disponibilité : seuil orange", 100, nameof(c.AvailabilityWarning));
+        var performanceGood = Read(c.PerformanceGood, "Performance : seuil vert", 200, nameof(c.PerformanceGood));
+        var performanceWarning = Read(c.PerformanceWarning, "Performance : seuil orange", 200, nameof(c.PerformanceWarning));
+        var performanceHigh = Read(c.PerformanceHigh, "Performance : seuil haut", 200, nameof(c.PerformanceHigh));
+        var qualityGood = Read(c.QualityGood, "Conformité : seuil vert", 100, nameof(c.QualityGood));
+        var qualityWarning = Read(c.QualityWarning, "Conformité : seuil orange", 100, nameof(c.QualityWarning));
+        // An unreadable value (null) is already refused, and compares to nothing.
+        if (availabilityWarning > availabilityGood)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.AvailabilityWarning), "Disponibilité : le seuil orange doit être inférieur ou égal au seuil vert.");
+        if (performanceWarning > performanceGood)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.PerformanceWarning), "Performance : le seuil orange doit être inférieur ou égal au seuil vert.");
+        if (performanceGood > performanceHigh)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.PerformanceHigh), "Performance : le seuil haut doit être supérieur ou égal au seuil vert.");
+        if (qualityWarning > qualityGood)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.QualityWarning), "Conformité : le seuil orange doit être inférieur ou égal au seuil vert.");
+        if (!ok)
             return null;
-        var order = availabilityWarning > availabilityGood ? "Disponibilité : le seuil orange doit être inférieur ou égal au seuil vert."
-            : performanceWarning > performanceGood ? "Performance : le seuil orange doit être inférieur ou égal au seuil vert."
-            : performanceGood > performanceHigh ? "Performance : le seuil haut doit être supérieur ou égal au seuil vert."
-            : qualityWarning > qualityGood ? "Conformité : le seuil orange doit être inférieur ou égal au seuil vert."
-            : null;
-        if (order != null)
-            return Fail<ColorThresholds>(SettingsTab.Couleurs, order);
         return new ColorThresholds
         {
-            TrsWarningPercentOfTarget = trsWarning,
-            AvailabilityGood = availabilityGood,
-            AvailabilityWarning = availabilityWarning,
-            PerformanceGood = performanceGood,
-            PerformanceWarning = performanceWarning,
-            PerformanceHigh = performanceHigh,
-            QualityGood = qualityGood,
-            QualityWarning = qualityWarning,
+            TrsWarningPercentOfTarget = trsWarning!.Value,
+            AvailabilityGood = availabilityGood!.Value,
+            AvailabilityWarning = availabilityWarning!.Value,
+            PerformanceGood = performanceGood!.Value,
+            PerformanceWarning = performanceWarning!.Value,
+            PerformanceHigh = performanceHigh!.Value,
+            QualityGood = qualityGood!.Value,
+            QualityWarning = qualityWarning!.Value,
             // Set per machine (Machines tab): the fallback stays as is.
             WeightOverGood = _opened.Settings.Colors!.WeightOverGood,
             WeightOverWarning = _opened.Settings.Colors!.WeightOverWarning,
@@ -987,34 +1033,33 @@ public sealed class StationSettingsEditor(
 
     private StopTickerSettings? ParseTicker()
     {
-        var t = Ticker;
+        var (t, ok) = (Ticker, true);
         if (!int.TryParse(t.Speed.Trim(), out var speed) || speed < StopTickerSettings.MinSpeed || speed > StopTickerSettings.MaxSpeed)
-            return Fail<StopTickerSettings>(SettingsTab.Couleurs,
+            ok = Refuse(SettingsTab.Couleurs, t, nameof(t.Speed),
                 $"Vitesse invalide : « {t.Speed} » ({StopTickerSettings.MinSpeed} à {StopTickerSettings.MaxSpeed} pixels par seconde).");
-        string? ReadColor(string text, string what)
+        string ReadColor(string text, string what, string field)
         {
-            if (CssColor(text) != null)
-                return text.Trim();
-            Problems[SettingsTab.Couleurs] = $"Couleur « {what} » invalide : « {text} » (ex. #E74C3C ou Red).";
-            return null;
+            if (CssColor(text) == null)
+                ok = Refuse(SettingsTab.Couleurs, t, field, $"Couleur « {what} » invalide : « {text} » (ex. #E74C3C ou Red).");
+            return text.Trim();
         }
-        if (ReadColor(t.Panne, "Panne / sans cause") is not { } panne
-            || ReadColor(t.Other, "Autre cause") is not { } other
-            || ReadColor(t.Planned, "Arrêt planifié / maintenance") is not { } planned
-            || ReadColor(t.Text, "Texte") is not { } text)
-            return null;
-        return new StopTickerSettings { SpeedPixelsPerSecond = speed, PanneColor = panne, OtherColor = other, PlannedColor = planned, TextColor = text };
+        var read = new StopTickerSettings
+        {
+            SpeedPixelsPerSecond = speed,
+            PanneColor = ReadColor(t.Panne, "Panne / sans cause", nameof(t.Panne)),
+            OtherColor = ReadColor(t.Other, "Autre cause", nameof(t.Other)),
+            PlannedColor = ReadColor(t.Planned, "Arrêt planifié / maintenance", nameof(t.Planned)),
+            TextColor = ReadColor(t.Text, "Texte", nameof(t.Text)),
+        };
+        return ok ? read : null;
     }
 
-    private T? Fail<T>(SettingsTab tab, string message) where T : class
+    // Marks a field, and its tab with the first text. A field keeps the first
+    // thing said about it. Always false, for the callers.
+    private bool Refuse(SettingsTab tab, object row, string field, string message)
     {
-        Problems[tab] = message;
-        return null;
-    }
-
-    private bool Fails(SettingsTab tab, string message)
-    {
-        Problems[tab] = message;
+        Problems.TryAdd(tab, message);
+        FieldErrors.TryAdd((row, field), (tab, message));
         return false;
     }
 
