@@ -40,10 +40,10 @@ public static class ExportService
 
     private sealed record ChartImage(string Title, byte[]? Png);
 
-    // Same charts as the dashboard, drawn on white for paper / Excel.
     // " (cible 45 %)" after TRS, nothing without a target.
     private static string Target(ProductionReport report) => Fmt.TargetHint(report.TrsTarget) is { } hint ? $" ({hint})" : "";
 
+    // Same charts as the dashboard, drawn on white for paper / Excel.
     private static List<ChartImage> BuildCharts(ProductionReport report)
     {
         using var _ = ChartHelpers.PrintScope();
