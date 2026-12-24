@@ -31,16 +31,19 @@
     }
 
     // To call once the marked fields are on screen.
-    public static async Task FocusFirstAsync(IJSRuntime js)
+    public static Task FocusFirstAsync(IJSRuntime js)
+        => FocusAsync(js, "main [aria-invalid=true], dialog[open] [aria-invalid=true]");
+
+    public static async Task FocusAsync(IJSRuntime js, string selector)
     {
         try
         {
-            await using var field = await js.InvokeAsync<IJSObjectReference>("document.querySelector", "main [aria-invalid=true], dialog[open] [aria-invalid=true]");
+            await using var field = await js.InvokeAsync<IJSObjectReference>("document.querySelector", selector);
             await field.InvokeVoidAsync("focus");
         }
         catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or JSException)
         {
-            // No field marked, or the page is gone.
+            // No such field, or the page is gone.
         }
     }
 }

@@ -25,6 +25,7 @@ else
             <p>Cadences, pauses, équipes, TRS cibles, couleurs et diapositives : communs à tous les postes et au site web.
                 @(Station == null ? "Les réglages propres à un poste (connexion, document, alerte) se font dans l'application installée." : "Le reste ne concerne que ce poste.")</p>
         </div>
+        <HistoryLink Module="@Modules.Parametres" />
     </div>
 
     <Flash Error="@Error" />

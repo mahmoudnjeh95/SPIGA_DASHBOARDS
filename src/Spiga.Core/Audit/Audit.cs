@@ -14,7 +14,7 @@ public sealed class AuditEntry
     public string Workstation { get; set; } = "";
 }
 
-public sealed record AuditQuery(DateTime From, DateTime To, string? UserLogin = null, string? Module = null, int Limit = 500);
+public sealed record AuditQuery(DateTime From, DateTime To, string? UserLogin = null, string? Module = null, int Limit = 500, string? Target = null);
 
 public interface IAuditLog
 {

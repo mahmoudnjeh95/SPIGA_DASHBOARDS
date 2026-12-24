@@ -48,6 +48,13 @@
             <label for="a-search">Rechercher</label>
             <input id="a-search" type="search" placeholder="nom, machine, valeur…" @bind="_search" @bind:event="oninput" />
         </div>
+        @if (_target.Length > 0)
+        {
+            <div class="f">
+                <span>Objet</span>
+                <button type="button" class="bar small" title="Voir tous les objets" @onclick="ClearTargetAsync">@Plant.WithNames(_target) ✕</button>
+            </div>
+        }
     </div>
 
     <Flash Error="@Error" />
@@ -100,7 +107,20 @@
     };
     private AuditEntry? _open;
 
-    // The history of one thing, from its own page (?recherche=).
+    // The history of one thing or of a module, from its own page
+    // (HistoryLink). The object is looked up in the database, not among the
+    // latest events read: a change of last year is found too.
+    [SupplyParameterFromQuery(Name = "objet")] public string? Objet { get; set; }
+    [SupplyParameterFromQuery(Name = "module")] public string? ModuleAsked { get; set; }
+    private string _target = "";
+
+    private async Task ClearTargetAsync()
+    {
+        _target = "";
+        _period = new Period(PeriodKind.Last7Days, Now.Date, Now.Date);
+        await LoadAsync();
+    }
+
     [SupplyParameterFromQuery(Name = "recherche")] public string? Recherche { get; set; }
     private string _search = "";
     private const int ExportLimit = 20_000;
@@ -122,7 +142,7 @@
     private Task ExportAsync() => Run(async () =>
     {
         var (from, to) = _period.CalendarRange(Now);
-        var all = Matching(await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), ExportLimit)));
+        var all = Matching(await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), ExportLimit, NullIfEmpty(_target))));
         await JS.InvokeVoidAsync("spigaDownload", $"journal-audit_{from:yyyyMMdd}-{to.AddSeconds(-1):yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(AuditText.Csv(all, Plant)));
         if (all.Count >= ExportLimit)
             Feedback.Warn($"Export limité aux {ExportLimit:#,##0} événements les plus récents : choisissez une période plus courte.");
@@ -136,8 +156,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _period = new Period(PeriodKind.Last7Days, Now.Date, Now.Date);
         _search = Recherche ?? "";
+        _target = Objet ?? "";
+        _module = ModuleAsked ?? "";
+        // A history goes further back than the events of the week.
+        _period = new Period(_target.Length + _module.Length > 0 ? PeriodKind.Last12Months : PeriodKind.Last7Days, Now.Date, Now.Date);
         await Plant.LoadNamesAsync();
         await LoadAsync();
     }
@@ -155,7 +178,7 @@
         if (!AuditTrailService.CanRead(Session.Actor))
             return;
         var (from, to) = _period.CalendarRange(Now);
-        _entries = await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), Limit));
+        _entries = await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), Limit, NullIfEmpty(_target)));
         _knownUsers = _knownUsers.Union(_entries.Select(e => e.UserLogin)).Distinct().OrderBy(u => u).ToList();
     }
 

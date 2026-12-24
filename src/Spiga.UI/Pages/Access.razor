@@ -102,6 +102,7 @@
                 <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
                         <h2>@_role.Name <small>@Plural.Of(HolderCount(_role), "titulaire") · @Plural.Of(_role.IsSystem ? PermissionCatalog.All.Count : _draft.Count, "permission") sur @PermissionCatalog.All.Count</small></h2>
+                        <HistoryLink Target="@_role.Name" />
                         @if (CanRoles)
                         {
                             <div class="segs">
@@ -302,6 +303,10 @@
                                 }
                             </ol>
                         }
+                        @if (_user != null)
+                        {
+                            <HistoryLink Target="@_user.Login" />
+                        }
                         <button type="button" class="link" @onclick="LeaveUserAsync">← Retour à la liste</button>
                     </div>
                     @if (!editable)
@@ -313,10 +318,10 @@
                         <div class="notice error" role="alert">@FieldError.Summary(_problems.Select(p => p.Message))</div>
                     }
                     <form @onsubmit="SubmitUserAsync" style="display:flex;flex-direction:column;gap:12px">
-                        <div class="steps-body" @ref="_userForm">
+                        <div class="steps-body">
                         @if (Shows(0))
                         {
-                        <div class="form">
+                        <div class="form" @ref="_userForm">
                             @if (_user == null)
                             {
                                 <div class="f"><label for="u-login">Identifiant</label><input id="u-login" @bind="_form.Login" @bind:event="oninput" placeholder="prenom.nom" @attributes="@(Mark("login", "u-login"))" /><FieldError For="u-login" Text="@Wrong("login")" /></div>
@@ -418,7 +423,7 @@
                         @if (_user == null)
                         {
                             <h3 class="sub">Résumé</h3>
-                            <div class="account-sum">
+                            <div class="account-sum" @ref="_summary">
                                 <p><b>@_form.Name.Trim()</b> se connectera avec l'identifiant <b>@_form.Login.Trim().ToLowerInvariant()</b>@(_form.Active ? "." : ", une fois son compte activé : il est créé désactivé.")</p>
                                 <ul>
                                     @foreach (var a in BuildAssignments())
@@ -513,6 +518,10 @@
                 <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
                         <h2>@(_platform == null ? "Nouvelle plateforme" : _platform.Name) <small>@Plural.Of(_pfMachines.Count, "machine")</small></h2>
+                        @if (_platform != null)
+                        {
+                            <HistoryLink Target="@_platform.Name" />
+                        }
                         @if (CanPlatforms && _platform != null)
                         {
                             <button type="button" class="bar small danger" @onclick="DeletePlatformAsync" disabled="@(_platform.AssignmentCount > 0)"
@@ -604,7 +613,10 @@
     {
         var canEdit = Session.Can(Perm.SecuriteGerer);
         <section class="card" style="max-width:760px">
-            <h2>Règles de sécurité <small>appliquées à tous les comptes</small></h2>
+            <div class="card-head">
+                <h2>Règles de sécurité <small>appliquées à tous les comptes</small></h2>
+                <HistoryLink Target="Sécurité" />
+            </div>
             <form @onsubmit="SavePolicyAsync" style="display:flex;flex-direction:column;gap:14px">
                 <div class="form">
                     <div class="f"><label for="p-len">Longueur minimale du mot de passe</label><input id="p-len" type="number" min="8" max="64" @bind="_policy.MinPasswordLength" disabled="@(!canEdit)" /></div>
@@ -646,6 +658,7 @@
 
     private int _tab;
     private ElementReference _userForm;
+    private ElementReference _summary;
     private bool _revealUser;
 
     // A new account, step by step; an existing one is shown whole.
@@ -777,9 +790,14 @@
         if (_revealUser && _form != null)
         {
             _revealUser = false;
+            if (_user == null && _step == 1)
+            {
+                await FieldError.FocusAsync(JS, "#a0-role");
+                return;
+            }
             try
             {
-                await JS.InvokeVoidAsync("spigaShell.reveal", _userForm);
+                await JS.InvokeVoidAsync("spigaShell.reveal", _user == null && _step == 2 ? _summary : _userForm);
             }
             catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or JSException)
             {

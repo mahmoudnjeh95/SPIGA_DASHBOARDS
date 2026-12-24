@@ -153,6 +153,10 @@
                 }
             </ChildContent>
             <Actions>
+                @if (_edit != null)
+                {
+                    <HistoryLink Target="@_edit.FullName" />
+                }
                 <span class="nd" style="margin-right:auto">@(_edit != null && IdentityChanged && PostingChanged ? "Le nom et la nouvelle affectation sont enregistrés ensemble." : "")</span>
                 <button type="button" class="bar" @onclick="CloseEmployeeAsync">@(EmployeeDirty ? "Annuler" : "Fermer")</button>
                 <button type="button" class="bar acc" disabled="@(!EmployeeDirty)" @onclick="SaveEmployeeAsync">@(_edit == null ? "Ajouter l'employé" : "Enregistrer")</button>
@@ -270,7 +274,9 @@
             <Actions>
                 @if (_lineId != 0)
                 {
-                    <button type="button" class="bar danger" style="margin-right:auto" @onclick="DeleteLineAsync">Supprimer</button>
+                    <button type="button" class="bar danger" @onclick="DeleteLineAsync">Supprimer</button>
+                    <HistoryLink Target="@($"Ligne {_lineRead?.Name}")" />
+                    <span class="sp" style="margin-right:auto"></span>
                 }
                 <button type="button" class="bar" @onclick="CloseLineAsync">@(LineDirty ? "Annuler" : "Fermer")</button>
                 <button type="button" class="bar acc" disabled="@(!LineDirty)" @onclick="SaveLineAsync">Enregistrer la ligne</button>

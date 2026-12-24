@@ -2367,6 +2367,7 @@ small.field-err, .t td small.field-err, .f small.field-err { display: block; mar
 .form:has(.field-err) { align-items: flex-start; }
 .steps-body { display: flex; flex-direction: column; gap: 12px; }
 .card-head .steps { margin: 0 auto 0 0; flex-wrap: wrap; }
+.dlg-foot > .link { align-self: center; }
 .account-sum ul { margin: 6px 0; padding-left: 20px; }
 .account-sum p { margin: 0; }
 /* Accès: a list beside what it opens; above it on a narrow screen, across the width. */
