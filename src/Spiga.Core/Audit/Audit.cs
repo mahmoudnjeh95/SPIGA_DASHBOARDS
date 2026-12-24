@@ -79,6 +79,7 @@ public static class AuditActions
     public const string PermutationRuleChanged = "Règle de permutation modifiée";
     public const string PromotionRuleChanged = "Règle de la note de présence modifiée";
     public const string AbsenceRateRuleChanged = "Règle du taux d'absence modifiée";
+    public const string WasteRuleChanged = "Règles de saisie des déchets modifiées";
     public const string Permuted = "Pointage : permutation";
     public const string PermutationCancelled = "Pointage : permutation annulée";
 }

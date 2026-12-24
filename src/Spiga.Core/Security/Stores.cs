@@ -48,6 +48,7 @@ public static class SettingKeys
     public const string PermutationRule = "pointage.permutation";
     public const string PromotionRule = "polyvalence.note-presence";
     public const string AbsenceRateRule = "absences.taux";
+    public const string WasteRule = "dechets.saisie";
 
     // The PDF of the web dashboard and Écran TV document slide (base64 in the value).
     public const string ScreenDocument = "tableau-de-bord.document";
@@ -55,6 +56,9 @@ public static class SettingKeys
     // One account's own dashboard slides; those of a hall screen without
     // account (PC name, "kiosk" or "tv"). AppSettings.Key holds 100 characters.
     public static string UserSlides(int userId) => $"tableau-de-bord.diapositives.{userId}";
+
+    // The machines one account chose to see on Mon poste.
+    public static string UserPosteMachines(int userId) => $"mon-poste.machines.{userId}";
 
     public static string ScreenSlides(string workstation, string screen)
         => $"tableau-de-bord.diapositives.{screen}.{(workstation.Length > 50 ? workstation[..50] : workstation).ToUpperInvariant()}";

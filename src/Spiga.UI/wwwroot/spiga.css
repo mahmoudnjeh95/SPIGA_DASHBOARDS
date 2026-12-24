@@ -2217,6 +2217,9 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 /* Product waste beside packaging waste (blue): two hues, not two blues. */
 .spiga-root { --waste-product: #C2710C; }
 .spiga-root[data-theme="dark"] { --waste-product: #E8963A; }
+.waste-machines td > button.link.machine-id { display: inline-block; padding: 0; text-align: left; }
+.waste-machines td small { white-space: normal; }
+.waste-trend { margin: 2px 4px 0; color: var(--fg2); font-weight: 600; }
 .waste-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* Entries as cards where the table would have to scroll: phones and the line's
    tablets. By the width of the list, not of the screen. */
@@ -2242,6 +2245,16 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
     .waste-list .t .actions .link { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background-image: none; }
     .waste-list .t .actions .link.apart { margin-left: auto; }
 }
+/* One title per poste; the count beside « Saisies à valider ». */
+.waste-list .t tr.waste-grp td { background: var(--soft); padding: 8px 10px; font-weight: 400; }
+.waste-list .grp-in { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tab .tab-n { margin-left: 8px; padding: 1px 8px; }
+@container (max-width: 760px) {
+    .waste-list .t tbody tr.waste-grp { display: block; padding: 0; border: 0; margin-top: 14px; }
+    .waste-list .t tbody tr.waste-grp td, .waste-list .t tbody tr.waste-grp td:first-child { padding: 10px 12px; border-radius: 12px; }
+}
+.filters.mine .segs { flex-wrap: wrap; }
+.filters.mine .seg { min-height: 44px; }
 /* Mon poste: read at arm's length, touched with gloves. */
 .sheet-in { display: flex; flex-direction: column; gap: 18px; }
 .sheet-in .qty-adds .seg { min-height: 52px; min-width: 60px; }

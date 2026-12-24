@@ -6,7 +6,7 @@
 @* Every open waste entry in the validator's scope, whatever its date, poste
    or kind: to validate, waiting for someone else, sent back to its author. *@
 <RequireAccess Module="@Modules.SaisieDechets" Action="AppAction.Valider">
-    <WasteTabs Current="3" />
+    <WasteTabs Current="3" Version="_reads" />
     <div class="head">
         <div>
             <span class="pre">Production › Déchets</span><h1>Saisies à valider</h1>
@@ -43,32 +43,33 @@
     else
     {
         var shown = _open.Where(e => _kind == null || e.Kind == _kind).ToList();
-        var mine = shown.Where(e => Waste.CanValidate(Actor, e, Session.Policy))
-            .OrderByDescending(e => e.QuantityKg > WasteFormCheck.UnusualKg(e.Kind)).ToList();
+        var mine = shown.Where(e => Waste.CanValidate(Actor, e, Session.Policy)).ToList();
         var others = shown.Where(e => e.Status == WasteStatus.Brouillon && !mine.Contains(e)).ToList();
         var returned = shown.Where(e => e.Status == WasteStatus.Renvoyee).ToList();
 
         <section class="card">
-            <div class="card-head"><h2>À valider par vous <small>@Plural.Of(mine.Count, "saisie"), total @Fmt.Kg(mine.Sum(e => e.QuantityKg)), quantités inhabituelles puis les plus anciennes d'abord</small></h2></div>
-            <WasteEntryTable Entries="mine" ShowPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Rien à valider : tout est à jour." />
+            <div class="card-head"><h2>À valider par vous <small>@Plural.Of(mine.Count, "saisie"), total @Fmt.Kg(mine.Sum(e => e.QuantityKg)), par poste, le plus ancien d'abord</small></h2></div>
+            <WasteEntryTable Entries="mine" ShowPoste="true" ByPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Rien à valider : tout est à jour." />
         </section>
 
         <section class="card">
             <div class="card-head">
                 <h2>À valider par une autre personne <small>vos saisies, ou celles que vous avez modifiées</small></h2>
             </div>
-            <WasteEntryTable Entries="others" ShowPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Aucune." />
+            <WasteEntryTable Entries="others" ShowPoste="true" ByPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Aucune." />
         </section>
 
         <section class="card">
             <div class="card-head"><h2>Renvoyées, en attente de l'auteur <small>@Plural.Of(returned.Count, "saisie")</small></h2></div>
-            <WasteEntryTable Entries="returned" ShowPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Aucune saisie renvoyée en attente." />
+            <WasteEntryTable Entries="returned" ShowPoste="true" ByPoste="true" OnEdit="Open" OnChanged="LoadAsync" Empty="Aucune saisie renvoyée en attente." />
         </section>
     }
 </RequireAccess>
 
 @code {
-    private int _days = 7;
+    // As many days as the count on the tab.
+    private int _days = WasteService.OpenLookbackDays;
+    private int _reads;
     private WasteKind? _kind;
     private IReadOnlyList<WasteEntry>? _open;
 
@@ -86,6 +87,7 @@
             return;
         var today = Shifts.ProductionDate(Now);
         await Load(async () => _open = await Waste.OpenAsync(Actor, today.AddDays(-_days + 1), today));
+        _reads++;
     }
 
     private void Open(WasteEntry e) => Nav.NavigateTo(WasteQuery.EntryLink(e));

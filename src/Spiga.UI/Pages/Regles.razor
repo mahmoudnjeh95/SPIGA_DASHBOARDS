@@ -14,7 +14,7 @@
             <p>Vos rôles (@Actor.RoleNames) ne donnent pas le droit « @PermissionCatalog.Label(Perm.Regles) ».</p>
         </div>
     }
-    else if (_rules != null && _perm != null && _promotion != null && _rate != null)
+    else if (_rules != null && _perm != null && _promotion != null && _rate != null && _waste != null)
     {
         var m = _rules.Machines;
         var p = _rules.Personnel;
@@ -128,6 +128,22 @@
             </p>
         </section>
 
+        <section class="card" id="saisie-dechets">
+            <div class="card-head"><h2>Saisie des déchets <small>saisies emballage et produit, Mon poste, saisies à valider</small></h2></div>
+            <p class="n" style="margin:0 0 10px">
+                Demander une confirmation au-delà de
+                @Number(() => WasteRule.PackagingField, _waste.PackagingLimitKg, v => _waste.PackagingLimitKg = v!.Value) kg pour un déchet emballage, et de
+                @Number(() => WasteRule.ProductField, _waste.ProductLimitKg, v => _waste.ProductLimitKg = v!.Value) kg pour un déchet produit.
+            </p>
+            <div class="rule-switches">
+                <label class="check"><input type="checkbox" role="switch" @bind="_waste.AllowNotStarted" @bind:after="Touch" /> Accepter la saisie pour un poste du jour qui n'a pas encore commencé</label>
+            </div>
+            <p class="n" style="margin:8px 0 0">
+                Au-delà de sa limite, une quantité est aussi marquée « inhabituelle » pour la personne qui valide. Une quantité saisie en tonnes est toujours à confirmer.
+                Décochée : la saisie s'ouvre à l'heure de début du poste ; les saisies déjà faites restent.
+            </p>
+        </section>
+
         <div class="savebar">
             <span class="sp"></span>
             <button type="button" class="bar" @onclick="CancelAsync" title="Revenir aux règles enregistrées">Annuler</button>
@@ -142,6 +158,7 @@
     private PermutationRule? _perm;
     private PromotionRule? _promotion;
     private AbsenceRateRule? _rate;
+    private WasteRule? _waste;
 
     private void Touch() => Dirty = true;
 
@@ -208,6 +225,7 @@
             _perm = await Rules.PermutationAsync();
             _promotion = await Rules.PromotionAsync();
             _rate = await Rules.AbsenceRateAsync();
+            _waste = await Rules.WasteAsync();
             _typed.Clear();
             Dirty = false;
         });
@@ -219,6 +237,7 @@
         _perm = new PermutationRule();
         _promotion = new PromotionRule();
         _rate = new AbsenceRateRule();
+        _waste = new WasteRule();
         _typed.Clear();
         Touch();
         Info = "Valeurs par défaut affichées : enregistrez pour les appliquer.";
@@ -235,7 +254,7 @@
 
     private async Task SaveAsync()
     {
-        if (_rules == null || _perm == null || _promotion == null || _rate == null || !TypedIsValid())
+        if (_rules == null || _perm == null || _promotion == null || _rate == null || _waste == null || !TypedIsValid())
             return;
         if (await Run(async () =>
             {
@@ -243,7 +262,8 @@
                 await Rules.SetPermutationAsync(Actor, _perm);
                 await Rules.SetPromotionAsync(Actor, _promotion);
                 await Rules.SetAbsenceRateAsync(Actor, _rate);
-            }, "Règles enregistrées : la Vue d'ensemble, le pointage, les notes et le taux d'absence les appliquent dès maintenant."))
+                await Rules.SetWasteAsync(Actor, _waste);
+            }, "Règles enregistrées : la Vue d'ensemble, le pointage, les notes, le taux d'absence et la saisie des déchets les appliquent dès maintenant."))
             await ResetAsync();
     }
 

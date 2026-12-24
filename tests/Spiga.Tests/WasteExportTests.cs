@@ -78,3 +78,56 @@ public class WasteExportTests
         Assert.Null(PosteBoard.NextPoste(Day, 2, (_, _) => false));
     }
 }
+
+public class WasteFiguresTests
+{
+    [Theory]
+    [InlineData(0.014, "0,14")]
+    [InlineData(0.0042, "0,042")]
+    [InlineData(0.25, "2,50")]
+    [InlineData(1.55, "15,5")]
+    [InlineData(15.35, "154")]
+    [InlineData(0.0, "0,00")]
+    public void Share_is_said_in_kg_per_tonne(double percent, string text)
+        => Assert.Equal(text + "\u00A0kg/t", WastePercent.PerTonne(percent));
+
+    [Fact]
+    public void The_days_before_are_compared_by_rate_and_never_invented()
+    {
+        Assert.Equal("2,50\u00A0kg/t contre 2,00\u00A0kg/t (+25\u00A0%)", WastePrevious.Compare(0.25, 0.2));
+        Assert.Equal("1,50\u00A0kg/t contre 2,00\u00A0kg/t (−25\u00A0%)", WastePrevious.Compare(0.15, 0.2));
+        Assert.EndsWith("(stable)", WastePrevious.Compare(0.2, 0.2));
+        Assert.DoesNotContain("(", WastePrevious.Compare(0.2, 0)); // no rise in % from nothing
+        Assert.Null(WastePrevious.Compare(null, 0.2));
+        Assert.Null(WastePrevious.Compare(0.2, null));
+        var g = new WasteGroup("k", "t", null, 0, 0, 0, 0, 0, 0);
+        Assert.Equal("la veille (16/11)", new WastePrevious(new(2026, 11, 16), new(2026, 11, 16), g).Label);
+        Assert.Equal("les 7 jours précédents (04/11 au 10/11)", new WastePrevious(new(2026, 11, 4), new(2026, 11, 10), g).Label);
+    }
+
+    [Fact]
+    public async Task Names_replace_logins_and_an_unknown_login_stays()
+    {
+        using var app = new TestApp();
+        await app.SetupAdminAsync();
+        var people = new PeopleNames(app.Users, app.Clock);
+        Assert.Equal("admin", people.Of("admin"));
+        await people.LoadAsync();
+        Assert.Equal("Administrateur L2I", people.Of("ADMIN"));
+        Assert.Equal("parti", people.Of("parti"));
+        Assert.Equal("", people.Of(null));
+    }
+
+    [Fact]
+    public async Task Own_machines_are_kept_per_account_and_empty_means_all()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        var board = new PosteBoard(null!, app.WasteService, app.Clock, app.Settings);
+        Assert.Empty(await board.OwnMachinesAsync(admin));
+        await board.SetOwnMachinesAsync(admin, new[] { "CC01", "PL02" });
+        Assert.Equal(new[] { "CC01", "PL02" }, await board.OwnMachinesAsync(admin));
+        await board.SetOwnMachinesAsync(admin, Array.Empty<string>());
+        Assert.Empty(await board.OwnMachinesAsync(admin));
+    }
+}

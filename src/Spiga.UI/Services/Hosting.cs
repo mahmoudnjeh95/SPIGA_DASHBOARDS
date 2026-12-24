@@ -291,6 +291,7 @@ public static class SpigaServices
         services.AddScoped<UserSession>();
         services.AddScoped<DashboardQueries>();
         services.AddScoped<WasteDashboard>();
+        services.AddScoped<PeopleNames>();
         services.AddScoped<PosteBoard>();
         services.AddScoped<SourceStatusService>();
         services.AddScoped<StopStatsService>();

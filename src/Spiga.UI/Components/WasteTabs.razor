@@ -3,6 +3,7 @@
    shows only when the role can use it. *@
 @inject UserSession Session
 @inject WasteService Waste
+@inject TimeProvider Clock
 
 <nav class="tabrow waste-tabs" role="tablist" aria-label="Déchets">
     @if (Session.Can(Modules.Dechets, AppAction.Voir))
@@ -18,7 +19,7 @@
         }
         @if (Session.Can(Perm.DechetsValider))
         {
-            @Tab(3, "production/dechets/a-valider", "Saisies à valider")
+            @Tab(3, "production/dechets/a-valider", "Saisies à valider", _pending)
         }
     }
 </nav>
@@ -26,6 +27,12 @@
 @code {
     // 0 = tableau de bord, 1 = emballage, 2 = produit, 3 = à valider.
     [Parameter] public int Current { get; set; }
+
+    // Raised by the page after each reading of its entries: counted again.
+    [Parameter] public int Version { get; set; }
+
+    // What the account can validate itself, over the days the page opens on.
+    private int _pending;
 
     // Product waste is entered and validated for a whole sector: no tab for an
     // account limited to some of its machines.
@@ -35,10 +42,20 @@
     {
         if (Session.Actor is not { } actor || !(actor.Can(Perm.DechetsProduit) || actor.Can(Perm.DechetsValider)))
             return;
-        await Waste.LoadSectorsAsync();
+        await Waste.LoadContextAsync();
+        try
+        {
+            var today = Shifts.ProductionDate(Clock.GetLocalNow().DateTime);
+            _pending = await Waste.PendingValidationCountAsync(actor, today.AddDays(1 - WasteService.OpenLookbackDays), today);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The page itself says that the database does not answer.
+            SpigaDashboards.App.Services.AppLogger.Log("Saisies à valider, nombre illisible : " + ex.Message);
+        }
         _product = Sectors.All.Any(s => Waste.CoversSector(actor, Perm.DechetsProduit, s) || Waste.CoversSector(actor, Perm.DechetsValider, s));
     }
 
-    private RenderFragment Tab(int index, string href, string label) =>
-        @<a class="tab @(Current == index ? "on" : "")" role="tab" aria-selected="@(Current == index)" href="@href">@label</a>;
+    private RenderFragment Tab(int index, string href, string label, int count = 0) =>
+        @<a class="tab @(Current == index ? "on" : "")" role="tab" aria-selected="@(Current == index)" href="@href">@label@if (count > 0) {<span class="chip warn tab-n" title="@($"{WasteStatuses.ToValidate(count)} par vous")">@count</span>}</a>;
 }
