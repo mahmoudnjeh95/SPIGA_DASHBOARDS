@@ -53,6 +53,8 @@ public sealed class PresenceReport(
 
         // The absences that lower the promotion mark (Administration › Règles).
         public PromotionRule Promotion { get; init; } = new();
+        // Whether the congés count in « Taux d'absence » (same page).
+        public AbsenceRateRule AbsenceRate { get; init; } = new();
 
         // Today's team and function of each person (Personnel).
         public IReadOnlyDictionary<int, EmployeePosting> Postings { get; init; } = new Dictionary<int, EmployeePosting>();
@@ -72,7 +74,10 @@ public sealed class PresenceReport(
         var all = await attendance.ValidatedAsync(actor, permission, readFrom, toDate);
         var lines = (await staff.ListLinesAsync()).ToDictionary(l => l.Id);
         var postings = (await staff.ListEmployeesAsync()).Select(e => e.Current(Today)).OfType<EmployeePosting>().ToDictionary(p => p.EmployeeId);
-        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync) with { Promotion = await rules.PromotionAsync(), Postings = postings };
+        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync) with
+        {
+            Promotion = await rules.PromotionAsync(), AbsenceRate = await rules.AbsenceRateAsync(), Postings = postings,
+        };
     }
 
     // DEMO-TEMP (remove after the presentation): the same report from the demonstration data (Polyvalence et

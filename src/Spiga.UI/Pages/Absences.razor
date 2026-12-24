@@ -65,12 +65,13 @@
         var absences = all.Where(e => e.Kind == PresenceEventKind.Absence).ToList();
         var impact = all.Where(e => e.Impact == ImpactKind.AvecImpact).ToList();
         var sheets = _r.Sheets.Where(s => _team == null || s.Team == _team).ToList();
-        var pointed = sheets.SelectMany(s => s.Lines).Count(l => l.Status is LineStatus.Present or LineStatus.Absent);
-        var absentLines = sheets.SelectMany(s => s.Lines).Count(l => l.Status == LineStatus.Absent);
+        // Administration › Règles: the congés count in it, or not.
+        var rate = _r.AbsenceRate.Of(sheets.SelectMany(s => s.Lines));
+        var leave = _r.AbsenceRate.CountLeave ? "congés compris" : rate.LeaveLeftOut == 0 ? "hors congés" : $"hors congés : {rate.LeaveLeftOut}";
 
         <div class="row">
-            <KpiTile Label="Taux d'absence" Value="@(pointed == 0 ? "—" : Fmt.Pct(100.0 * absentLines / pointed))" Css="@(pointed == 0 ? "nd" : "")"
-                     Sub="@($"{Plural.Of(absentLines, "absence")} (congés compris) sur {Plural.Of(pointed, "personne-poste", "personnes-postes")}, {Plural.Of(sheets.Count, "feuille")}")" />
+            <KpiTile Label="Taux d'absence" Value="@Fmt.Pct(rate.Percent)" Css="@(rate.Percent == null ? "nd" : "")"
+                     Sub="@($"{Plural.Of(rate.Absent, "absence")} ({leave}) sur {Plural.Of(rate.Pointed, "personne-poste", "personnes-postes")}, {Plural.Of(sheets.Count, "feuille")}")" />
             <KpiTile Label="Retards" Value="@late.Count.ToString()" Css="@(late.Count == 0 ? "ok" : "")"
                      Sub="@($"{Fmt.Num(late.Sum(e => e.Minutes))} min au total")" />
             <KpiTile Label="Événements avec impact" Value="@impact.Count.ToString()" Css="@(impact.Count == 0 ? "ok" : "bad")"

@@ -5,7 +5,8 @@ using Spiga.Core.Security;
 
 namespace Spiga.Core.Staff;
 
-// The rules of « À traiter », of the permutation and of the promotion mark, kept in the settings;
+// The rules of « À traiter », of the permutation, of the promotion mark and
+// of the absence rate, kept in the settings;
 // changed with the right « Paramétrer À traiter et la permutation », each
 // change written to the audit log (before / after).
 public sealed class RulesService(ISettingsStore settings, IAuditLog audit, TimeProvider clock, ClientInfo client)
@@ -57,6 +58,20 @@ public sealed class RulesService(ISettingsStore settings, IAuditLog audit, TimeP
             return;
         await settings.SetAsync(SettingKeys.PromotionRule, rule, actor.Login);
         await WriteAsync(actor, AuditActions.PromotionRuleChanged, "Note de promotion : absences comptées", before.Describe(), rule.Describe());
+    }
+
+    // Whether the congés count in « Taux d'absence » (Absences et retards).
+    public async Task<AbsenceRateRule> AbsenceRateAsync()
+        => await settings.GetAsync<AbsenceRateRule>(SettingKeys.AbsenceRateRule) ?? new AbsenceRateRule();
+
+    public async Task SetAbsenceRateAsync(Actor actor, AbsenceRateRule rule)
+    {
+        actor.Demand(Perm.Regles);
+        var before = await AbsenceRateAsync();
+        if (before.CountLeave == rule.CountLeave)
+            return;
+        await settings.SetAsync(SettingKeys.AbsenceRateRule, rule, actor.Login);
+        await WriteAsync(actor, AuditActions.AbsenceRateRuleChanged, "Taux d'absence : congés", before.Describe(), rule.Describe());
     }
 
     private static string Describe(PermutationRule r) => r.SameFunction ? "même fonction obligatoire" : "toutes fonctions";
