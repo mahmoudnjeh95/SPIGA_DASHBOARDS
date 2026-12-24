@@ -52,7 +52,7 @@ else
         <div class="f">
             <span>Lignes</span>
             <div class="pb-lines" @onkeydown="OnLinesKey">
-                <button type="button" class="bar small" aria-expanded="@(_linesOpen ? "true" : "false")" @onclick="() => _linesOpen = !_linesOpen">Lignes (@(_machines.Count - Hidden.Count(id => _machines.Any(m => m.MachineId == id)))/@_machines.Count) ▾</button>
+                <button type="button" class="bar small" @ref="_linesButton" aria-expanded="@(_linesOpen ? "true" : "false")" @onclick="() => _linesOpen = !_linesOpen">Lignes (@(_machines.Count - Hidden.Count(id => _machines.Any(m => m.MachineId == id)))/@_machines.Count) ▾</button>
                 @if (_linesOpen)
                 {
                 <div class="pb-lines-pop card">
@@ -263,6 +263,7 @@ else
     private bool _loading = true;
     private DateTime _readAt;
     private bool _linesOpen;
+    private ElementReference _linesButton;
     private int _version;
     private CancellationTokenSource? _reading;
     private List<Machine> _machines = new();
@@ -555,10 +556,13 @@ else
             NewPlan(null, "");
     }
 
-    private void OnLinesKey(KeyboardEventArgs e)
+    // Escape: the list closes and the focus goes back to its button.
+    private async Task OnLinesKey(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape")
-            _linesOpen = false;
+        if (e.Key != "Escape" || !_linesOpen)
+            return;
+        _linesOpen = false;
+        await _linesButton.FocusAsync();
     }
 
     // Escape in the panel: closes the form, or the detail.

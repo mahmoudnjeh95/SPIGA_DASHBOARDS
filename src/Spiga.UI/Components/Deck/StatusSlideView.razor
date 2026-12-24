@@ -36,7 +36,11 @@
                         }
                         else if (t.Stop is { } stop)
                         {
-                            @if (stop.IsUnqualified)
+                            @if (stop.IsSilent)
+                            {
+                                <small>Sans données @stop.SinceText</small>
+                            }
+                            else if (stop.IsUnqualified)
                             {
                                 <small class="bad">Depuis @stop.DurationText · cause à définir</small>
                             }

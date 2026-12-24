@@ -206,13 +206,13 @@
                             <div class="f grow" style="width:100%">
                                 <label for="q-comment">Commentaire@(WasteReasons.NeedsComment(_reason) ? " (obligatoire)" : " (facultatif)")</label>
                                 <input id="q-comment" maxlength="500" class="@(check.Missing.Count > 0 && WasteReasons.NeedsComment(_reason) && string.IsNullOrWhiteSpace(_comment) ? "missing" : "")"
-                                       @bind="_comment" @bind:event="oninput" @bind:after="Typed" />
+                                       @bind="_comment" @bind:event="oninput" @bind:after="Typed" @onkeydown="OnQuantityKey" />
                             </div>
                         </div>
                         <div class="qty-main">
                             <div class="qty-display @(check.QuantityError != null ? "invalid" : "")">
                                 <input id="q-qty" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="0" aria-label="Quantité en kg"
-                                       @bind="_qty" @bind:event="oninput" @bind:after="Typed" />
+                                       @bind="_qty" @bind:event="oninput" @bind:after="Typed" @onkeydown="OnQuantityKey" />
                                 <span>kg</span>
                             </div>
                             <div class="qty-adds">
@@ -238,14 +238,14 @@
                                     <span>À compléter : @string.Join(", ", check.Missing).</span>
                                 }
                             </div>
-                            <button type="button" class="bar acc big" disabled="@(!check.Complete)" @onclick="() => _step = 3">Suivant →</button>
+                            <button type="button" class="bar acc big" disabled="@(!check.Complete)" @onclick="ToConfirm">Suivant →</button>
                         </div>
                     </div>
                 }
                 else
                 {
                     var check = Check;
-                    <div class="confirm-card @(check.Unusual ? "unusual" : "")">
+                    <div class="confirm-card @(check.Unusual ? "unusual" : "")" tabindex="-1" @ref="_confirmCard" role="group" aria-label="Déchet à confirmer">
                         <MotifArt Reason="@_reason" Size="110" />
                         <div>
                             <span class="confirm-qty">@Fmt.KgExact(check.QuantityKg ?? 0)</span>
@@ -289,6 +289,8 @@
     private string _comment = "";
     private bool _busy;
     private bool _saved;
+    private bool _focusConfirm;
+    private ElementReference _confirmCard;
     private double _savedKg;
     private WasteEntry? _added;
     private int _savedCount;
@@ -336,11 +338,11 @@
     }
 
     private static string StateCss(MachineLive m)
-        => m.Stop is { } s ? (s.Kind == OngoingStopKind.Panne ? "is-panne" : s.TakesWholeView ? "is-planned" : "is-stop")
+        => m.Stop is { } s ? (s.IsSilent ? "is-off" : s.Kind == OngoingStopKind.Panne ? "is-panne" : s.TakesWholeView ? "is-planned" : "is-stop")
             : m.Running ? "is-run" : m.State == null ? "is-done" : !m.Connected ? "is-off" : "is-stop";
 
     private static string StateText(MachineLive m)
-        => m.Stop is { } s ? s.Title switch { "EN PANNE" => "En panne", "ARRÊT PLANIFIÉ" => "Arrêt planifié", "MAINTENANCE" => "Maintenance", _ => "À l'arrêt" }
+        => m.Stop is { } s ? s.Title switch { "EN PANNE" => "En panne", "ARRÊT PLANIFIÉ" => "Arrêt planifié", "MAINTENANCE" => "Maintenance", "SANS DONNÉES" => "Sans données", _ => "À l'arrêt" }
             : m.State == null ? "Poste terminé" : MachineStatus.Of(m.State, null).Label;
 
     private string PosteLeft(PosteView v)
@@ -399,6 +401,30 @@
         _step = 2;
     }
 
+    // Entrée, as « Suivant »: to the confirmation, which nothing but its own
+    // button saves (Entrée held down or typed twice must not).
+    private void OnQuantityKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && _step == 2 && Check.Complete)
+            ToConfirm();
+    }
+
+    private void ToConfirm()
+    {
+        _step = 3;
+        _focusConfirm = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        if (!_focusConfirm)
+            return;
+        // The field typed in is gone: the focus goes to what is to be checked.
+        _focusConfirm = false;
+        await _confirmCard.FocusAsync();
+    }
+
     private void Press(string key)
     {
         if (key == "⌫")
@@ -420,7 +446,7 @@
     private async Task SaveQuickAsync()
     {
         var check = Check;
-        if (_quick == null || !check.Complete || _busy)
+        if (_quick == null || !check.Complete || _busy || _saved)
             return;
         _busy = true;
         _refused = null;

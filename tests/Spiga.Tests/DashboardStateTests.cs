@@ -1,5 +1,6 @@
 using Spiga.UI.Services;
 using SpigaDashboards.App.Models;
+using SpigaDashboards.App.Services;
 
 namespace Spiga.Tests;
 
@@ -76,5 +77,55 @@ public class DashboardStateTests
         Assert.Equal(" · 7 à valider · 2 renvoyées", snap.PackagingOpen);
         Assert.Equal(" · 1 renvoyée", snap.ProductOpen);
         Assert.Equal("", new PlantSnapshot().PackagingOpen);
+    }
+
+    private static readonly MaintenanceEvent Slot = new() { Kind = SlotKind.PlannedStop, Task = "Nettoyage" };
+
+    // Whatever covers it, a machine says the same thing on every screen: no
+    // data is never a stop to explain, a real stop without a cause always is.
+    public static IEnumerable<object?[]> Words() => new[]
+    {
+        new object?[] { null, false, true, "SANS DONNÉES", "Aucun relevé de la machine", false },
+        new object?[] { null, false, false, "EN ARRÊT", "Cause à définir", true },
+        new object?[] { null, true, true, "ARRÊT PLANIFIÉ", "Nettoyage", false },
+        new object?[] { null, true, false, "ARRÊT PLANIFIÉ", "Nettoyage", false },
+        new object?[] { "MECA", false, true, "EN PANNE", StopCauses.Label("MECA"), false },
+        new object?[] { "MECA", false, false, "EN PANNE", StopCauses.Label("MECA"), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Words))]
+    public void Only_a_real_stop_without_a_cause_asks_for_one(string? cause, bool slot, bool noData, string title, string text, bool needsCause)
+    {
+        var stop = new OngoingStop
+        {
+            Start = Now, IsNoData = noData, SilentSince = noData ? Now.AddMinutes(5) : null, Slot = slot ? Slot : null,
+            Qualification = cause == null ? null : new StopQualification { CauseCode = cause },
+        };
+        Assert.Equal((title, text, needsCause), (stop.Title, stop.CauseText, stop.NeedsCause));
+        // The date of the last snapshot without data, of the stop otherwise.
+        Assert.Contains(title == "SANS DONNÉES" ? "10:05" : "10:00", stop.SinceText);
+        Assert.Equal(title == "SANS DONNÉES", !stop.TickerText.StartsWith("Ligne à l'arrêt"));
+        Assert.DoesNotContain(title == "SANS DONNÉES" ? "ause à définir" : "relevé", stop.BannerText);
+    }
+
+    private static List<LineSegment> Run(params (LineState State, int Minutes)[] parts)
+    {
+        var at = Now;
+        return parts.Select(p => new LineSegment { State = p.State, StartTime = at, EndTime = at = at.AddMinutes(p.Minutes) }).ToList();
+    }
+
+    [Fact]
+    public void A_stop_followed_by_a_short_silence_stays_a_stop()
+    {
+        const LineState stopped = LineState.Stopped, silent = LineState.NoData;
+        Assert.Equal(Now, OngoingStopService.SilentSince(Run((silent, 30)), Now));
+        Assert.Equal(Now.AddMinutes(4), OngoingStopService.SilentSince(Run((stopped, 4), (silent, 30)), Now));
+        Assert.Null(OngoingStopService.SilentSince(Run((stopped, 40), (silent, 15)), Now));
+        // Its snapshots are back and it stands still: a stop.
+        Assert.Null(OngoingStopService.SilentSince(Run((silent, 60), (stopped, 5)), Now));
+        // Begun before what was read: the part before counts too.
+        Assert.Null(OngoingStopService.SilentSince(Run((stopped, 10), (silent, 60)), Now.AddDays(-1)));
+        Assert.Equal(Now.AddDays(-1), OngoingStopService.SilentSince(Run((silent, 60)), Now.AddDays(-1)));
     }
 }

@@ -52,8 +52,8 @@
         }
         var total = _snap.Total;
         <div class="row">
-            <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(_snap.TrsTarget)}")" Value="@Fmt.Pct(total?.TrsPercent)"
-                     Css="@Fmt.Css(TrsBand.ForTarget(_snap.TrsTarget).Severity(total?.TrsPercent))"
+            <KpiTile Label="TRS" Hint="@Fmt.TargetHint(_snap.TrsTarget)" Value="@Fmt.Pct(total?.TrsPercent)"
+                     Css="@Fmt.Css(TrsBand.SeverityOf(_snap.TrsTarget, total?.TrsPercent))"
                      Sub="@Fmt.Factors(PlantData.Availability(total), total?.PerformancePercent, total?.QualityPercent)" />
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(total?.WeightDeviationPercent)"
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"
@@ -165,7 +165,7 @@
                                         }
                                         <small>@Plural.Of(s.Machines, "machine")</small>
                                     </td>
-                                    <td class="@Fmt.Css(TrsBand.ForTarget(s.TrsTarget).Severity(s.Kpi?.TrsPercent))">@Fmt.Pct(s.Kpi?.TrsPercent)</td>
+                                    <td class="@Fmt.Css(TrsBand.SeverityOf(s.TrsTarget, s.Kpi?.TrsPercent))">@Fmt.Pct(s.Kpi?.TrsPercent)</td>
                                     <td>@(s.Kpi == null ? Fmt.Missing : Fmt.Mass(s.Kpi.ProductionKg))</td>
                                     <td class="@Fmt.Css(WeightBand.Default.Severity(s.Kpi?.WeightDeviationPercent))">@Fmt.SignedPct(s.Kpi?.WeightDeviationPercent)</td>
                                     <td>@(s.PackagingEntries == 0 ? "—" : Fmt.Kg(s.PackagingWasteKg))</td>
@@ -387,12 +387,13 @@
         var qualify = Session.Can(NativePages.Permission(NativePage.StopQualification));
         // A machine in a planned stop is neither stopped nor disconnected: it
         // is listed apart (PlannedNow).
-        bool IsPlanned(MachineRow m) => MachineStatus.Of(m.State, ongoing.GetValueOrDefault(m.Machine.Id)).State == MachineRunState.Planned;
+        MachineRunState StateOf(MachineRow m) => MachineStatus.Of(m.State, ongoing.GetValueOrDefault(m.Machine.Id)).State;
 
         // Disconnected machines: one line for all of them (the server PC
-        // off stops them all at once).
+        // off stops them all at once). One stopped for a known reason, or
+        // before it went quiet, is with the stops below.
         var offline = rules.Offline
-            ? snap.Machines.Where(m => !IsPlanned(m) && m.State is { Connected: false } s
+            ? snap.Machines.Where(m => StateOf(m) == MachineRunState.NoData && m.State is { } s
                                        && (s.LastData is not { } last || (Now - last).TotalMinutes >= rules.OfflineMinutes)).ToList()
             : new List<MachineRow>();
         if (offline.Count == 1)
@@ -401,7 +402,7 @@
             alerts.Add(new("off", $"{offline.Count} machines déconnectées",
                 $"{string.Join(", ", offline.Select(m => m.Machine.Name))} · dernière donnée {Fmt.Ago(offline.Max(m => m.State!.LastData), Now)}", packaging, "Voir"));
 
-        foreach (var m in snap.Machines.Where(m => rules.Stops && !IsPlanned(m) && m.State is { Connected: true }))
+        foreach (var m in snap.Machines.Where(m => rules.Stops && m.State != null && StateOf(m) == MachineRunState.Stopped))
         {
             if (!m.State!.Running)
             {

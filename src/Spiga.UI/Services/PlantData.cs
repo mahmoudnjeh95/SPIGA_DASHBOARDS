@@ -209,10 +209,11 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
     public Task<IReadOnlyDictionary<string, OngoingStop>> OngoingStopsAsync()
         => OngoingStopService.GetAsync(repository, settings);
 
-    public double AverageTrsTarget(IEnumerable<PlantMachine> machines)
+    // Null without a machine: no target rather than an invented one.
+    public double? AverageTrsTarget(IEnumerable<PlantMachine> machines)
     {
         var targets = machines.Select(m => settings.TrsTarget(m.Id)).ToList();
-        return targets.Count == 0 ? AppSettings.DefaultTrsTarget : targets.Average();
+        return targets.Count == 0 ? null : targets.Average();
     }
 
     public void ForgetMachines() => _machines = null;

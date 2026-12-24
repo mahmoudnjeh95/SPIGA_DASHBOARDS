@@ -84,8 +84,8 @@
         }
         var total = _snap.Total;
         <div class="row">
-            <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(_snap.TrsTarget)}")" Value="@Fmt.Pct(total?.TrsPercent)"
-                     Css="@Fmt.Css(TrsBand.ForTarget(_snap.TrsTarget).Severity(total?.TrsPercent))"
+            <KpiTile Label="TRS" Hint="@Fmt.TargetHint(_snap.TrsTarget)" Value="@Fmt.Pct(total?.TrsPercent)"
+                     Css="@Fmt.Css(TrsBand.SeverityOf(_snap.TrsTarget, total?.TrsPercent))"
                      Sub="@Fmt.Factors(PlantData.Availability(total), total?.PerformancePercent, total?.QualityPercent)" />
             <KpiTile Label="Vitesse moy." Hint="sacs/min" Value="@Fmt.Num(total?.SpeedBagsPerMinute, 1)"
                      Sub="@($"max atteinte {Fmt.Num(total?.MaxSpeedBagsPerMinute, 1)}")" />
@@ -126,7 +126,7 @@
                                             <MachineStateTag Status="MachineStatus.Of(m.State, _stops.GetValueOrDefault(m.Machine.Id))" Now="Now" />
                                         </td>
                                     }
-                                    <td class="@Fmt.Css(m.Figures.TrsSeverity)">@Fmt.Pct(k.TrsPercent)@if (Math.Abs(m.Figures.TrsTarget - _snap.TrsTarget) > 0.05) { <small>cible @Fmt.TargetPct(m.Figures.TrsTarget)</small> }</td>
+                                    <td class="@Fmt.Css(m.Figures.TrsSeverity)">@Fmt.Pct(k.TrsPercent)@if (_snap.TrsTarget is { } average && Math.Abs(m.Figures.TrsTarget - average) > 0.05) { <small>cible @Fmt.TargetPct(m.Figures.TrsTarget)</small> }</td>
                                     <td class="n nowrap">@Fmt.Pct(PlantData.Availability(k), 0) · @Fmt.Pct(k.PerformancePercent, 0) · @Fmt.Pct(k.QualityPercent, 0)</td>
                                     <td class="r">@(m.Figures.HasProduction ? Fmt.Mass(k.ProductionKg) : "—")<small>@Plural.Of(k.TotalBags, "sac")</small></td>
                                     <td class="r @Fmt.Css(m.Figures.WeightSeverity)">@Fmt.SignedGrams(k.WeightDeviationGrams)<small>@Fmt.SignedPct(k.WeightDeviationPercent)</small></td>

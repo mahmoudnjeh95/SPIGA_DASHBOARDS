@@ -85,7 +85,13 @@ window.spigaChart = (function () {
         var plotH = Math.max(60, h - 70);
         var groups = {}, bars = 0;
         spec.series.forEach(function (s) { if (s.kind === "bar") { var k = s.stack || "#" + s.name; if (!groups[k]) { groups[k] = 1; bars++; } } });
-        var barW = Math.min(spec.big ? 70 : 42, slot * 0.8 / Math.max(1, bars));
+        // Piled-up values are written inside the bars: room for « 1 027,6 t ».
+        var piled = spec.series.some(function (s) { return s.kind === "bar" && s.stack && !aloneInPile(spec, s); });
+        var barMax = spec.big ? 70 : piled ? 64 : 42;
+        var barW = Math.min(barMax, slot * 0.8 / Math.max(1, bars));
+        var places = Object.keys(groups);
+        // Middle of a bar, in pixels from the axis.
+        function centre(s, i) { return slot * (i + .5) + (places.indexOf(s.stack || "#" + s.name) - (bars - 1) / 2) * barW * 1.12; }
         var curves = spec.series.filter(function (s) { return s.kind !== "bar" && s.kind !== "ref" && s.own == null; }).length;
         var series = spec.series.map(function (s) {
             var c = color(el, s.color), yi = 0;
@@ -107,12 +113,30 @@ window.spigaChart = (function () {
                 });
                 data.forEach(function (item, i) { if (i !== last && i !== max && i !== min) item.label = { show: false }; });
             }
-            // Inside a piled-up bar: only where the value fits.
+            // Inside a piled-up bar: only where the value fits, in width too. A
+            // pile of one value (each line in its colour) has it above.
+            var alone = aloneInPile(spec, s);
             if (s.stack && s.kind === "bar") data.forEach(function (item, i) {
                 var d = s.data[i];
                 if (typeof d[1] !== "number" || d[2] == null) return;
+                if (alone) { if (!d[1]) item.label = { show: false }; return; }
                 var tall = Math.abs(d[1]) / Math.max(1e-9, spec.max - spec.min) * plotH;
-                if (tall < 15 || String(d[2]).length * 6.2 > Math.max(barW, bars === 1 ? slot * 0.8 : barW)) item.label = { show: false };
+                if (tall < 15 || String(d[2]).length * 6.4 + 2 > barW) item.label = { show: false };
+            });
+            // Above a bar: not over a taller bar beside it (the value is then in
+            // the tooltip), nor over the axis.
+            if (s.kind === "bar" && !s.stack && s.own == null && spec.labels && spec.cats) data.forEach(function (item, i) {
+                var d = s.data[i];
+                if (typeof d[1] !== "number" || d[2] == null || item.label) return;
+                var half = String(d[2]).length * 3.2, x = centre(s, i), step = 5 / plotH * (spec.max - spec.min);
+                var hidden = spec.series.some(function (t) {
+                    return t.kind === "bar" && t.own == null && [i - 1, i, i + 1].some(function (j) {
+                        var e = t.data[j];
+                        return e && (t !== s || j !== i) && typeof e[1] === "number" && e[1] > d[1] + step && Math.abs(centre(t, j) - x) < half + barW / 2;
+                    });
+                });
+                if (hidden) item.label = { show: false };
+                else if (x < half + 14) item.label = { offset: [half + 14 - x, 0] };
             });
             var o = {
                 name: s.name, data: data, yAxisIndex: yi, itemStyle: { color: c }, emphasis: { focus: "series" },
@@ -143,8 +167,12 @@ window.spigaChart = (function () {
                     };
                 } else o.endLabel = name;
             } else if (s.kind === "bar") {
-                o.type = "bar"; o.barMaxWidth = spec.big ? 70 : 42; o.barGap = "12%";
-                if (s.stack) { o.stack = s.stack; label.position = "inside"; label.color = "#fff"; label.fontSize = 11; }
+                o.type = "bar"; o.barMaxWidth = barMax; o.barGap = "12%";
+                if (s.stack) {
+                    o.stack = s.stack;
+                    if (alone) label.position = "top";
+                    else { label.position = "inside"; label.color = onColor(c); label.fontSize = 11; }
+                }
                 else { label.position = "top"; o.itemStyle.borderRadius = [5, 5, 0, 0]; }
                 o.label = label;
             } else {
@@ -240,6 +268,14 @@ window.spigaChart = (function () {
         return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
     }
     function light(c) { return "rgb(" + rgb(c).map(function (x) { return Math.round(x + (255 - x) * 0.22); }).join(",") + ")"; }
+    // Text over a bar of this colour.
+    function onColor(c) { return contrast(rgb(c), [255, 255, 255]) >= 4 ? "#fff" : "#0B1220"; }
+    // A series whose bars have nothing else piled on them.
+    function aloneInPile(spec, s) {
+        return !!s.stack && s.data.every(function (d, k) {
+            return !d[1] || spec.series.every(function (t) { return t === s || t.kind === "ref" || t.stack !== s.stack || !t.data[k] || !t.data[k][1]; });
+        });
+    }
     function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
     // The series' colour, moved away from the card's until it reads on it.
     function ink(c, ground, least) {
@@ -385,7 +421,7 @@ window.spigaChart = (function () {
             else
                 x.axisLabel = Object.assign(x.axisLabel, n <= 8 ? { interval: 0, hideOverlap: false } : { interval: "auto", hideOverlap: true });
         }
-        opt.grid = Object.assign({}, opt.grid, { top: head, right: right, left: 4 });
+        opt.grid = Object.assign({}, opt.grid, { top: head, right: right, left: 14 });
         // Room under the bars below zero for their value.
         var low = 0;
         measured.forEach(function (s) { if (s.kind === "bar" && !s.stack) s.data.forEach(function (d) { if (typeof d[1] === "number") low = Math.min(low, d[1]); }); });
@@ -438,12 +474,10 @@ window.spigaChart = (function () {
             var tone = ink(c, tile);
             o.label = Object.assign({}, o.label, { show: true, color: tone, fontSize: fs, fontWeight: 800 });
             // A "stack" of one value per bar (each line in its colour): its value above it.
-            var alone = !!s.stack && s.data.every(function (d, k) {
-                return !d[1] || measured.every(function (t) { return t === s || t.stack !== s.stack || !t.data[k] || !t.data[k][1]; });
-            });
+            var alone = aloneInPile(spec, s);
             if (alone) o.label.position = "top";
             else if (s.stack) o.label.fontSize = Math.max(28, Math.min(fs, 40));
-            var mix = s.stack && !alone ? (contrast(rgb(c), [255, 255, 255]) >= 4 ? "#fff" : "#0B1220") : null;
+            var mix = s.stack && !alone ? onColor(c) : null;
             if (mix) o.label.color = mix;
             o.data.forEach(function (item, k) {
                 var d = s.data[k];
@@ -459,7 +493,7 @@ window.spigaChart = (function () {
                         // Bars under a line: their value inside, the line's above it.
                         if (d[1] / Math.max(1e-9, spec.max - spec.min) * inner < fs + 24) lab.show = false;
                         lab.position = "insideBottom"; lab.distance = 12;
-                        lab.color = contrast(rgb(c), [255, 255, 255]) >= 4 ? "#fff" : "#0B1220";
+                        lab.color = onColor(c);
                     }
                 }
                 if (!all && (!s.stack || alone)) {
@@ -474,7 +508,7 @@ window.spigaChart = (function () {
             if (s.stack && !alone) o.labelLayout = { hideOverlap: true };
             else if (o.type !== "bar" || !all) free.push({ s: s, o: o, i: i, last: last, max: max, min: min });
         });
-        if (free.length) place(free, opt, spec, { w: w, h: h, n: n, left: 4 + tickW, right: right, head: head, foot: 46 + (opt.dataZoom && opt.dataZoom.length ? 30 : 0), lo: y.min != null ? y.min : spec.min, hi: spec.max, fs: fs, all: all, groups: groups, ground: fade(tile, 0.86) });
+        if (free.length) place(free, opt, spec, { w: w, h: h, n: n, left: 14 + tickW, right: right, head: head, foot: 46 + (opt.dataZoom && opt.dataZoom.length ? 30 : 0), lo: y.min != null ? y.min : spec.min, hi: spec.max, fs: fs, all: all, groups: groups, ground: fade(tile, 0.86) });
         return opt;
     }
 

@@ -247,7 +247,7 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     // off. "Sans données" only for a machine off with nothing known.
     // The same four states as MachineStatus (Vue d'ensemble, Conditionnement).
     public bool Stopped => !Running && !Scheduled && !OnBreak && !Offline;
-    public bool Offline => !Scheduled && (!Connected && Stop == null || Stop is { IsNoData: true, IsUnqualified: true });
+    public bool Offline => !Scheduled && (!Connected && Stop == null || Stop is { IsSilent: true });
 
     // Its last snapshot, whatever the period shown.
     public DateTime? LastData { get; init; }

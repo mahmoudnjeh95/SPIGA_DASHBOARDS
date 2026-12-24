@@ -17,7 +17,7 @@ public sealed class SectorRow
 {
     public required string Sector { get; init; }
     public KpiSummary? Kpi { get; init; }
-    public double TrsTarget { get; init; }
+    public double? TrsTarget { get; init; }
     public double PackagingWasteKg { get; init; }
     public double ProductWasteKg { get; init; }
     // Number of entries: none = nothing entered, not "0 kg of waste".
@@ -33,7 +33,7 @@ public sealed class PlantSnapshot
     public bool IsLive { get; init; }
     public string? ProductionError { get; init; }
     public KpiSummary? Total { get; init; }
-    public double TrsTarget { get; init; }
+    public double? TrsTarget { get; init; }
     public List<MachineRow> Machines { get; init; } = new();
     public List<SectorRow> Sectors { get; init; } = new();
     // « Mes machines » of the account: how many are counted (null = every
