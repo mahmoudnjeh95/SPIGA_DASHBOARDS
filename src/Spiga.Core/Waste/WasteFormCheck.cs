@@ -18,13 +18,11 @@ public sealed partial class WasteFormCheck
     public const double MaxKg = 100_000;
     public const int MaxDecimals = 3;
 
-    // Above this a quantity is asked to be confirmed.
-    public static double UnusualKg(WasteKind kind) => kind == WasteKind.Emballage ? 200 : 5_000;
-
     public double? Quantity { get; private init; }
     public double? QuantityKg { get; private init; }
     public string? QuantityError { get; private init; }
     public IReadOnlyList<string> Missing { get; private init; } = Array.Empty<string>();
+    // Above the limit set in Règles: asked to be confirmed.
     public bool Unusual { get; private init; }
 
     // Entered in tonnes: a thousand times the usual unit, so a unit left or
@@ -36,7 +34,7 @@ public sealed partial class WasteFormCheck
 
     public bool Complete => QuantityError == null && Missing.Count == 0;
 
-    public static WasteFormCheck Of(WasteFormInput input)
+    public static WasteFormCheck Of(WasteFormInput input, WasteRule? rule = null)
     {
         var (quantity, error) = ParseQuantity(input.Quantity);
         double? kg = quantity is { } q ? WasteUnits.ToKg(q, input.Unit) : null;
@@ -61,7 +59,7 @@ public sealed partial class WasteFormCheck
             QuantityKg = error == null ? kg : null,
             QuantityError = error,
             Missing = missing,
-            Unusual = error == null && kg > UnusualKg(input.Kind),
+            Unusual = error == null && kg is { } weight && (rule ?? new WasteRule()).IsUnusual(input.Kind, weight),
             InTonnes = error == null && kg != null && input.Unit == WasteUnits.Tonne,
         };
     }

@@ -53,10 +53,18 @@ public sealed class WasteService(
     private bool SectorWide(Actor actor, string permission, string sector, string? team = null)
         => actor.AllowsSectorWide(permission, sector, team, _sectorMachines?[sector].ToList());
 
+    // The rules set in Règles, as last read (by every operation, as above).
+    public WasteRule Rule { get; private set; } = new();
+
+    // This poste begins later, and the rules refuse its waste until then.
+    public bool IsTooEarly(DateTime productionDate, int shiftId)
+        => !Rule.AllowNotStarted && Shifts.Start(productionDate.Date, shiftId) > Now;
+
     // The production database down must not stop the waste entries: accounts
     // over whole sectors go on, the last known list serves the others.
-    public async Task LoadSectorsAsync()
+    public async Task LoadContextAsync()
     {
+        Rule = await settings.GetAsync<WasteRule>(SettingKeys.WasteRule) ?? new WasteRule();
         try
         {
             _sectorMachines = (await plant.GetMachinesAsync()).ToLookup(m => m.Sector, m => m.Id);
@@ -107,7 +115,7 @@ public sealed class WasteService(
     public async Task<IReadOnlyList<WasteEntry>> ListAsync(Actor actor, WasteKind kind, DateTime productionDate, int? shiftId)
     {
         actor.Demand(ViewEntries);
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         return (await store.ListAsync(kind, productionDate.Date, productionDate.Date))
             .Where(e => shiftId == null || e.ShiftId == shiftId)
             .Where(e => Covers(actor, ViewEntries, e))
@@ -118,7 +126,7 @@ public sealed class WasteService(
     // The actor's own entries sent back to them, whatever the date or poste.
     public async Task<IReadOnlyList<WasteEntry>> ReturnedToAsync(Actor actor)
     {
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         var today = Shifts.ProductionDate(Now);
         return (await store.ListAsync(null, today.AddDays(-OpenLookbackDays), today))
             .Where(e => e.Status == WasteStatus.Renvoyee && e.CreatedBy == actor.Login)
@@ -130,7 +138,7 @@ public sealed class WasteService(
     public async Task<IReadOnlyList<WasteEntry>> OpenAsync(Actor actor, DateTime fromDate, DateTime toDate)
     {
         actor.Demand(Perm.DechetsValider);
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         return (await store.ListAsync(null, fromDate.Date, toDate.Date))
             .Where(e => e.IsOpen && Covers(actor, Perm.DechetsValider, e))
             .OrderBy(e => e.ProductionDate).ThenBy(e => e.ShiftId).ThenBy(e => e.CreatedAt)
@@ -143,7 +151,7 @@ public sealed class WasteService(
     {
         if (!DashboardViews.Any(actor.Can))
             throw new AccessDeniedException("Vos rôles ne permettent pas de consulter les déchets.");
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         return (await store.ListAsync(null, fromDate.Date, toDate.Date))
             .Where(e => e.Counts && DashboardViews.Any(p => Covers(actor, p, e)))
             .ToList();
@@ -153,7 +161,7 @@ public sealed class WasteService(
     {
         if (!actor.Can(Perm.DechetsValider))
             return 0;
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         var policy = await Policy();
         return (await store.ListAsync(null, fromDate.Date, toDate.Date)).Count(e => CanValidate(actor, e, policy));
     }
@@ -174,7 +182,7 @@ public sealed class WasteService(
     {
         var permission = EntryPermission(draft.Kind);
         actor.Demand(permission);
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         var entry = new WasteEntry { Kind = draft.Kind, Status = WasteStatus.Brouillon, CreatedBy = actor.Login, CreatedAt = Now, Version = 1 };
         await Apply(actor, entry, draft, permission, isNew: true);
         entry.Id = await store.InsertAsync(entry, Revision(actor, entry, AuditActions.EntryCreated, ""));
@@ -341,7 +349,7 @@ public sealed class WasteService(
 
     private async Task<WasteEntry> Load(long id)
     {
-        await LoadSectorsAsync();
+        await LoadContextAsync();
         return await store.GetAsync(id) ?? throw new RuleViolationException("Saisie introuvable (supprimée entre-temps ?).");
     }
 
@@ -446,6 +454,10 @@ public sealed class WasteService(
                 throw new RuleViolationException(
                     $"Vous saisissez pour le poste de votre équipe seulement : {Shifts.Label(current.Value.ShiftId)} du {current.Value.Date:dd/MM/yyyy}.");
         }
+        // A correction of an entry already made for this poste is not refused.
+        if (moved && IsTooEarly(date, draft.ShiftId))
+            throw new RuleViolationException(
+                $"Le poste {Shifts.Label(draft.ShiftId)} du {date:dd/MM/yyyy} commence à {Shifts.Start(date, draft.ShiftId):HH:mm} : ses déchets se saisissent à partir de là.");
         if (moved && date < today.AddDays(-LateEntryDays) && !At(Perm.DechetsTardif, team))
             throw new RuleViolationException($"Une saisie de plus de {LateEntryDays} jours demande le droit « Saisir au-delà de 7 jours ».");
 

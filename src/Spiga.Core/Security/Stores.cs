@@ -48,6 +48,7 @@ public static class SettingKeys
     public const string PermutationRule = "pointage.permutation";
     public const string PromotionRule = "polyvalence.note-presence";
     public const string AbsenceRateRule = "absences.taux";
+    public const string WasteRule = "dechets.saisie";
 
     // The PDF of the web dashboard and Écran TV document slide (base64 in the value).
     public const string ScreenDocument = "tableau-de-bord.document";

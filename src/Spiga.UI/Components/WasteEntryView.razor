@@ -88,6 +88,10 @@
                 }
             </div>
         }
+        @if (_choosePoste && OwnDay && TooEarly)
+        {
+            <div class="notice" role="status">Ce poste n'a pas encore commencé : ses déchets se saisissent à partir de @Shifts.Start(_date, _shift).ToString("HH:mm").</div>
+        }
         <Flash Error="@Error" Info="@Info" />
 
         @if (_returned.Count > 0)
@@ -100,7 +104,7 @@
             </section>
         }
 
-        @if (Waste.CanEnter(Actor, Kind) && (_choosePoste ? OwnDay : _poste != null) || _editing != null)
+        @if (Waste.CanEnter(Actor, Kind) && (_choosePoste ? OwnDay && !TooEarly : _poste != null) || _editing != null)
         {
             <section class="card waste-form">
                 <div class="card-head">
@@ -288,7 +292,7 @@
 
     private WasteFormCheck Check => WasteFormCheck.Of(new WasteFormInput(
         Kind, Kind == WasteKind.Emballage ? _machine : _sector, _quantity, _unit, _reason, _comment,
-        _editing?.Status == WasteStatus.Validee, _correction));
+        _editing?.Status == WasteStatus.Validee, _correction), Waste.Rule);
 
     // The user has started filling the form (missing fields are then named).
     private bool Started => _quantity.Length > 0 || _comment.Length > 0 || _editing != null;
@@ -300,7 +304,7 @@
     {
         var kg = Fmt.KgExact(check.QuantityKg!.Value);
         return (check.InTonnes ? _quantity.Trim() + " t = " + kg : "Quantité inhabituelle : " + kg)
-               + (check.Unusual ? ", au-delà de " + Fmt.Kg(WasteFormCheck.UnusualKg(Kind)) : "") + ". Vérifiez la virgule et l'unité.";
+               + (check.Unusual ? ", au-delà de " + Fmt.Kg(Waste.Rule.LimitKg(Kind)) : "") + ". Vérifiez la virgule et l'unité.";
     }
 
     // Leaving the page asks first once a figure or a text is typed, or while
@@ -309,6 +313,8 @@
 
     // The team of the account works at least one poste of the day shown.
     private bool OwnDay => Shifts.All.Any(s => Plant.IsOwnShift(Actor, _date, s));
+
+    private bool TooEarly => Waste.IsTooEarly(_date, _shift);
 
     // The last poste its team worked before the day shown.
     private (DateTime Date, int ShiftId)? LastOwnPoste()
@@ -353,7 +359,7 @@
                 _machines = Kind == WasteKind.Emballage ? await Waste.MachinesFor(Actor) : Array.Empty<PlantMachine>();
             });
         }
-        await Waste.LoadSectorsAsync();
+        await Waste.LoadContextAsync();
         _sectorsKnown = true;
         await LoadAsync();
         if (EditId is { } id && _openedEditId != id)

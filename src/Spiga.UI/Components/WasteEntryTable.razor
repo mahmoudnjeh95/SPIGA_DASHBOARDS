@@ -56,7 +56,7 @@ else
                             @e.Quantity.ToString("#,0.###", Fmt.French)@(Fmt.Nbsp)@e.Unit
                             @if (IsUnusual(e))
                             {
-                                <small class="warn" title="Au-delà de @Fmt.Kg(WasteFormCheck.UnusualKg(e.Kind))">inhabituelle</small>
+                                <small class="warn" title="Au-delà de @Fmt.Kg(Waste.Rule.LimitKg(e.Kind))">inhabituelle</small>
                             }
                         </td>
                         <td class="n q" data-l="Motif">
@@ -207,7 +207,7 @@ else
     private List<WasteEntry> _validatable = new();
     private bool _busy;
 
-    private static bool IsUnusual(WasteEntry e) => e.IsOpen && e.QuantityKg > WasteFormCheck.UnusualKg(e.Kind);
+    private bool IsUnusual(WasteEntry e) => e.IsOpen && Waste.Rule.IsUnusual(e.Kind, e.QuantityKg);
 
     private string Place(WasteEntry e) => e.MachineId != null ? Plant.NameOf(e.MachineId) : Sectors.Label(e.Sector);
 

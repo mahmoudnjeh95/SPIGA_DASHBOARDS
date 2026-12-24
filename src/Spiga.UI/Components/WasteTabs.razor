@@ -35,7 +35,7 @@
     {
         if (Session.Actor is not { } actor || !(actor.Can(Perm.DechetsProduit) || actor.Can(Perm.DechetsValider)))
             return;
-        await Waste.LoadSectorsAsync();
+        await Waste.LoadContextAsync();
         _product = Sectors.All.Any(s => Waste.CoversSector(actor, Perm.DechetsProduit, s) || Waste.CoversSector(actor, Perm.DechetsValider, s));
     }
 

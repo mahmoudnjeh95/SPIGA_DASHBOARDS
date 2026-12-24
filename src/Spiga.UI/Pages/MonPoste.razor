@@ -257,7 +257,7 @@
                             }
                             @if (check.Unusual)
                             {
-                                <span class="confirm-warn">Quantité inhabituelle (au-delà de @Fmt.Kg(WasteFormCheck.UnusualKg(WasteKind.Emballage))) : vérifiez la virgule avant de confirmer.</span>
+                                <span class="confirm-warn">Quantité inhabituelle (au-delà de @Fmt.Kg(Waste.Rule.LimitKg(WasteKind.Emballage))) : vérifiez la virgule avant de confirmer.</span>
                             }
                         </div>
                     </div>
@@ -308,7 +308,7 @@
     // later poste of his team will be offered).
     private bool CanEnterNow => _view != null && Waste.CurrentPoste(Actor) is { } p && p == (_view.Date, _view.ShiftId);
 
-    private WasteFormCheck Check => WasteFormCheck.Of(new WasteFormInput(WasteKind.Emballage, _quick?.Id, _qty, WasteUnits.Kg, _reason, _comment));
+    private WasteFormCheck Check => WasteFormCheck.Of(new WasteFormInput(WasteKind.Emballage, _quick?.Id, _qty, WasteUnits.Kg, _reason, _comment), Waste.Rule);
 
     protected override async Task OnInitializedAsync()
     {

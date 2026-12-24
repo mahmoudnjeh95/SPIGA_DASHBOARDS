@@ -44,7 +44,7 @@
     {
         var shown = _open.Where(e => _kind == null || e.Kind == _kind).ToList();
         var mine = shown.Where(e => Waste.CanValidate(Actor, e, Session.Policy))
-            .OrderByDescending(e => e.QuantityKg > WasteFormCheck.UnusualKg(e.Kind)).ToList();
+            .OrderByDescending(e => Waste.Rule.IsUnusual(e.Kind, e.QuantityKg)).ToList();
         var others = shown.Where(e => e.Status == WasteStatus.Brouillon && !mine.Contains(e)).ToList();
         var returned = shown.Where(e => e.Status == WasteStatus.Renvoyee).ToList();
 
