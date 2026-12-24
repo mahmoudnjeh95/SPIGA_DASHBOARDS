@@ -22,12 +22,12 @@
                 <span class="emp-verdict-icon" aria-hidden="true">@VerdictIcon</span>
                 <div>
                     <b>@EmployeeScore.ReadinessLabel(S.Readiness)</b>
-                    <small>@(S.Target is { } t ? "pour " + StaffFunctions.Label(t).ToLowerInvariant() : "pas de poste supérieur")</small>
+                    <small>@(S.TooFew ? S.TooFewDetail : S.Target is { } t ? "pour " + StaffFunctions.Label(t).ToLowerInvariant() : "pas de poste supérieur")</small>
                 </div>
             </div>
-            <div class="emp-overall" title="Note globale : performance 35 %, arrêts et qualité 25 %, présence 25 %, polyvalence 15 %">
+            <div class="emp-overall" title="@(S.TooFew ? S.TooFewDetail : "Note globale : performance 35 %, arrêts et qualité 25 %, présence 25 %, polyvalence 15 %")">
                 @Ring(S.Overall, 64, 7)
-                <small>note globale</small>
+                <small>@(S.TooFew ? EmployeeScore.TooFewLabel : "note globale")</small>
             </div>
         </header>
 
@@ -191,7 +191,7 @@
                 <h3>Verdict @(S.Target is { } t ? "· " + StaffFunctions.Label(t) : "")</h3>
                 @if (S.Checks.Count == 0)
                 {
-                    <p class="n">@(S.Target == null ? "Pas de poste supérieur pour sa fonction : à juger sur sa performance et sa présence." : "Pas de décision possible sans essai.")</p>
+                    <p class="n">@(S.TooFew ? $"Ni note ni verdict : {S.TooFewDetail}. Choisissez une période plus longue." : S.Target == null ? "Pas de poste supérieur pour sa fonction : à juger sur sa performance et sa présence." : "Pas de décision possible sans essai.")</p>
                 }
                 <ul class="emp-checks">
                     @foreach (var c in S.Checks)
