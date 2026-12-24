@@ -212,7 +212,7 @@
             return;
         _demoInfo = null;
         var today = Shifts.ProductionDate(Now);
-        _period = new Period(PeriodKind.Last7Days, today, today);
+        _period = new Period(PeriodKind.Last3Months, today, today);
         await LoadAsync();
         Info = "Données de démonstration supprimées : retour aux données réelles.";
     }
@@ -236,7 +236,8 @@
     {
         Demo.Changed += OnDemoChanged;
         var today = Shifts.ProductionDate(Now);
-        _period = new Period(PeriodKind.Last7Days, today, today);
+        // Long enough for most people to reach the minimum of postes of a mark.
+        _period = new Period(PeriodKind.Last3Months, today, today);
         // Show the page and its loader first: the machine history takes seconds.
         await Task.Yield();
         await LoadAsync();
