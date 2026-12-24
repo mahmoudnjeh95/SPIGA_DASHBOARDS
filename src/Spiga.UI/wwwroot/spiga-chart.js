@@ -421,7 +421,7 @@ window.spigaChart = (function () {
             else
                 x.axisLabel = Object.assign(x.axisLabel, n <= 8 ? { interval: 0, hideOverlap: false } : { interval: "auto", hideOverlap: true });
         }
-        opt.grid = Object.assign({}, opt.grid, { top: head, right: right, left: 4 });
+        opt.grid = Object.assign({}, opt.grid, { top: head, right: right, left: 14 });
         // Room under the bars below zero for their value.
         var low = 0;
         measured.forEach(function (s) { if (s.kind === "bar" && !s.stack) s.data.forEach(function (d) { if (typeof d[1] === "number") low = Math.min(low, d[1]); }); });
@@ -508,7 +508,7 @@ window.spigaChart = (function () {
             if (s.stack && !alone) o.labelLayout = { hideOverlap: true };
             else if (o.type !== "bar" || !all) free.push({ s: s, o: o, i: i, last: last, max: max, min: min });
         });
-        if (free.length) place(free, opt, spec, { w: w, h: h, n: n, left: 4 + tickW, right: right, head: head, foot: 46 + (opt.dataZoom && opt.dataZoom.length ? 30 : 0), lo: y.min != null ? y.min : spec.min, hi: spec.max, fs: fs, all: all, groups: groups, ground: fade(tile, 0.86) });
+        if (free.length) place(free, opt, spec, { w: w, h: h, n: n, left: 14 + tickW, right: right, head: head, foot: 46 + (opt.dataZoom && opt.dataZoom.length ? 30 : 0), lo: y.min != null ? y.min : spec.min, hi: spec.max, fs: fs, all: all, groups: groups, ground: fade(tile, 0.86) });
         return opt;
     }
 
