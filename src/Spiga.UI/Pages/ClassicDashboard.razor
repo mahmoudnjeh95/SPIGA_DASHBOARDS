@@ -47,7 +47,7 @@ else
         </div>
 
         @* On a phone the filters are folded behind this button. *@
-        <button type="button" class="bar dk-filters-toggle" aria-expanded="@_filtersOpen" @onclick="() => _filtersOpen = !_filtersOpen">Période et filtres@(ActiveFilters > 0 ? $" ({ActiveFilters})" : "") @(_filtersOpen ? "▴" : "▾")</button>
+        <button type="button" class="bar dk-filters-toggle" aria-expanded="@_filtersOpen" @onclick="() => _filtersOpen = !_filtersOpen">Période et filtres@(ActiveFilters.Count() is var on and > 0 ? $" ({on})" : "") @(_filtersOpen ? "▴" : "▾")</button>
         <div class="filters dk-filters @(_filtersOpen ? "open" : "")">
             <div class="f">
                 <span>Période</span>
@@ -140,12 +140,20 @@ else
                     }
                 </select>
             </div>
-            <span class="sp"></span>
-            @if (!Filter.IsEmpty || _period != DashboardPeriod.Day)
-            {
-                <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
-            }
         </div>
+
+        @* What is filtered, each removed in one click; also there when the
+           filters are folded (phone). *@
+        @if (ActiveFilters.ToList() is { Count: > 0 } active)
+        {
+            <div class="dk-active" role="group" aria-label="Filtres actifs">
+                @foreach (var (label, remove) in active)
+                {
+                    <button type="button" class="chip acc" @key="label" title="Retirer ce filtre" aria-label="@($"Retirer le filtre {label}")" @onclick="remove">@label <span aria-hidden="true">×</span></button>
+                }
+                <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
+            </div>
+        }
 
         <div class="dk-nav">
             <button type="button" class="bar small" title="Diapositive précédente" aria-label="Précédente" @onclick="() => StepAsync(-1)" disabled="@(_slides.Count == 0)">‹</button>
@@ -441,7 +449,29 @@ else
             _machinesOpen = false;
     }
 
-    private int ActiveFilters => new[] { _period != DashboardPeriod.Day, _sector != null || _line != null, _unticked.Count > 0, _shift != null, _team != null, _weight != null }.Count(x => x);
+    // The filters chosen, in words, and what removes each one alone. The team
+    // of a team-bound account is not one: it cannot be removed.
+    private IEnumerable<(string Label, Func<Task> Remove)> ActiveFilters
+    {
+        get
+        {
+            if (_period != DashboardPeriod.Day)
+                yield return (_period != DashboardPeriod.Custom ? Periods.First(p => p.Period == _period).Label
+                    : _from == _to ? $"Le {_from:dd/MM/yyyy}" : $"Du {_from:dd/MM/yyyy} au {_to:dd/MM/yyyy}", () => SetPeriodAsync(DashboardPeriod.Day));
+            if (_sector != null)
+                yield return ($"Secteur {Machine.SectorLabel(_sector)}", () => { _sector = null; return ApplyAsync(); });
+            if (_line != null)
+                yield return ($"Ligne {_line}", () => { _line = null; return ApplyAsync(); });
+            if (_unticked.Count > 0)
+                yield return (MachinesLabel switch { "Aucune" => "Aucune machine", var m when m.EndsWith(" machines") => m, var m => $"Machines : {m}" }, AllMachinesAsync);
+            if (_shift is { } shift)
+                yield return ($"Poste {Shifts.Label(shift)}", () => SetShiftAsync(null));
+            if (_team != null)
+                yield return (_team, () => { _team = null; return ShowAsync(); });
+            if (_weight is { } weight)
+                yield return ($"{weight.ToString("0.##", Fmt.French)} g", () => { _weight = null; return ShowAsync(); });
+        }
+    }
 
     // The slide list by line, for « Aller à ».
     private IEnumerable<(string Name, IEnumerable<SlideDescriptor> Slides)> SlideGroups => _slides
