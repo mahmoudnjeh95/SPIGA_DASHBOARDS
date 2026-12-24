@@ -321,7 +321,7 @@ else
         var name = first == last ? $"fiche_arrets_{first:yyyyMMdd}.pdf" : $"fiche_arrets_{first:yyyyMMdd}_{last:yyyyMMdd}.pdf";
         await Run(async () =>
         {
-            var bytes = Arrets.Sheet(stops);
+            var bytes = await Arrets.SheetAsync(Actor, stops);
             await JS.InvokeVoidAsync("spigaDownload", name, "application/pdf", Convert.ToBase64String(bytes));
         });
     }

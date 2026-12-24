@@ -21,7 +21,22 @@ public sealed class SchemaUpdateRequiredException(string message) : Exception(me
 
 public sealed partial class Migrator(AppDb db)
 {
-    public const int CurrentVersion = 14;
+    public const int CurrentVersion = 18;
+
+    // The versions that have a script here, in order. A number can be missing
+    // (work done in parallel, given up): nothing to run for it, and a script
+    // added later under it still runs on the databases already past it.
+    public static IReadOnlyList<int> ScriptVersions(AppDbProvider provider) => Scripts(provider).Select(s => s.Version).ToList();
+
+    private static List<(string Name, int Version)> Scripts(AppDbProvider provider)
+    {
+        var folder = provider == AppDbProvider.SqlServer ? "SqlServer" : "Sqlite";
+        return typeof(Migrator).Assembly.GetManifestResourceNames()
+            .Where(n => n.Contains($".Migrations.{folder}.", StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
+            .Select(n => (Name: n, Version: VersionOf(n)))
+            .OrderBy(s => s.Version)
+            .ToList();
+    }
 
     // Set by MigrateAsync when the database was upgraded by a newer version
     // of the application than this one (a rollback after a deployment, or a
@@ -42,13 +57,8 @@ public sealed partial class Migrator(AppDb db)
         await connection.ExecuteAsync(create);
         var applied = (await connection.QueryAsync<int>("SELECT Version FROM SchemaVersion")).ToHashSet();
 
-        var folder = db.Provider == AppDbProvider.SqlServer ? "SqlServer" : "Sqlite";
         var assembly = typeof(Migrator).Assembly;
-        var scripts = assembly.GetManifestResourceNames()
-            .Where(n => n.Contains($".Migrations.{folder}.", StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
-            .Select(n => (Name: n, Version: VersionOf(n)))
-            .OrderBy(s => s.Version)
-            .ToList();
+        var scripts = Scripts(db.Provider);
 
         Warning = null;
         var databaseVersion = applied.Count == 0 ? 0 : applied.Max();

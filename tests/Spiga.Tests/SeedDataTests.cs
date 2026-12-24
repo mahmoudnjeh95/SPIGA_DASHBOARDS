@@ -118,7 +118,7 @@ public class SeedDataTests(SeedData seed) : IClassFixture<SeedData>
         Assert.Equal(0, await migrator.MigrateAsync());
         Assert.Null(migrator.Warning);
         using var c = await db.OpenAsync();
-        Assert.Equal(Enumerable.Range(1, Migrator.CurrentVersion), await c.QueryAsync<int>("SELECT Version FROM SchemaVersion ORDER BY Version"));
+        Assert.Equal(Migrator.ScriptVersions(AppDbProvider.Sqlite), await c.QueryAsync<int>("SELECT Version FROM SchemaVersion ORDER BY Version"));
         Assert.Empty(await c.QueryAsync("PRAGMA foreign_key_check"));
 
         // Same tables, columns and indexes as a database made by the application.

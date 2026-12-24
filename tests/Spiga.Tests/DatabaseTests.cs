@@ -48,7 +48,11 @@ public class DatabaseTests
         foreach (var provider in new[] { "Sqlite", "SqlServer" })
         {
             var versions = Scripts().Where(s => s.Provider == provider).Select(s => s.Version).OrderBy(v => v).ToList();
-            Assert.Equal(Enumerable.Range(1, Migrator.CurrentVersion), versions);
+            // One script per version, the last one being the current version
+            // (a number given up may be missing, in both folders).
+            Assert.Equal(versions.Distinct(), versions);
+            Assert.Equal((1, Migrator.CurrentVersion), (versions.First(), versions.Last()));
+            Assert.Equal(Enumerable.Range(1, 14), versions.Take(14));
         }
         // Same file names on both sides.
         Assert.Equal(
@@ -62,7 +66,7 @@ public class DatabaseTests
         using var app = new TestApp();
         using var c = await OpenAsync(app);
         var versions = (await c.QueryAsync<int>("SELECT Version FROM SchemaVersion ORDER BY Version")).ToList();
-        Assert.Equal(Enumerable.Range(1, Migrator.CurrentVersion), versions);
+        Assert.Equal(Migrator.ScriptVersions(AppDbProvider.Sqlite), versions);
 
         var tablesBefore = await TablesAsync(c);
         Assert.Equal(0, await new Migrator(app.Db).MigrateAsync());
@@ -89,7 +93,7 @@ public class DatabaseTests
             await new Migrator(new AppDb(AppDbOptions.ForSqliteFile(path))).MigrateAsync();
             var db = new AppDb(AppDbOptions.ForSqliteFile(path));
             using var c = await db.OpenAsync();
-            Assert.Equal(Enumerable.Range(1, Migrator.CurrentVersion), (await c.QueryAsync<int>("SELECT Version FROM SchemaVersion ORDER BY Version")).ToList());
+            Assert.Equal(Migrator.ScriptVersions(AppDbProvider.Sqlite), (await c.QueryAsync<int>("SELECT Version FROM SchemaVersion ORDER BY Version")).ToList());
             Assert.Equal(1, await c.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM Roles WHERE IsSystem = 1"));
             Assert.Equal(13, await c.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM WasteReasons"));
         }
