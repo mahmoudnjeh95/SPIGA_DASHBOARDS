@@ -158,7 +158,11 @@ else
                                                     {
                                                         <i class="pb-progress" style="width:@Pct(b.Progress)"></i>
                                                     }
-                                                    @if (b.ShowLabel)
+                                                    @if (b.Kind == PlanBlockKind.Order)
+                                                    {
+                                                        <span class="pb-text"><b><span class="pb-long">@b.Label</span><span class="pb-short">@b.ShortLabel</span></b> <small>@b.Sub</small></span>
+                                                    }
+                                                    else if (b.ShowLabel)
                                                     {
                                                         <span class="pb-text"><b>@b.Label</b> <small>@b.Sub</small></span>
                                                     }

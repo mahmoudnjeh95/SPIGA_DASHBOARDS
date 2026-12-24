@@ -317,11 +317,13 @@ public static class MaintenanceExport
             foreach (var b in rows[i].Blocks)
             {
                 var (x, width) = (left + wide * b.StartFrac, Math.Max(2, wide * (b.EndFrac - b.StartFrac)));
-                // A panne: a short mark, so that what was planned stays readable under it.
-                var inset = b.Kind == PlanBlockKind.Panne ? height * 0.28 : height * 0.12;
-                g.DrawRectangle(new XPen(XColors.White, 0.5), new XSolidBrush(Colour(b.Kind)), x, y + inset, width, height - 2 * inset);
-                if (width > 34 && b.Label.Length > 0)
-                    Text(g, b.Label, SmallFont, b.Kind == PlanBlockKind.PlannedStop ? XBrushes.White : XBrushes.Black, x + 2, y, width - 4, XStringFormats.CenterLeft, height);
+                // As on the screen: what interrupts the line above, the orders below.
+                var order = b.Kind == PlanBlockKind.Order;
+                var (at0, tall) = order ? (y + height * 0.45, height * 0.5) : (y + height * 0.06, height * 0.36);
+                g.DrawRectangle(new XPen(XColors.White, 0.5), new XSolidBrush(Colour(b.Kind)), x, at0, width, tall);
+                var label = order && width < 62 ? b.ShortLabel : b.Label;
+                if (width > (order ? 20 : 34) && label.Length > 0)
+                    Text(g, label, SmallFont, b.Kind == PlanBlockKind.PlannedStop ? XBrushes.White : XBrushes.Black, x + 2, at0, width - 4, XStringFormats.CenterLeft, tall);
             }
         }
         g.DrawRectangle(Grid, Margin, top, Width - 2 * Margin, bottom - top);

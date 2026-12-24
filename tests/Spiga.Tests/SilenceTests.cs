@@ -146,6 +146,33 @@ public class SilenceTests
         Assert.Contains(segments, s => s.State == LineState.NoData && s.StartTime == Day.AddHours(8) && s.EndTime == Day.AddHours(20).AddMinutes(2));
     }
 
+    // A silence ended by a new production: stopped time in the TRS, and in the
+    // list of stops from wherever it is read (it was left out when the
+    // reading began less than 6 h before it).
+    [Theory]
+    [InlineData(6)]
+    [InlineData(19)]
+    public async Task A_silence_ended_by_a_new_production_is_a_stop_from_wherever_it_is_read(int hour)
+    {
+        using var live = Plant();
+        using var app = new TestApp();
+        var segments = await new ProductionRepository(live.Factory, app.AppData, Settings()).GetLineSegmentsAsync(new[] { "RIC1" }, Day.AddHours(hour), Day.AddHours(21));
+        Assert.DoesNotContain(segments, s => s.State == LineState.Unplaced);
+        var silence = Assert.Single(segments, s => s.State == LineState.NoData);
+        Assert.Equal((Day.AddHours(8), Day.AddHours(20).AddMinutes(2)), (silence.StartTime, silence.EndTime));
+    }
+
+    // The same production counted on during the silence: bags at an unknown time, no stop.
+    [Fact]
+    public async Task A_silence_the_counter_moved_across_is_no_stop()
+    {
+        using var live = Plant(sameProduction: true);
+        using var app = new TestApp();
+        var segments = await new ProductionRepository(live.Factory, app.AppData, Settings()).GetLineSegmentsAsync(new[] { "RIC1" }, Day.AddHours(6), Day.AddHours(21));
+        Assert.Single(segments, s => s.State == LineState.Unplaced);
+        Assert.DoesNotContain(segments, s => s.State is LineState.NoData or LineState.Stopped);
+    }
+
     // The counter stands still from 08:00 to 11:00. The list was read at
     // 09:00 and the cause given at 12:00: with the real end of the stop.
     [Fact]

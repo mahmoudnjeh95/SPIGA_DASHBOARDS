@@ -398,6 +398,9 @@ public sealed record PlanBlock(string Key, PlanBlockKind Kind, double StartFrac,
     bool ShowLabel, string Icon, bool HasProgress, double Progress, double ProducedBags, object Source)
 {
     public bool Draggable => Source is MaintenanceEvent { Status: PlanStatus.Planned };
+
+    // « OF-2026-0316 » in a narrow block: « 0316 », what tells it from the others.
+    public string ShortLabel => Label.LastIndexOf('-') is var i and > 0 && i < Label.Length - 1 ? Label[(i + 1)..] : Label;
 }
 
 public sealed record PlanRow(string MachineId, string MachineName, string Sector, string StateText, string StateCss, List<PlanBlock> Blocks);

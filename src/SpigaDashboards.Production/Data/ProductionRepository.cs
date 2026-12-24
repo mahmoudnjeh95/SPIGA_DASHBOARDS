@@ -631,13 +631,16 @@ iv AS (
 st AS (
     -- Moved: counter up since the production's previous snapshot, a machine
     -- reset (total under half the previous one), or a production started
-    -- inside the interval that already shows bags.
+    -- inside the interval that already shows bags. After a long silence, a
+    -- new production's first bags say nothing of the hours before them: no
+    -- data, as in the TRS (ProductionSilence, MovedAcross).
     SELECT iv.numero_linea, iv.progressivo, iv.t0, iv.t1,
            CASE WHEN iv.tot > iv.prev_tot
                   OR (iv.tot > 0 AND 2 * iv.tot < iv.prev_tot)
-                  OR (iv.prev_tot IS NULL AND iv.tot > 0 AND iv.tempo_inizio >= iv.t0)
                 THEN CASE WHEN {d.Seconds("iv.t0", "iv.t1")} > {MaxIntervalSeconds}
                           THEN {(int)LineState.Unplaced} ELSE {(int)LineState.Producing} END
+                WHEN iv.prev_tot IS NULL AND iv.tot > 0 AND iv.tempo_inizio >= iv.t0
+                 AND {d.Seconds("iv.t0", "iv.t1")} <= {MaxIntervalSeconds} THEN {(int)LineState.Producing}
                 WHEN {d.Seconds("iv.t0", "iv.t1")} > {NoDataSeconds} THEN {(int)LineState.NoData}
                 ELSE {(int)LineState.Stopped} END AS state
     FROM iv
