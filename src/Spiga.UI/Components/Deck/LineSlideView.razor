@@ -24,7 +24,7 @@
 </section>
 
 <div class="row dk-kpis">
-    <KpiTile Label="TRS de la ligne" Hint="@($"cible {Fmt.TargetPct(Slide.TrsTarget)}")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)"
+    <KpiTile Label="TRS de la ligne" Hint="@Fmt.TargetHint(Slide.TrsTarget)" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)"
              Sub="@Dpq(Slide.Overall)" />
     <KpiTile Label="Production" Value="@Fmt.Mass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Css="@Fmt.Css(Slide.WeightSeverity)"

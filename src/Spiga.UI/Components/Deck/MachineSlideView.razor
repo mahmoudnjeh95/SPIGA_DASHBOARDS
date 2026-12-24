@@ -95,7 +95,7 @@
 }
 
 <div class="row dk-kpis">
-    <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(m.TrsTarget)}")" Value="@(hidden ? "—" : Fmt.Pct(m.Kpis.TrsPercent))" Css="@Fmt.Css(m.TrsSeverity)"
+    <KpiTile Label="TRS" Hint="@Fmt.TargetHint(m.TrsTarget)" Value="@(hidden ? "—" : Fmt.Pct(m.Kpis.TrsPercent))" Css="@Fmt.Css(m.TrsSeverity)"
              Ring="@m.Kpis.TrsPercent" RingTarget="@m.TrsTarget" Trend="@m.TrsTrend" Flash="@_flash["trs"].Text" FlashGood="@_flash["trs"].Good">
         @* Disponibilité · Performance · Qualité under the TRS, each in its band's colour *@
         @if (hidden)

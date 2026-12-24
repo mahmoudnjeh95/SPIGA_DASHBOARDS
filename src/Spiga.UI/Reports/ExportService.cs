@@ -41,6 +41,9 @@ public static class ExportService
     private sealed record ChartImage(string Title, byte[]? Png);
 
     // Same charts as the dashboard, drawn on white for paper / Excel.
+    // " (cible 45 %)" after TRS, nothing without a target.
+    private static string Target(ProductionReport report) => Fmt.TargetHint(report.TrsTarget) is { } hint ? $" ({hint})" : "";
+
     private static List<ChartImage> BuildCharts(ProductionReport report)
     {
         using var _ = ChartHelpers.PrintScope();
@@ -48,7 +51,7 @@ public static class ExportService
         var by = "par " + PeriodRanges.GrainName(report.Grain);
         return new List<ChartImage>
         {
-            new($"TRS {by} (cible {Fmt.TargetPct(report.TrsTarget)})", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
+            new($"TRS {by}{Target(report)}", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
             new($"Production nette {by}, par poids", Render(DashboardCharts.ProductionByWeight(steps))),
             new($"Vitesse moyenne / max {by} (sacs/min)", Render(DashboardCharts.Speed(steps))),
             new($"Écart de poids {by} (% de la cible)", Render(DashboardCharts.Deviation(steps))),
@@ -216,7 +219,7 @@ public static class ExportService
     private static IEnumerable<(string Label, string Value)> KpiLines(ProductionReport report)
     {
         var k = report.Summary;
-        yield return ("TRS", Pct(k.TrsPercent) + $" (cible {Fmt.TargetPct(report.TrsTarget)})");
+        yield return ("TRS", Pct(k.TrsPercent) + Target(report));
         yield return ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null));
         yield return ("Performance", Pct(k.PerformancePercent));
         yield return ("Qualité (conformité)", Pct(k.QualityPercent));
@@ -313,7 +316,7 @@ public static class ExportService
         var k = report.Summary;
         var boxes = new (string, string)[]
         {
-            ("TRS (cible " + Fmt.TargetPct(report.TrsTarget) + ")", Pct(k.TrsPercent)),
+            ("TRS" + Target(report), Pct(k.TrsPercent)),
             ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null)),
             ("Performance", Pct(k.PerformancePercent)),
             ("Qualité", Pct(k.QualityPercent)),

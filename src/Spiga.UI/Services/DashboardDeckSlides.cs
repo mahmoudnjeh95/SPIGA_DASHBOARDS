@@ -215,7 +215,7 @@ public sealed partial class DashboardDeckService
             v => KpiCalculator.FormatMass(v));
 
         return new LineSlide(line.Label, Machine.SectorLabel(line.Sector), WebDeck.ColorOf(Lines, line.Name), label, filter.Describe(),
-            overall, groupBand.Target, KpiCalculator.WeightDeviationSeverity(overall.Kpis.WeightDeviationPercent, WeightBand.Default),
+            overall, TrsBand.TargetOf(bands), KpiCalculator.WeightDeviationSeverity(overall.Kpis.WeightDeviationPercent, WeightBand.Default),
             live.Values.Count(h => h.Running), live.Values.Count(h => h.Stopped),
             tiles, columns, rows, teamChart, machineChart) { Counts = StateCounts.Of(live.Values) };
     }
@@ -241,14 +241,16 @@ public sealed partial class DashboardDeckService
 
         var cards = lines.Select(x =>
         {
-            var band = TrsBand.Average(x.Machines.Select(m => settings.TrsBandFor(m.MachineId)).ToList());
+            var bands = x.Machines.Select(m => settings.TrsBandFor(m.MachineId)).ToList();
+            var band = TrsBand.Average(bands);
             var lineLots = x.Machines.SelectMany(m => byMachine[m.MachineId]).ToList();
             var states = x.Machines.Select(m => live[m.MachineId]).ToList();
-            return new PlantLine(x.Line.Label, Machine.SectorLabel(x.Line.Sector), WebDeck.ColorOf(Lines, x.Line.Name), PackCell.Of(lineLots, band), band.Target,
+            return new PlantLine(x.Line.Label, Machine.SectorLabel(x.Line.Sector), WebDeck.ColorOf(Lines, x.Line.Name), PackCell.Of(lineLots, band), TrsBand.TargetOf(bands),
                 states.Select(h => new PlantMachineState(h.Name, h.State, h.StateText) { TargetCheck = h.TargetCheck }).ToList(), x.Line.PlannedMachines.Count)
                 { SlideKey = new LineSlideDescriptor(x.Line.Name, Array.Empty<string>(), Array.Empty<string>()).Key };
         }).ToList();
-        var plantBand = TrsBand.Average(machines.Select(m => settings.TrsBandFor(m.MachineId)).ToList());
+        var plantBands = machines.Select(m => settings.TrsBandFor(m.MachineId)).ToList();
+        var plantBand = TrsBand.Average(plantBands);
         var overall = PackCell.Of(lots, plantBand);
 
         var names = cards.Select(c => c.Name).ToList();
@@ -462,7 +464,7 @@ public sealed record LineTile(string Name, string State, string StateText, bool 
     public DateTime? LastData { get; init; }
 }
 
-public sealed record LineSlide(string Title, string Sector, string Color, string PeriodLabel, string FilterLabel, PackCell Overall, double TrsTarget,
+public sealed record LineSlide(string Title, string Sector, string Color, string PeriodLabel, string FilterLabel, PackCell Overall, double? TrsTarget,
     KpiSeverity WeightSeverity, int Running, int Stopped, IReadOnlyList<LineTile> Tiles, IReadOnlyList<string> Teams, IReadOnlyList<PackRow> Rows,
     DeckChart TeamChart, DeckChart MachineChart)
 {
@@ -474,14 +476,14 @@ public sealed record PlantMachineState(string Name, string State, string StateTe
     public TargetCheck? TargetCheck { get; init; }
 }
 
-public sealed record PlantLine(string Name, string Sector, string Color, PackCell Figures, double TrsTarget, IReadOnlyList<PlantMachineState> Machines,
+public sealed record PlantLine(string Name, string Sector, string Color, PackCell Figures, double? TrsTarget, IReadOnlyList<PlantMachineState> Machines,
     int Planned)
 {
     // The line's own slide, opened by a click (never on a TV).
     public string? SlideKey { get; init; }
 }
 
-public sealed record PlantSlide(string PeriodLabel, string FilterLabel, PackCell Overall, double TrsTarget, int Running, int Stopped,
+public sealed record PlantSlide(string PeriodLabel, string FilterLabel, PackCell Overall, double? TrsTarget, int Running, int Stopped,
     IReadOnlyList<PlantLine> Lines, DeckChart TrsChart, DeckChart ProductionChart)
 {
     public StateCounts Counts { get; init; } = StateCounts.None;

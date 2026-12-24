@@ -117,7 +117,7 @@ else
     {
         var k = r.Summary;
         <div class="row dk-kpis">
-            <KpiTile Label="TRS" Hint="@($"cible {Fmt.TargetPct(r.TrsTarget)}")" Value="@Fmt.Pct(k.TrsPercent)" Sub="@Against(k.TrsPercent, _before?.TrsPercent, " pt")" />
+            <KpiTile Label="TRS" Hint="@Fmt.TargetHint(r.TrsTarget)" Value="@Fmt.Pct(k.TrsPercent)" Sub="@Against(k.TrsPercent, _before?.TrsPercent, " pt")" />
             <KpiTile Label="Production" Value="@Fmt.Mass(k.ProductionKg)" Sub="@Plural.Of(k.TotalBags, "sac")" />
             <KpiTile Label="Disponibilité" Value="@Fmt.Pct(r.HasData ? k.AvailabilityPercent : null)" Sub="@Against(k.AvailabilityPercent, _before?.AvailabilityPercent, " pt")" />
             <KpiTile Label="Performance" Value="@Fmt.Pct(k.PerformancePercent)" Sub="@Against(k.PerformancePercent, _before?.PerformancePercent, " pt")" />

@@ -23,7 +23,7 @@
 </section>
 
 <div class="row dk-kpis">
-    <KpiTile Label="@(Slide.Cumulative ? $"TRS {Slide.Scope} du mois" : $"TRS {Slide.Scope}")" Hint="@($"cible {Fmt.TargetPct(Slide.TrsTarget)}")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
+    <KpiTile Label="@(Slide.Cumulative ? $"TRS {Slide.Scope} du mois" : $"TRS {Slide.Scope}")" Hint="@Fmt.TargetHint(Slide.TrsTarget)" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)" />
     <KpiTile Label="Production" Value="@Fmt.Mass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Machines en marche" Value="@($"{Slide.Running} / {Slide.Lines.Sum(l => l.Machines.Count)}")" />
@@ -36,7 +36,7 @@
                  title="@(OnOpen.HasDelegate ? $"Ouvrir {line.Name}" : null)" @onclick="() => OnOpen.HasDelegate ? OnOpen.InvokeAsync(line.SlideKey) : Task.CompletedTask">
             <span class="pre">@line.Sector</span>
             <h3>@line.Name</h3>
-            <span class="chip big @Fmt.Css(line.Figures.TrsSeverity)" title="@($"Cible {Fmt.TargetPct(line.TrsTarget)}")">TRS @Fmt.Pct(line.Figures.Kpis.TrsPercent)</span>
+            <span class="chip big @Fmt.Css(line.Figures.TrsSeverity)" title="@Fmt.TargetHint(line.TrsTarget)">TRS @Fmt.Pct(line.Figures.Kpis.TrsPercent)</span>
             <p>@Fmt.Mass(line.Figures.ProductionKg)</p>
             <ul class="dk-pstates">
                 @foreach (var m in line.Machines)

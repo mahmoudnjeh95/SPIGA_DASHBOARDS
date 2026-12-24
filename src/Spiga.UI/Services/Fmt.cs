@@ -22,6 +22,8 @@ public static class Fmt
     public static string Factors(double? availability, double? performance, double? quality)
         => $"D{Nbsp}{Pct(availability, 0)} · P{Nbsp}{Pct(performance, 0)} · Q{Nbsp}{Pct(quality, 0)}";
 
+    // « cible 45 % » after a TRS; nothing without a target.
+    public static string? TargetHint(double? target) => target == null ? null : "cible " + TargetPct(target);
     // A target as it was entered: "45 %", "62,5 %".
     public static string TargetPct(double? value)
         => value is { } v ? v.ToString("0.#", French) + Nbsp + "%" : Missing;

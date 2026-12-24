@@ -106,4 +106,20 @@ public class ProductionDaysTests
         Assert.Equal(settings.TrsTarget("CC01"), report.TrsTarget);
         Assert.False(report.HasData);
     }
+
+    // A line without a connected machine: « cible 85 % » was nobody's target.
+    [Fact]
+    public void Without_a_machine_no_target_is_shown()
+    {
+        var settings = new AppSettings();
+        var report = ProductionReport.Build(Array.Empty<ProductionBucket>(), Array.Empty<Machine>(), Array.Empty<HistoryRow>(),
+            new TeamScheduleService(settings), settings, new DateTime(2025, 3, 5, 6, 0, 0), new DateTime(2025, 3, 6, 6, 0, 0), "", 6);
+        Assert.Null(report.TrsTarget);
+        Assert.Null(Fmt.TargetHint(report.TrsTarget));
+        Assert.Null(TrsBand.TargetOf(Array.Empty<TrsBand>()));
+        Assert.Equal(KpiSeverity.Unknown, TrsBand.SeverityOf(null, 50));
+        Assert.Equal(45, TrsBand.TargetOf(new[] { settings.TrsBandFor("CC01") }));
+        // The unlisted machine keeps the documented default (Paramètres: « Vide = 85 % »).
+        Assert.Equal(AppSettings.DefaultTrsTarget, TrsBand.TargetOf(new[] { settings.TrsBandFor("NEW1") }));
+    }
 }

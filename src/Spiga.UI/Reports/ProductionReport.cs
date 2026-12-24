@@ -21,7 +21,8 @@ public sealed class ProductionReport
     public KpiSummary Summary { get; init; } = new();
 
     // Average of the machines' TRS targets (they can differ per machine).
-    public double TrsTarget { get; init; }
+    // Null without any machine.
+    public double? TrsTarget { get; init; }
     public IReadOnlyList<MachineReportRow> Machines { get; init; } = Array.Empty<MachineReportRow>();
     public IReadOnlyList<WeightReportRow> Weights { get; init; } = Array.Empty<WeightReportRow>();
     public IReadOnlyList<GroupReportRow> Teams { get; init; } = Array.Empty<GroupReportRow>();
@@ -86,8 +87,8 @@ public sealed class ProductionReport
 
         // No production: the target of the machines searched, not a default one.
         var targetIds = machineRows.Count > 0 ? machineRows.Select(m => m.MachineId) : machines.Select(m => m.MachineId);
-        var trsBand = TrsBand.Average(targetIds.Select(settings.TrsBandFor).ToList());
-        var trsTarget = trsBand.Target;
+        var bands = targetIds.Select(settings.TrsBandFor).ToList();
+        var trsBand = TrsBand.Average(bands);
         return new ProductionReport
         {
             From = from,
@@ -96,7 +97,7 @@ public sealed class ProductionReport
             HasData = lots.Count > 0,
             FilterLabel = filterLabel,
             Summary = KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots), trsBand),
-            TrsTarget = trsTarget,
+            TrsTarget = TrsBand.TargetOf(bands),
             Machines = machineRows,
             Weights = weightRows,
             Teams = teamRows,
