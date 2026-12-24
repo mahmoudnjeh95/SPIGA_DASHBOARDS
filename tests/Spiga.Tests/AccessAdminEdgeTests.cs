@@ -143,6 +143,29 @@ public class AccessAdminEdgeTests
         Assert.Equal(0, await app.Users.CountAsync() - 2);
     }
 
+    // The form shows every refused field at once; the save refuses the same.
+    [Fact]
+    public async Task The_check_of_the_form_names_every_refused_field()
+    {
+        using var app = new TestApp();
+        var admin = await app.SetupAdminAsync();
+        var chef = await app.RoleAsync("chef-equipe");
+        var today = app.Clock.Now.Date;
+        async Task<string[]> Wrong(UserDraft draft, bool isNew = true)
+            => (await app.Admin.CheckUserAsync(admin, draft, isNew)).Select(p => p.Field).ToArray();
+
+        var noTeam = new RoleAssignment { RoleId = chef.Id, Scope = DataScope.Everything, ValidFrom = today, ValidTo = today.AddDays(-1) };
+        var bad = new UserDraft(admin.User.Login.ToUpperInvariant(), " ", new[] { TestApp.As(chef), noTeam });
+        Assert.Equal(new[] { "login", "name", "a1.dates", "a1.team" }, await Wrong(bad));
+        await Assert.ThrowsAsync<RuleViolationException>(() => app.Admin.CreateUserAsync(admin, bad));
+        // The login of an existing account is not typed again.
+        Assert.Equal(new[] { "name", "roles" }, await Wrong(new UserDraft(admin.User.Login, "", Array.Empty<RoleAssignment>()), isNew: false));
+        Assert.Equal(new[] { "a0.role" }, await Wrong(new UserDraft("ghost.role", "X", new[] { new RoleAssignment { RoleId = 4242 } })));
+        Assert.Empty(await Wrong(new UserDraft("chef.b", "Chef", new[] { TestApp.As(chef) })));
+        // Nothing is written by a check.
+        Assert.Equal(1, await app.Users.CountAsync());
+    }
+
     [Fact]
     public async Task Duplicate_login_is_refused_whatever_the_case_and_spaces()
     {

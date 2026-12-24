@@ -2360,6 +2360,14 @@ dialog.dlg::backdrop { background: rgba(11, 16, 32, .5); animation: sp-fade .2s 
 .settings-t .rule-n { width: 92px; text-align: right; margin: 2px 4px; }
 .settings-t .input[aria-invalid="true"], #hs-limit[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
 .cal .cal-sum { white-space: nowrap; }
+/* A field refused, and why, under it (FieldError). */
+.f [aria-invalid="true"], .assign [aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
+.field-err { display: block; margin-top: 3px; max-width: 26em; color: var(--bad); font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: normal; text-align: left; }
+.form:has(.field-err) { align-items: flex-start; }
+.steps-body { display: flex; flex-direction: column; gap: 12px; }
+.card-head .steps { margin: 0 auto 0 0; flex-wrap: wrap; }
+.account-sum ul { margin: 6px 0; padding-left: 20px; }
+.account-sum p { margin: 0; }
 /* Accès: a list beside what it opens; above it on a narrow screen, across the width. */
 .pick-list { flex: 1 1 250px; max-width: 320px; }
 .picked { flex: 4 1 620px; scroll-margin-top: calc(var(--ctx-h) + 12px); outline: none; }

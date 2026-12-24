@@ -56,6 +56,11 @@ test.describe('accessibility', () => {
     await page.click('button[role=tab]:has-text("Utilisateurs")');
     await page.click('button:has-text("Nouvel utilisateur")');
     await everyFieldHasALabel(page);
+    await page.fill('#u-login', 'e2e.etiquettes');
+    await page.fill('#u-name', 'Étiquettes');
+    await page.click('button[type=submit]:has-text("Continuer")');
+    await expect(page.locator('#a0-role')).toBeVisible();
+    await everyFieldHasALabel(page);
     await page.click('button[role=tab]:has-text("Règles de sécurité")');
     await everyFieldHasALabel(page);
   });
