@@ -11,7 +11,8 @@ namespace SpigaDashboards.App.ViewModels;
 
 // Spec S6: queryable history (dates / secteur / machine / poste / equipe /
 // poids) + Excel/PDF report export. Opens with the dashboard's current
-// period and filters.
+// period and filters. Its days are production days, 06:00 to 06:00, like the
+// web Historique: the same dates give the same totals.
 public partial class HistoryViewModel : ObservableObject
 {
     private const string AllOption = "Toutes";
@@ -25,8 +26,8 @@ public partial class HistoryViewModel : ObservableObject
     // Last search, kept for the exports (same buckets as on screen).
     private ProductionReport? _report;
 
-    [ObservableProperty] private DateTime? fromDate = DateTime.Now.Date.AddDays(-7);
-    [ObservableProperty] private DateTime? toDate = DateTime.Now.Date;
+    [ObservableProperty] private DateTime? fromDate = PeriodRanges.ProductionDay(DateTime.Now).AddDays(-7);
+    [ObservableProperty] private DateTime? toDate = PeriodRanges.ProductionDay(DateTime.Now);
     [ObservableProperty] private string selectedSector = AllOption;
     [ObservableProperty] private string selectedShift = AllOption;
     [ObservableProperty] private string selectedTeam = AllOption;
@@ -143,10 +144,8 @@ public partial class HistoryViewModel : ObservableObject
 
     private async Task RunSearchAsync()
     {
-        var from = (FromDate ?? DateTime.Now.Date.AddDays(-7)).Date;
-        var to = (ToDate ?? DateTime.Now.Date).Date.AddDays(1);
-        if (to <= from)
-            (from, to) = (to.AddDays(-1), from.AddDays(1));
+        var today = PeriodRanges.ProductionDay(DateTime.Now);
+        var (from, to) = PeriodRanges.DayRange(FromDate ?? today.AddDays(-7), ToDate ?? today);
 
         if (_machines.Count == 0)
             _machines = await _repository.GetMachinesAsync();
@@ -198,9 +197,9 @@ public partial class HistoryViewModel : ObservableObject
         foreach (var row in rowList)
             Results.Add(row);
 
-        _report = ProductionReport.Build(lots, machines, rowList, _teamSchedule, _settings, from, to, filter.Describe());
+        _report = ProductionReport.Build(lots, machines, rowList, _teamSchedule, _settings, from, to, filter.Describe(), PeriodRanges.DayStartHour);
         Summary = _report.Summary;
-        StatusMessage = $"{Spiga.Core.Plural.Of(rowList.Count, "ligne trouvée", "lignes trouvées")} (une par machine, heure et production).";
+        StatusMessage = $"{Spiga.Core.Plural.Of(rowList.Count, "ligne trouvée", "lignes trouvées")} (une par machine, heure et production) · {_report.DayRule}.";
     }
 
     // « Exporter » (SPIGA Suivi Production): without it the export buttons

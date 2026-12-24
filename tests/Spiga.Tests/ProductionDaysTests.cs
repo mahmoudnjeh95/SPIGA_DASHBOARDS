@@ -6,8 +6,8 @@ using SpigaDashboards.App.ViewModels;
 namespace Spiga.Tests;
 
 // The web Historique, its exports and the synthesis count production days
-// (06:00 to 06:00), as every other web screen; the WPF dashboard keeps
-// calendar days (the default of PeriodRanges and ProductionReport).
+// (06:00 to 06:00), as every other web screen, and so does the Historique of
+// the Windows app; its dashboard keeps calendar days (the default of PeriodRanges and ProductionReport).
 public class ProductionDaysTests
 {
     // One bucket of 10 bags every hour of [from, to).
@@ -29,6 +29,17 @@ public class ProductionDaysTests
         var (from, to) = dayStart == 0 ? (first, last.AddDays(1)) : Period.RangeOf(first, last);
         return ProductionReport.Build(Hourly(from, to), new[] { new Machine { MachineId = "CC01", MachineName = "CC01" } },
             Array.Empty<HistoryRow>(), new TeamScheduleService(settings), settings, from, to, "", dayStart);
+    }
+
+    // Dates chosen in the Historique of the Windows app: the range of the web.
+    [Fact]
+    public void Chosen_dates_run_from_06_to_06_in_any_order()
+    {
+        var (first, last) = (new DateTime(2025, 3, 5), new DateTime(2025, 3, 7));
+        var range = (new DateTime(2025, 3, 5, 6, 0, 0), new DateTime(2025, 3, 8, 6, 0, 0));
+        Assert.Equal(range, PeriodRanges.DayRange(first, last));
+        Assert.Equal(range, PeriodRanges.DayRange(last, first));
+        Assert.Equal(range, Period.RangeOf(first, last));
     }
 
     // Past dates: Build stops the steps at the present moment.
