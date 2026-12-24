@@ -119,6 +119,8 @@ public class UiFoundationTests
         public Task<bool> Read(Func<Task> action) => Load(action);
         public Task<bool> Quiet(Func<Task> action) => Refresh(action);
         public string? Shown => Error;
+        public int Drawn { get; private set; }
+        protected override void Redraw() => Drawn++;
     }
 
     private static async Task<(TestApp App, UserSession Session, Feedback Feedback, Page Page, MemoryStore Store)> OpenAsync()
@@ -154,6 +156,19 @@ public class UiFoundationTests
         Assert.DoesNotContain("SQLite", page.Shown);
         Assert.Null(feedback.Failure);
         Assert.DoesNotContain(feedback.Toasts, t => t.Kind == ToastKind.Success);
+    }
+
+    // Vue d'ensemble read its new figures every minute and never showed them.
+    [Fact]
+    public async Task A_quiet_refresh_draws_the_page_again_only_when_it_was_read()
+    {
+        var (app, session, _, page, _) = await OpenAsync();
+        using var _1 = app;
+        using var _2 = session;
+        Assert.True(await page.Quiet(() => Task.CompletedTask));
+        Assert.Equal(1, page.Drawn);
+        Assert.False(await page.Quiet(() => throw new SqliteException("no such table: produzione", 1)));
+        Assert.Equal(1, page.Drawn);
     }
 
     [Fact]

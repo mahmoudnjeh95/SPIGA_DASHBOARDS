@@ -103,7 +103,10 @@ public abstract class SpigaPage : ComponentBase, IHandleEvent
         try
         {
             await load();
-            return Session.Actor != null;
+            if (Session.Actor == null)
+                return false;
+            Redraw();
+            return true;
         }
         catch (Exception ex)
         {
@@ -112,6 +115,10 @@ public abstract class SpigaPage : ComponentBase, IHandleEvent
             return false;
         }
     }
+
+    // Called by a timer or by another component (AutoRefresh): the page is
+    // not drawn again by itself, and would keep its old figures.
+    protected virtual void Redraw() => StateHasChanged();
 
     private async Task<bool> RunAsync(Func<Task> action, string? success, Func<Task>? retry)
     {
