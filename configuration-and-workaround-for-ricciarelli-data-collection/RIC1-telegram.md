@@ -1,4 +1,4 @@
-# RIC1 (192.168.2.53) — TCP 4660 telegram
+# RIC1 (10.16.36.153) — TCP 4660 telegram
 
 RIC1's panel runs Ricciarelli's **HMI_Ricciarelli_CP** (.NET 4, Windows XP). Besides its
 screen, it runs a small TCP server for a data concentrator: any client that connects and
@@ -10,7 +10,7 @@ ended by CR. The collector polls it once a minute.
 | Setting | Where | Value |
 |---|---|---|
 | Telegram server port | `_AppConfig\AppConfig.xml`, `porta_tcp` | `4660` |
-| Network | panel LAN | 192.168.2.53, reachable from the server |
+| Network | panel LAN | 10.16.36.153, reachable from the server |
 
 Nothing else is needed on the panel. Port 4661 only sends a heartbeat byte; it is not used.
 
@@ -20,14 +20,14 @@ Nothing else is needed on the panel. Port 4661 only sends a heartbeat byte; it i
 
 ```
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden ^
-  -File "C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1" -Once -Write -Ip 192.168.2.53 -Line RIC1
+  -File "C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1" -Once -Write -Ip 10.16.36.153 -Line RIC1
 ```
 
 ## Parameters
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-Ip` | `192.168.2.53` | Panel address |
+| `-Ip` | `10.16.36.153` | Panel address |
 | `-Port` | `4660` | Telegram server port (`porta_tcp`) |
 | `-Line` | `RIC1` | `numero_linea` written to the database (4 characters) |
 | `-WeightScale` | `10` | Telegram deviation units per gram (0.1 g) |
@@ -40,7 +40,7 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidde
 
 ```powershell
 # What the panel sends right now, nothing written:
-powershell -File C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1 -Ip 192.168.2.53 -Line RIC1 -Once
+powershell -File C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1 -Ip 10.16.36.153 -Line RIC1 -Once
 ```
 
 Expected:
@@ -86,7 +86,7 @@ The telegram is **cumulative** with no start time, so the collector keeps
 
 | Log line | Cause | Fix |
 |---|---|---|
-| `panel 192.168.2.53:4660 unreachable (connect timeout)` | Panel off, cable, or network | Ping .53; check the panel is on and on the plant LAN |
+| `panel 10.16.36.153:4660 unreachable (connect timeout)` | Panel off, cable, or network | Ping .153; check the panel is on and on the plant LAN |
 | `unreachable (... refused)` | HMI program closed, or `porta_tcp` changed | Restart HMI_Ricciarelli_CP; check `porta_tcp` = 4660 |
 | `SANITY FAIL (under+ok+over != total)` | Telegram read mid-update | Ignored; the next tick retries |
 | `idle (no production)` | Counters at 0 | Normal after a reset, until packs are weighed |

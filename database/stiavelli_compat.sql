@@ -56,18 +56,18 @@ GO
 -- (configuration-and-workaround-for-ricciarelli-data-collection/README.md).
 MERGE dbo.Machines AS t
 USING (VALUES
-    ('CC01','Controle CC01','CC','Couscous','192.168.2.30'),
-    ('CC02','Controle CC02','CC','Couscous','192.168.2.31'),
-    ('CC03','Controle CC03','CC','Couscous','192.168.2.38'),
-    ('CC04','Controle CC04','CC','Couscous','192.168.2.39'),
-    ('PC01','Peseuse PC01','PC','Pate courte','192.168.2.35'),
-    ('PC02','Peseuse PC02','PC','Pate courte','192.168.2.36'),
-    ('PC03','Peseuse PC03','PC','Pate courte','192.168.2.37'),
-    ('PL01','Ligne PL01','PL','Pate longue','192.168.2.32'),
-    ('PL02','Ligne PL02','PL','Pate longue','192.168.2.33'),
-    ('PL03','Ligne PL03','PL','Pate longue','192.168.2.34'),
-    ('RIC1','Ricciarelli RIC1','RIC','Pate','192.168.2.53'),
-    ('RIC2','Ricciarelli RIC2','RIC','Pate','192.168.2.54')
+    ('CC01','Controle CC01','CC','Couscous','10.16.36.130'),
+    ('CC02','Controle CC02','CC','Couscous','10.16.36.131'),
+    ('CC03','Controle CC03','CC','Couscous','10.16.36.138'),
+    ('CC04','Controle CC04','CC','Couscous','10.16.36.139'),
+    ('PC01','Peseuse PC01','PC','Pate courte','10.16.36.135'),
+    ('PC02','Peseuse PC02','PC','Pate courte','10.16.36.136'),
+    ('PC03','Peseuse PC03','PC','Pate courte','10.16.36.137'),
+    ('PL01','Ligne PL01','PL','Pate longue','10.16.36.132'),
+    ('PL02','Ligne PL02','PL','Pate longue','10.16.36.133'),
+    ('PL03','Ligne PL03','PL','Pate longue','10.16.36.134'),
+    ('RIC1','Ricciarelli RIC1','RIC','Pate','10.16.36.153'),
+    ('RIC2','Ricciarelli RIC2','RIC','Pate','10.16.36.154')
 ) AS s(MachineId,MachineName,MachineType,Sector,IPAddress)
 ON t.MachineId = s.MachineId
 WHEN MATCHED THEN

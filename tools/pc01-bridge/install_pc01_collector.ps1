@@ -17,13 +17,13 @@ $DeployDir  = 'C:\ProgramData\SpigaPC01Collector'
 $DeployPs1  = Join-Path $DeployDir 'pc01_collector.ps1'
 $SrcPs1     = Join-Path $PSScriptRoot 'pc01_collector.ps1'
 $RegPC01    = 'HKCU:\Software\Stiavelli\StatsViewer\Settings\PC01'
-$RealIpDword= 3232236067           # 192.168.2.35 (original)
+$RealIpDword= 168830087            # 10.16.36.135 (real PC01 since the Dec 2026 renumbering; was 192.168.2.35)
 $DeadIpDword= 2130706433           # 127.0.0.1    (so StatsViewer can't grab real PC01)
 
 if($Uninstall){
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
   if(Test-Path $RegPC01){ Set-ItemProperty $RegPC01 -Name IPAddress -Value $RealIpDword -Type DWord }
-  "Uninstalled: task removed, StatsViewer PC01 IP restored to 192.168.2.35. (Re-enable PC01 in StatsViewer to resume.)"
+  "Uninstalled: task removed, StatsViewer PC01 IP restored to 10.16.36.135. (Re-enable PC01 in StatsViewer to resume.)"
   return
 }
 
@@ -53,7 +53,7 @@ $principal = New-ScheduledTaskPrincipal -UserId 'Administrateur' -LogonType S4U 
 $settings  = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
   -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($tBoot,$tNow) -Principal $principal -Settings $settings `
-  -Description 'Reads PC01 checkweigher (192.168.2.35) port-5001 supervisor and writes produzione/lotto rows, since its reflashed firmware cannot feed StatsViewer. See tools/pc01-bridge.' | Out-Null
+  -Description 'Reads PC01 checkweigher (10.16.36.135) port-5001 supervisor and writes produzione/lotto rows, since its reflashed firmware cannot feed StatsViewer. See tools/pc01-bridge.' | Out-Null
 "registered task: $TaskName (boot + every 1 min, Administrateur/S4U/Highest, hidden)"
 Start-ScheduledTask -TaskName $TaskName
 "started task now."
