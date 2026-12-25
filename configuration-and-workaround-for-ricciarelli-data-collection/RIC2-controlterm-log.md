@@ -1,4 +1,4 @@
-# RIC2 (192.168.2.54) — workaround: ControlTerm's message log
+# RIC2 (10.16.36.154) — workaround: ControlTerm's message log
 
 ## Why a workaround
 
@@ -13,7 +13,7 @@ ControlTerm already does: it **logs every message it receives from the weigher h
 (COM3)**, with a timestamp, to
 
 ```
-D:\Ricciarelli\Log\MessageLog.txt      (shared as \\192.168.2.54\Ricciareli\Ricciarelli\Log)
+D:\Ricciarelli\Log\MessageLog.txt      (shared as \\10.16.36.154\Ricciareli\Ricciarelli\Log)
 ```
 
 The collector on the server reads the new lines of that log every minute and counts the
@@ -23,7 +23,7 @@ packs exactly the way ControlTerm does. **Nothing is installed or changed on the
 
 | What | Value | Note |
 |---|---|---|
-| Network port | Plant cable in the **WAN** port (192.168.2.54) | **LAN-1** is the machine's internal network (129.80.251.1/18, metal detector); the server cannot reach it |
+| Network port | Plant cable in the **WAN** port (10.16.36.154) | **LAN-1** is the machine's internal network (129.80.251.1/18, metal detector); the server cannot reach it |
 | Windows account | `spiga` (password kept by the plant) | Used read-only to open the share |
 | Share | `Ricciareli` = root of `D:` | Must stay shared |
 | ControlTerm log | `D:\Ricciarelli\Log\MessageLog.txt` | Written by ControlTerm itself; rotated to `MessageLog.bak` every hour |
@@ -49,7 +49,7 @@ with `-StartAt` so they are left out (elevated):
 
 ```powershell
 $s = 'C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1'
-& $s -Ip 192.168.2.54 -Line RIC2 -Source Log -Once -Write -StartAt '2026-11-25 14:25'
+& $s -Ip 10.16.36.154 -Line RIC2 -Source Log -Once -Write -StartAt '2026-11-25 14:25'
 ```
 
 ## Scheduled task
@@ -58,7 +58,7 @@ $s = 'C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1'
 
 ```
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden ^
-  -File "C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1" -Once -Write -Ip 192.168.2.54 -Line RIC2 -Source Log
+  -File "C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1" -Once -Write -Ip 10.16.36.154 -Line RIC2 -Source Log
 ```
 
 ## Parameters (Log mode)
@@ -66,7 +66,7 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidde
 | Parameter | Default | Meaning |
 |---|---|---|
 | `-Source Log` | (`Telegram`) | Selects this mode |
-| `-Ip` / `-Line` | — | `192.168.2.54` / `RIC2` |
+| `-Ip` / `-Line` | — | `10.16.36.154` / `RIC2` |
 | `-LogShare` | `\\<Ip>\Ricciareli\Ricciarelli\Log` | Folder holding `MessageLog.txt` |
 | `-CredFile` | `<script folder>\Ricciarelli_<Line>.cred` | Stored panel account |
 | `-SetCredential -CredUser u -CredPassword p` | — | Store or replace the panel account, then exit |
@@ -78,7 +78,7 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidde
 ## Manual test (dry run, nothing written)
 
 ```powershell
-& 'C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1' -Ip 192.168.2.54 -Line RIC2 -Source Log -Once
+& 'C:\ProgramData\SpigaRicciarelliCollector\ricciarelli_collector.ps1' -Ip 10.16.36.154 -Line RIC2 -Source Log -Once
 ```
 
 Expected (one block per run):
@@ -123,7 +123,7 @@ in its state file and starts from the `-Nominal…-LotSize` seed until it sees o
   `-IdleHours` without a pack. Its article is `<nominal>G` (e.g. `400G`).
 - **Lot rows** are written per lot number: complete lots with `completo = 1`, the current
   one updated each minute.
-- **Panel clock.** .54's clock runs about 2.5 minutes slow. The log is written live, so the
+- **Panel clock.** .154's clock runs about 2.5 minutes slow. The log is written live, so the
   collector measures the offset each tick (now − newest entry) and shifts pack times by it
   (`panel clock +150 s` in the log).
 - **Hourly rotation.** ControlTerm moves `MessageLog.txt` to `MessageLog.bak` every hour.
@@ -137,8 +137,8 @@ Deleting it restarts the counting from the current log (use `-StartAt` on that r
 
 | Log line | Cause | Fix |
 |---|---|---|
-| `cannot connect \\192.168.2.54\Ricciareli as spiga (Windows error 1326)` | Wrong user or password (password changed on the panel) | Re-store it: `install_ricciarelli_collector.ps1 -Ric2User spiga -Ric2Password '<new>'` (elevated) |
-| `cannot connect ... (Windows error 53)` / `(error 67)` | Panel off, cable in LAN-1 instead of WAN, or share removed | Ping .54; plant cable in **WAN**; check the `Ricciareli` share on D: |
+| `cannot connect \\10.16.36.154\Ricciareli as spiga (Windows error 1326)` | Wrong user or password (password changed on the panel) | Re-store it: `install_ricciarelli_collector.ps1 -Ric2User spiga -Ric2Password '<new>'` (elevated) |
+| `cannot connect ... (Windows error 53)` / `(error 67)` | Panel off, cable in LAN-1 instead of WAN, or share removed | Ping .154; plant cable in **WAN**; check the `Ricciareli` share on D: |
 | `no access to ... and no credential file` | Account never stored | Run the installer with `-Ric2User` / `-Ric2Password` |
 | `Accès refusé` on `Test-Path` / `Open` | Old script: the share was touched before logging in (S4U logon) | Fixed 25/11/2026; redeploy the current script |
 | `+0 packs` every minute | Line stopped, or ControlTerm closed / log not written | Check the panel; `MessageLog.txt` should grow every second while ControlTerm runs |

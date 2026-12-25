@@ -1,16 +1,16 @@
 # Ricciarelli data collection — configuration and workaround
 
 The two Ricciarelli CPM checkweighers of the **Pâte** sector are not on StatsViewer.
-Two collector modes, run by scheduled tasks on the server (192.168.2.29), read them and
+Two collector modes, run by scheduled tasks on the server (10.16.37.252), read them and
 write the same `produzione` / `lotto` rows StatsViewer writes for the other lines, so both
 weighers appear on the dashboard like every other line.
 
 | Line | Panel | Panel software | How we read it | Guide |
 |---|---|---|---|---|
-| **RIC1** | 192.168.2.53 (Windows XP, ASEM) | `HMI_Ricciarelli_CP` | TCP 4660 telegram (the panel's own data server) | [RIC1-telegram.md](RIC1-telegram.md) |
-| **RIC2** | 192.168.2.54 (Windows 10, ASEM) | `ControlTerm` V. 800r12 | **Workaround:** reads ControlTerm's message log over the network | [RIC2-controlterm-log.md](RIC2-controlterm-log.md) |
+| **RIC1** | 10.16.36.153 (Windows XP, ASEM) | `HMI_Ricciarelli_CP` | TCP 4660 telegram (the panel's own data server) | [RIC1-telegram.md](RIC1-telegram.md) |
+| **RIC2** | 10.16.36.154 (Windows 10, ASEM) | `ControlTerm` V. 800r12 | **Workaround:** reads ControlTerm's message log over the network | [RIC2-controlterm-log.md](RIC2-controlterm-log.md) |
 
-The PC01 collector (Stiavelli PC01, 192.168.2.35) is a different collector, documented in
+The PC01 collector (Stiavelli PC01, 10.16.36.135) is a different collector, documented in
 [`tools/pc01-bridge/README.md`](../tools/pc01-bridge/README.md).
 
 ## Nothing runs on the panels
@@ -19,9 +19,9 @@ Both collectors run **on the server only**. Nothing is installed or changed on t
 panels; the Ricciarelli software, the weigher head and the serial ports are untouched.
 
 ```
-RIC1  .53  HMI_Ricciarelli_CP ──TCP 4660 telegram──┐
+RIC1  .153 HMI_Ricciarelli_CP ──TCP 4660 telegram──┐
                                                    ├─► server task (every minute)
-RIC2  .54  ControlTerm ──writes── MessageLog.txt ──┘    ricciarelli_collector.ps1
+RIC2  .154 ControlTerm ──writes── MessageLog.txt ──┘    ricciarelli_collector.ps1
             (read over the "Ricciareli" share)                 │
                                                                ▼
                                          SQL Server .\SQLEXPRESS, database "stats"
@@ -91,4 +91,4 @@ Healthy: a block every minute ending in `produzione=INSERT lotto=...`. A `[WARN]
   once shifted RIC1's IDs one hour early; lot rows are found by their start time, so the
   state and SQL must agree to the second.)
 - **Dashboard side.** The `Machines` table has rows `RIC1` / `RIC2` (sector `Pate`, type
-  `RIC`, IPs .53 / .54). Nominal cadence and TRS targets are set in Paramètres.
+  `RIC`, IPs .153 / .154). Nominal cadence and TRS targets are set in Paramètres.

@@ -3,8 +3,8 @@
   auto-starting scheduled tasks, modeled exactly on the PC01 collector task
   (Administrateur / S4U / Highest, BootTrigger + 1-minute repetition, hidden, one -Once
   poll per tick, WITH -Write). Registers one task per panel:
-    SPIGA - Ricciarelli RIC1 Collector  -> 192.168.2.53  (Line RIC1)
-    SPIGA - Ricciarelli RIC2 Collector  -> 192.168.2.54  (Line RIC2, -Source Log: tails
+    SPIGA - Ricciarelli RIC1 Collector  -> 10.16.36.153  (Line RIC1)
+    SPIGA - Ricciarelli RIC2 Collector  -> 10.16.36.154  (Line RIC2, -Source Log: tails
                                            ControlTerm's MessageLog over the panel share)
   Survives reboot. Re-runnable (idempotent). RIC2 needs the panel's Windows account,
   stored once (DPAPI) with -Ric2User/-Ric2Password; it is kept across reinstalls.
@@ -18,8 +18,8 @@ $DeployDir = 'C:\ProgramData\SpigaRicciarelliCollector'
 $DeployPs1 = Join-Path $DeployDir 'ricciarelli_collector.ps1'
 $SrcPs1    = Join-Path $PSScriptRoot 'ricciarelli_collector.ps1'
 $Panels = @(
-  @{ Task='SPIGA - Ricciarelli RIC1 Collector'; Ip='192.168.2.53'; Line='RIC1'; Extra='' },
-  @{ Task='SPIGA - Ricciarelli RIC2 Collector'; Ip='192.168.2.54'; Line='RIC2'; Extra=' -Source Log' }
+  @{ Task='SPIGA - Ricciarelli RIC1 Collector'; Ip='10.16.36.153'; Line='RIC1'; Extra='' },
+  @{ Task='SPIGA - Ricciarelli RIC2 Collector'; Ip='10.16.36.154'; Line='RIC2'; Extra=' -Source Log' }
 )
 
 if($Uninstall){
@@ -33,10 +33,10 @@ New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
 Copy-Item $SrcPs1 $DeployPs1 -Force
 "deployed -> $DeployPs1"
 if($Ric2User -and $Ric2Password){
-  & $DeployPs1 -Ip 192.168.2.54 -Line RIC2 -Source Log -SetCredential -CredUser $Ric2User -CredPassword $Ric2Password | Out-Null
+  & $DeployPs1 -Ip 10.16.36.154 -Line RIC2 -Source Log -SetCredential -CredUser $Ric2User -CredPassword $Ric2Password | Out-Null
   "RIC2 panel account stored -> $(Join-Path $DeployDir 'Ricciarelli_RIC2.cred')"
 } elseif(-not (Test-Path (Join-Path $DeployDir 'Ricciarelli_RIC2.cred'))){
-  "WARNING: no RIC2 panel account stored; rerun with -Ric2User/-Ric2Password or RIC2 cannot read .54's log."
+  "WARNING: no RIC2 panel account stored; rerun with -Ric2User/-Ric2Password or RIC2 cannot read .154's log."
 }
 
 # 2) register one scheduled task per panel (mirror of SPIGA - PC01 Collector)
