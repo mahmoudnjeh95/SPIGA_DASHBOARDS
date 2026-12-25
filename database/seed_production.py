@@ -291,12 +291,17 @@ def build(now, days, seed, fixed_stops=()):
 
     for line, cfg in LINES.items():
         orders = [o for o in history.orders if o.line == line]
-        # CC04's staged target needs packs of 800 g at that time.
-        for received_line, a, b, received in targets:
+        # CC04's staged target needs packs of 800 g at that time: on one order
+        # only, the one that covers most of it, and the target is received
+        # only during that order, so that a single run is off target whatever
+        # the date the demo is made.
+        for i, (received_line, a, b, received) in enumerate(targets):
             if received_line == line == "CC04":
-                for o in orders:
-                    if o.start < b and a < o.end:
-                        o.article = cfg["articles"][2]
+                overlap = [(min(o.end, b) - max(o.start, a), o) for o in orders if o.start < b and a < o.end]
+                if overlap:
+                    o = max(overlap, key=lambda p: p[0])[1]
+                    o.article = cfg["articles"][2]
+                    targets[i] = (received_line, max(a, o.start), min(b, o.end), received)
         # RIC1: one run whose weight was never recorded.
         unweighed = orders[1] if line == "RIC1" else None
         stops = plan_stops(rnd, history, line, orders, fixed_stops, fine_from)
