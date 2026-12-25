@@ -3,6 +3,9 @@ using Spiga.Core.Audit;
 
 namespace Spiga.Core.Security;
 
+// A field of the account form and what is wrong with it (CheckUserAsync).
+public sealed record FieldProblem(string Field, string Message);
+
 public sealed record UserDraft(string Login, string DisplayName, IReadOnlyList<RoleAssignment> Assignments, bool IsActive = true);
 
 public sealed record RoleChange(string Name, string Description, bool IsActive, PermissionSet Permissions, IReadOnlyList<int> AssignableRoleIds);
@@ -245,16 +248,48 @@ public sealed partial class AccessAdminService(
         return user.Assignments.All(a => assignable.Contains(a.RoleId) && WithinDelegation(actor, a.Scope));
     }
 
+    // Everything wrong in a form at once, field by field ("login", "name",
+    // "roles", "a0.role", "a0.team", "a0.dates"), with the checks of the save
+    // itself: CreateUserAsync and UpdateUserAsync make them again.
+    public async Task<IReadOnlyList<FieldProblem>> CheckUserAsync(Actor actor, UserDraft draft, bool isNew)
+    {
+        DemandAccountRights(actor);
+        var problems = new List<FieldProblem>();
+        if (isNew)
+        {
+            try
+            {
+                await CheckNewLogin(draft.Login);
+            }
+            catch (RuleViolationException ex)
+            {
+                problems.Add(new FieldProblem("login", ex.Message));
+            }
+        }
+        if (string.IsNullOrWhiteSpace(draft.DisplayName))
+            problems.Add(new FieldProblem("name", NameMissing));
+        await CheckAssignments(actor, draft.Assignments, problems);
+        return problems;
+    }
+
+    private const string NameMissing = "Indiquez le nom de l'utilisateur.";
+
+    private async Task<string> CheckNewLogin(string typed)
+    {
+        var login = CheckLogin(typed);
+        if (await users.GetByLoginAsync(login) != null)
+            throw new RuleViolationException($"L'identifiant « {login} » est déjà utilisé.");
+        return login;
+    }
+
     // Returns the temporary password to hand to the user; it must be
     // changed at the first sign-in.
     public async Task<string> CreateUserAsync(Actor actor, UserDraft draft)
     {
         DemandAccountRights(actor);
-        var login = CheckLogin(draft.Login);
-        if (await users.GetByLoginAsync(login) != null)
-            throw new RuleViolationException($"L'identifiant « {login} » est déjà utilisé.");
+        var login = await CheckNewLogin(draft.Login);
         if (string.IsNullOrWhiteSpace(draft.DisplayName))
-            throw new RuleViolationException("Indiquez le nom de l'utilisateur.");
+            throw new RuleViolationException(NameMissing);
         var assignments = await CheckAssignments(actor, draft.Assignments);
 
         var temporary = PasswordHasher.GenerateTemporary();
@@ -280,7 +315,7 @@ public sealed partial class AccessAdminService(
         if (!await CanManageAsync(actor, user))
             throw new AccessDeniedException("Ce compte a des rôles que vous ne pouvez pas attribuer : seul un gestionnaire des rôles peut le modifier.");
         if (string.IsNullOrWhiteSpace(draft.DisplayName))
-            throw new RuleViolationException("Indiquez le nom de l'utilisateur.");
+            throw new RuleViolationException(NameMissing);
         var assignments = await CheckAssignments(actor, draft.Assignments);
         if (user.Id == actor.User.Id && (!draft.IsActive || !SameAssignments(user.Assignments, assignments)))
             throw new RuleViolationException("Vous ne pouvez pas désactiver votre propre compte ni changer vos propres rôles.");
@@ -358,33 +393,49 @@ public sealed partial class AccessAdminService(
         return user;
     }
 
-    private async Task<List<RoleAssignment>> CheckAssignments(Actor actor, IReadOnlyList<RoleAssignment> requested)
+    // Without a list of problems, the first one is thrown; with it, all are
+    // collected (CheckUserAsync) and the result is not to be saved.
+    private async Task<List<RoleAssignment>> CheckAssignments(Actor actor, IReadOnlyList<RoleAssignment> requested, List<FieldProblem>? problems = null)
     {
+        void Refuse(string field, Exception refusal)
+        {
+            if (problems == null)
+                throw refusal;
+            problems.Add(new FieldProblem(field, refusal.Message));
+        }
+
+        var result = new List<RoleAssignment>();
         if (requested.Count == 0)
-            throw new RuleViolationException("Attribuez au moins un rôle : un compte sans rôle ne peut rien faire.");
+        {
+            Refuse("roles", new RuleViolationException("Attribuez au moins un rôle : un compte sans rôle ne peut rien faire."));
+            return result;
+        }
         var all = (await roles.ListAsync()).ToDictionary(r => r.Id);
         var assignable = (await AssignableRolesAsync(actor)).Select(r => r.Id).ToHashSet();
         var known = (await platforms.ListAsync()).ToDictionary(p => p.Id);
-        var result = new List<RoleAssignment>();
-        foreach (var requestedAssignment in requested)
+        for (var i = 0; i < requested.Count; i++)
         {
             // The platforms as stored, not as the screen sent them.
-            var a = requestedAssignment.Clone();
+            var a = requested[i].Clone();
+            if (a.Scope.Platforms.Any(p => !known.ContainsKey(p.Id)))
+                Refuse($"a{i}.platforms", new RuleViolationException("Une plateforme attribuée n'existe plus."));
             a.Scope = a.Scope with
             {
-                Platforms = a.Scope.Platforms.Select(p => p.Id).Distinct()
-                    .Select(id => known.GetValueOrDefault(id) ?? throw new RuleViolationException("Une plateforme attribuée n'existe plus."))
-                    .ToList(),
+                Platforms = a.Scope.Platforms.Select(p => p.Id).Distinct().Where(known.ContainsKey).Select(id => known[id]).ToList(),
             };
-            var role = all.GetValueOrDefault(a.RoleId) ?? throw new RuleViolationException("Un rôle attribué n'existe plus.");
+            if (!all.TryGetValue(a.RoleId, out var role))
+            {
+                Refuse($"a{i}.role", new RuleViolationException("Un rôle attribué n'existe plus."));
+                continue;
+            }
             if (role.IsSystem && !actor.IsAdministrator)
-                throw new AccessDeniedException("Seul un administrateur peut attribuer le rôle Administrateur.");
-            if (!assignable.Contains(role.Id))
-                throw new AccessDeniedException($"Vous ne pouvez pas attribuer le rôle « {role.Name} ».");
-            if (!actor.Can(Perm.RolesGerer) && !WithinDelegation(actor, a.Scope))
-                throw new AccessDeniedException($"Le périmètre « {a.Scope.Describe()} » dépasse le vôtre ({actor.ScopeOf(Perm.ComptesGerer)}).");
+                Refuse($"a{i}.role", new AccessDeniedException("Seul un administrateur peut attribuer le rôle Administrateur."));
+            else if (!assignable.Contains(role.Id))
+                Refuse($"a{i}.role", new AccessDeniedException($"Vous ne pouvez pas attribuer le rôle « {role.Name} »."));
+            else if (!actor.Can(Perm.RolesGerer) && !WithinDelegation(actor, a.Scope))
+                Refuse($"a{i}.role", new AccessDeniedException($"Le périmètre « {a.Scope.Describe()} » dépasse le vôtre ({actor.ScopeOf(Perm.ComptesGerer)})."));
             if (a.ValidFrom is { } f && a.ValidTo is { } t && t.Date < f.Date)
-                throw new RuleViolationException($"Rôle « {role.Name} » : la date de fin précède la date de début.");
+                Refuse($"a{i}.dates", new RuleViolationException($"Rôle « {role.Name} » : la date de fin précède la date de début."));
             var copy = a.Clone();
             copy.RoleName = role.Name;
             copy.ValidFrom = a.ValidFrom?.Date;
@@ -393,13 +444,15 @@ public sealed partial class AccessAdminService(
         }
         // Only the responsables (right "Couvrir plusieurs équipes") cover
         // several teams; anyone else is bound to one, the same on every role.
-        if (!result.Any(a => all[a.RoleId].EffectivePermissions.Has(Perm.EquipesMultiples)))
+        if (result.Count == requested.Count && !result.Any(a => all[a.RoleId].EffectivePermissions.Has(Perm.EquipesMultiples)))
         {
-            var teams = result.Select(a => a.Scope.Team ?? "").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (teams.Count > 1 || teams[0].Length == 0)
-                throw new RuleViolationException(
+            var teams = result.Select(a => a.Scope.Team ?? "").ToList();
+            // The field to correct: one with no team, or not the team of the first role.
+            var wrong = teams.FindIndex(t => t.Length == 0 || !string.Equals(t, teams[0], StringComparison.OrdinalIgnoreCase));
+            if (wrong >= 0)
+                Refuse($"a{wrong}.team", new RuleViolationException(
                     $"Seuls les responsables (droit « {PermissionCatalog.Label(Perm.EquipesMultiples)} ») couvrent plusieurs équipes : "
-                    + "choisissez l'équipe de ce compte, la même sur chacun de ses rôles.");
+                    + "choisissez l'équipe de ce compte, la même sur chacun de ses rôles."));
         }
         return result;
     }

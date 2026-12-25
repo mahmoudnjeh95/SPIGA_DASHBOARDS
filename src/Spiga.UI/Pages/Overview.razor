@@ -15,10 +15,23 @@
     <div class="head">
         <div>
             <span class="pre">Usine</span><h1>Vue d'ensemble</h1>
-            <p>@_period.Label(Now)@Subtitle()@if (_snap?.Selection is { } chosen)
+            <p>@_period.Label(Now)@Subtitle()@if (Actor.Team is { } team)
+                {
+                    <span class="chip acc" style="margin-left:8px" title="Les chiffres ne comptent que les postes de votre équipe">@team</span>
+                }@if (_snap?.Selection is { } chosen)
                 {
                     <span class="chip acc" style="margin-left:8px" title="Vos machines (Mes diapositives du tableau de bord) : les chiffres ne comptent qu'elles">Sélection : @Plural.Of(chosen, "machine")</span>
                 }</p>
+            @if (_snap != null)
+            {
+                <span class="page-live">
+                    @if (_snap.IsLive && _snap.ProductionError == null)
+                    {
+                        <DataAge Last="_lastData" Now="Now" />
+                    }
+                    <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Paused="@(!_snap.IsLive)" />
+                </span>
+            }
         </div>
         <div class="filters" style="padding:6px 12px 8px">
             <PeriodPicker Value="_period" ValueChanged="OnPeriodAsync" Kinds="Kinds" Id="ov-period" />
@@ -39,22 +52,22 @@
         }
         var total = _snap.Total;
         <div class="row">
-            <KpiTile Label="TRS" Hint="@($"cible {Fmt.Num(_snap.TrsTarget)} %")" Value="@Fmt.Pct(total?.TrsPercent)"
-                     Css="@Fmt.Css(TrsBand.ForTarget(_snap.TrsTarget).Severity(total?.TrsPercent))"
-                     Sub="@($"D {Fmt.Pct(total?.AvailabilityPercent, 0)} · P {Fmt.Pct(total?.PerformancePercent, 0)} · Q {Fmt.Pct(total?.QualityPercent, 0)}")" />
+            <KpiTile Label="TRS" Hint="@Fmt.TargetHint(_snap.TrsTarget)" Value="@Fmt.Pct(total?.TrsPercent)"
+                     Css="@Fmt.Css(TrsBand.SeverityOf(_snap.TrsTarget, total?.TrsPercent))"
+                     Sub="@Fmt.Factors(PlantData.Availability(total), total?.PerformancePercent, total?.QualityPercent)" />
             <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(total?.WeightDeviationPercent)"
                      Css="@Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))"
                      Sub="@(total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "pas de pesée sur la période")" />
-            <KpiTile Label="Production" Hint="conditionnement" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))"
+            <KpiTile Label="Production" Hint="@("condition\u00ADnement")" Value="@(total == null ? Fmt.Missing : Fmt.Mass(total.ProductionKg))"
                      Sub="@(total == null ? "" : $"{Plural.Of(total.TotalBags, "sac")} · conformité {Fmt.Pct(total.QualityPercent)}")" />
             @* No entry is not "0 kg": the tile says nothing was entered. *@
             <KpiTile Label="Déchet emballage" Value="@(_snap.PackagingEntries == 0 ? "—" : Fmt.Kg(_snap.PackagingWasteKg))"
                      Css="@(_snap.PackagingWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.PackagingEntries == 0 ? "aucune saisie sur la période"
-                            : $"{(_snap.PackagingWastePercent is { } p ? Fmt.Pct(p, 2) + " de la production" : "aucune production")}{(_snap.DraftEntries > 0 ? $" · {_snap.DraftEntries} non {Plural.Word(_snap.DraftEntries, "validée")}" : "")}")" />
+                            : $"{(_snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "aucune production")}{_snap.PackagingOpen}")" />
             <KpiTile Label="Déchet produit" Value="@(_snap.ProductEntries == 0 ? "—" : Fmt.Kg(_snap.ProductWasteKg))" Css="@(_snap.ProductWasteKg > 0 ? "" : "nd")"
                      Sub="@(_snap.ProductEntries == 0 ? "aucune saisie sur la période"
-                            : string.Join(" · ", _snap.Sectors.Where(s => s.ProductWasteKg > 0).Select(s => $"{Sectors.Label(s.Sector)} {Fmt.Kg(s.ProductWasteKg)}")))" />
+                            : string.Join(" · ", _snap.Sectors.Where(s => s.ProductWasteKg > 0).Select(s => $"{Sectors.Label(s.Sector)} {Fmt.Kg(s.ProductWasteKg)}")) + _snap.ProductOpen)" />
         </div>
 
         <div class="row">
@@ -66,7 +79,7 @@
                         <a class="link" href="admin/regles" title="Seuils et règles de ces alertes">Règles</a>
                     }
                 </div>
-                @if (_alerts.Count == 0)
+                @if (_alerts.Count == 0 && !PlannedNow.Any())
                 {
                     <p class="empty">Aucun point ouvert sur la période.</p>
                 }
@@ -81,6 +94,14 @@
                         }
                     </div>
                 }
+                @* Planned: nothing to do about it, said all the same (never as a fault). *@
+                @foreach (var (name, status) in PlannedNow)
+                {
+                    <div class="alert planned-now">
+                        <span class="dot off"></span>
+                        <div><b>@name · @status.Label.ToLowerInvariant()</b><small>@status.Detail(Now)</small></div>
+                    </div>
+                }
             </section>
 
             @if (_people != null)
@@ -93,6 +114,7 @@
                             <a class="link" href="admin/regles" title="Seuils et règles de ces alertes">Règles</a>
                         }
                     </div>
+                    <SheetGapsNotice Gaps="_gaps" Effect="Ces postes ne sont pas comptés dans les alertes." />
                     @if (_peopleError != null)
                     {
                         <p class="empty">@_peopleError</p>
@@ -121,7 +143,10 @@
 
         <div class="row">
             <section class="card" style="flex:6 1 520px">
-                <div class="card-head"><h2>Par secteur <small>cliquer pour le détail par machine</small></h2></div>
+                <div class="card-head"><h2>Par secteur @if (Session.Can(Modules.Conditionnement, AppAction.Voir))
+                    {
+                        <small> cliquer pour le détail par machine</small>
+                    }</h2></div>
                 <div class="scroll">
                     <table class="t">
                         <thead><tr><th>Secteur</th><th>TRS</th><th>Production</th><th>Écart poids</th><th>Déchet emballage</th><th>Déchet produit</th></tr></thead>
@@ -140,7 +165,7 @@
                                         }
                                         <small>@Plural.Of(s.Machines, "machine")</small>
                                     </td>
-                                    <td class="@Fmt.Css(TrsBand.ForTarget(s.TrsTarget).Severity(s.Kpi?.TrsPercent))">@Fmt.Pct(s.Kpi?.TrsPercent)</td>
+                                    <td class="@Fmt.Css(TrsBand.SeverityOf(s.TrsTarget, s.Kpi?.TrsPercent))">@Fmt.Pct(s.Kpi?.TrsPercent)</td>
                                     <td>@(s.Kpi == null ? Fmt.Missing : Fmt.Mass(s.Kpi.ProductionKg))</td>
                                     <td class="@Fmt.Css(WeightBand.Default.Severity(s.Kpi?.WeightDeviationPercent))">@Fmt.SignedPct(s.Kpi?.WeightDeviationPercent)</td>
                                     <td>@(s.PackagingEntries == 0 ? "—" : Fmt.Kg(s.PackagingWasteKg))</td>
@@ -159,6 +184,10 @@
     private static readonly PeriodKind[] Kinds = { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.Custom };
 
     [SupplyParameterFromQuery(Name = "date")] public string? DateParam { get; set; }
+    // The period shown, kept by a reload or a saved address.
+    [SupplyParameterFromQuery(Name = "periode")] public string? KindParam { get; set; }
+    [SupplyParameterFromQuery(Name = "du")] public string? FromParam { get; set; }
+    [SupplyParameterFromQuery(Name = "au")] public string? ToParam { get; set; }
 
     private Period _period = default!;
     private PlantSnapshot? _snap;
@@ -167,6 +196,7 @@
     private IReadOnlyList<PersonAlert>? _people;
     private DateTime _peopleAt;
     private string? _peopleError;
+    private SheetGaps _gaps = SheetGaps.None;
 
     private sealed record Alert(string Css, string Title, string Detail, string? Href, string Action);
 
@@ -186,8 +216,8 @@
             return;
         }
         _period = DateTime.TryParse(DateParam, CultureInfo.InvariantCulture, out var d)
-            ? new Period(PeriodKind.Custom, d, d)
-            : Ui.OverviewPeriod ?? Period.Today(Now);
+            ? new Period(PeriodKind.Custom, d, d).WithTo(d, Now)
+            : FromAddress() ?? Ui.OverviewPeriod ?? Period.Today(Now);
         // Show the page and its loader first: the production queries can
         // take seconds and would otherwise keep the login screen frozen.
         await Task.Yield();
@@ -198,40 +228,95 @@
     {
         _period = period;
         Ui.OverviewPeriod = period;
+        var dates = period.Kind == PeriodKind.Custom;
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["date"] = null,
+            ["periode"] = period.Kind == PeriodKind.Today || dates ? null : period.Kind.ToString(),
+            ["du"] = dates ? period.CustomFrom.ToString("yyyy-MM-dd") : null,
+            ["au"] = dates ? period.CustomTo.ToString("yyyy-MM-dd") : null,
+        }), replace: true);
         await LoadAsync();
     }
+
+    private Period? FromAddress()
+    {
+        if (DateTime.TryParse(FromParam, CultureInfo.InvariantCulture, out var from) && from.Year >= 2000)
+            return new Period(PeriodKind.Custom, from, from).WithTo(DateTime.TryParse(ToParam, CultureInfo.InvariantCulture, out var to) && to >= from ? to : from, Now);
+        return Enum.TryParse<PeriodKind>(KindParam, out var kind) && kind != PeriodKind.Custom && Kinds.Contains(kind) ? new Period(kind, default, default) : null;
+    }
+
 
     private async Task LoadAsync()
     {
         _snap = null;
-        var (from, to) = _period.Range(Now);
-        await Run(async () =>
-        {
-            // « Mes machines » (tableau de bord): the same machines here.
-            // Unreadable (application database): every machine, as before.
-            SlideChoice mine;
-            try
-            {
-                mine = await Deck.SlideChoiceOfAsync(Actor);
-            }
-            catch (Exception ex)
-            {
-                SpigaDashboards.App.Services.AppLogger.Log("Vue d'ensemble, mes machines : " + ex.Message);
-                mine = new SlideChoice();
-            }
-            _snap = await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), from, to, null, null, mine.Machines);
-            var rules = await Rules.AttentionAsync();
-            _alerts = await BuildAlertsAsync(_snap, from, to, rules.Machines);
-            _alerts.InsertRange(0, await TargetAlertsAsync(mine.Machines));
-            await LoadPeopleAsync(rules.Personnel);
-        });
+        await Load(() => ReadAsync());
     }
+
+    // Every minute (AutoRefresh): the figures change in place.
+    private Task<bool> RefreshAsync() => Refresh(() => ReadAsync(refresh: true));
+
+    private async Task ReadAsync(bool refresh = false)
+    {
+        var read = ++_reads;
+        var (from, to) = _period.Range(Now);
+        // « Mes machines » (tableau de bord): the same machines here.
+        // Unreadable (application database): every machine, as before.
+        SlideChoice mine;
+        try
+        {
+            mine = await Deck.SlideChoiceOfAsync(Actor);
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Vue d'ensemble, mes machines : " + ex.Message);
+            mine = new SlideChoice();
+        }
+        var snap = await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), from, to, null, null, mine.Machines);
+        // The production database went away: the figures shown stay, with their
+        // time (« Actualisation impossible »), rather than an emptied page.
+        if (refresh && snap.ProductionError != null)
+            throw new InvalidOperationException(snap.ProductionError);
+        var rules = await Rules.AttentionAsync();
+        var stops = snap.IsLive ? await StopsAsync() : NoStops;
+        var alerts = await BuildAlertsAsync(snap, stops, from, to, rules.Machines);
+        alerts.InsertRange(0, await TargetAlertsAsync(mine.Machines));
+        if (read != _reads)
+            return; // another period was asked for meanwhile
+        _snap = snap;
+        _alerts = alerts;
+        _states = snap.Machines.Select(m => (m.Machine.Name, MachineStatus.Of(m.State, stops.GetValueOrDefault(m.Machine.Id)))).ToList();
+        _lastData = snap.Machines.Max(m => m.State?.LastData);
+        _readAt = Now;
+        await LoadPeopleAsync(rules.Personnel);
+    }
+
+    private async Task<IReadOnlyDictionary<string, OngoingStop>> StopsAsync()
+    {
+        try
+        {
+            return await Plant.OngoingStopsAsync();
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Vue d'ensemble, arrêts en cours : " + ex.Message);
+            return NoStops;
+        }
+    }
+
+    private static readonly IReadOnlyDictionary<string, OngoingStop> NoStops = new Dictionary<string, OngoingStop>();
+    private int _reads;
+    private DateTime _readAt;
+    private DateTime? _lastData;
+    private IReadOnlyList<(string Name, MachineStatus Status)> _states = Array.Empty<(string, MachineStatus)>();
+    private IEnumerable<(string Name, MachineStatus Status)> PlannedNow => _states.Where(s => s.Status.State == MachineRunState.Planned);
 
     // The personnel rules over the validated sheets, looking back from the
     // last day of the period (today at the latest), in the actor's teams.
     private async Task LoadPeopleAsync(PersonnelRules rules)
     {
         _peopleError = null;
+        _gaps = SheetGaps.None;
         if (!Session.Can(Perm.PointageVoir))
         {
             _people = null;
@@ -246,11 +331,14 @@
                 ? Array.Empty<AttendanceSheet>()
                 : await Attendance.ValidatedAsync(Actor, Perm.PointageVoir, _peopleAt.AddDays(-days + 1), _peopleAt);
             _people = PersonnelAnalysis.Alerts(sheets, rules, _peopleAt);
+            // Sheets missing or not validated over the same days: said, never
+            // read as "nobody was away".
+            _gaps = days == 0 ? SheetGaps.None : await Attendance.GapsAsync(Actor, Perm.PointageVoir, _peopleAt.AddDays(-days + 1), _peopleAt);
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
         {
             _people = Array.Empty<PersonAlert>();
-            _peopleError = "Pointages illisibles : " + ex.Message;
+            _peopleError = PlainError.Of(ex, "Pointages illisibles");
         }
     }
 
@@ -258,9 +346,8 @@
     {
         if (_snap?.Total is not { } t)
             return "";
-        var running = _snap.Machines.Count(m => m.State?.Running == true);
         return _snap.IsLive
-            ? $" · {Plural.Of(running, "machine")} en marche sur {_snap.Machines.Count}"
+            ? $" · {Plural.Of(_snap.Machines.Count, "machine")} : {MachineStatus.Summary(_states.Select(s => s.Status))}"
             : "";
     }
 
@@ -280,7 +367,7 @@
         {
             return (await Targets.AlertsAsync(Actor, only)).Select(a => new Alert("warn", a.Title,
                 $"{(a.Run.Ongoing ? $"Depuis le {a.Run.Start:dd/MM à HH:mm}" : $"Du {a.Run.Start:dd/MM HH:mm} au {a.Run.End:dd/MM HH:mm}")}"
-                + $"{a.WeightText} · {a.AcceptedText} · TRS et écart non calculés",
+                + $"{a.WeightText} · {a.AcceptedText} · sacs laissés hors du TRS et de l'écart",
                 a.Href, a.CanChoose ? "Choisir la cible" : "Voir")).ToList();
         }
         catch (Exception ex) when (ex is not AccessDeniedException)
@@ -291,28 +378,22 @@
     }
 
     // Every rule comes from Administration › Règles « À traiter » (MachineRules).
-    private async Task<List<Alert>> BuildAlertsAsync(PlantSnapshot snap, DateTime from, DateTime to, MachineRules rules)
+    private async Task<List<Alert>> BuildAlertsAsync(PlantSnapshot snap, IReadOnlyDictionary<string, OngoingStop> ongoing, DateTime from, DateTime to, MachineRules rules)
     {
         var alerts = new List<Alert>();
         var packaging = Session.Can(Modules.Conditionnement, AppAction.Voir) ? "production/conditionnement" : null;
         // A stopped line: since when, and straight to giving it a cause when
-        // this user may (Windows application: the qualification page).
-        var qualify = Desktop.IsAvailable && Session.Can(NativePages.Permission(NativePage.StopQualification))
-            ? NativePages.Route(NativePage.StopQualification) : null;
-        IReadOnlyDictionary<string, OngoingStop> ongoing;
-        try
-        {
-            ongoing = snap.IsLive ? await Plant.OngoingStopsAsync() : new Dictionary<string, OngoingStop>();
-        }
-        catch (Exception)
-        {
-            ongoing = new Dictionary<string, OngoingStop>();
-        }
+        // this user may.
+        var qualify = Session.Can(NativePages.Permission(NativePage.StopQualification));
+        // A machine in a planned stop is neither stopped nor disconnected: it
+        // is listed apart (PlannedNow).
+        MachineRunState StateOf(MachineRow m) => MachineStatus.Of(m.State, ongoing.GetValueOrDefault(m.Machine.Id)).State;
 
         // Disconnected machines: one line for all of them (the server PC
-        // off stops them all at once).
+        // off stops them all at once). One stopped for a known reason, or
+        // before it went quiet, is with the stops below.
         var offline = rules.Offline
-            ? snap.Machines.Where(m => m.State is { Connected: false } s
+            ? snap.Machines.Where(m => StateOf(m) == MachineRunState.NoData && m.State is { } s
                                        && (s.LastData is not { } last || (Now - last).TotalMinutes >= rules.OfflineMinutes)).ToList()
             : new List<MachineRow>();
         if (offline.Count == 1)
@@ -321,7 +402,7 @@
             alerts.Add(new("off", $"{offline.Count} machines déconnectées",
                 $"{string.Join(", ", offline.Select(m => m.Machine.Name))} · dernière donnée {Fmt.Ago(offline.Max(m => m.State!.LastData), Now)}", packaging, "Voir"));
 
-        foreach (var m in snap.Machines.Where(m => rules.Stops && m.State is { Connected: true }))
+        foreach (var m in snap.Machines.Where(m => rules.Stops && m.State != null && StateOf(m) == MachineRunState.Stopped))
         {
             if (!m.State!.Running)
             {
@@ -330,10 +411,10 @@
                 {
                     if ((Now - stop.Start).TotalMinutes < rules.StopMinutes)
                         continue;
-                    var cause = stop.Qualification?.Cause?.Label;
+                    var cause = stop.IsUnqualified ? null : stop.CauseText;
                     alerts.Add(new("bad", $"{m.Machine.Name} à l'arrêt depuis {Fmt.Since(stop.Start, Now)}",
                         $"Depuis {stop.Start:HH:mm} · {cause ?? "cause à définir"} · {product}",
-                        cause == null && qualify != null ? qualify : packaging, cause == null && qualify != null ? "Qualifier" : "Voir"));
+                        cause == null && qualify ? NativePages.QualifyRoute(m.Machine.Id, stop.Start) : packaging, cause == null && qualify ? "Qualifier" : "Voir"));
                 }
                 else
                     alerts.Add(new("bad", $"{m.Machine.Name} à l'arrêt", $"Conditionnement · {product}", packaging, "Voir"));
@@ -352,7 +433,7 @@
         var below = rules.TrsPointsBelowTarget is { } p ? $"plus de {Fmt.Num(p)} points sous la cible" : "zone rouge du tableau de bord";
         foreach (var m in lowTrs.Take(rules.TrsMaxListed))
             alerts.Add(new("bad", $"{m.Machine.Name} : TRS {Fmt.Pct(m.Figures.Kpi.TrsPercent)}",
-                $"Cible {Fmt.Num(m.Figures.TrsTarget)} % ({below}) · {Sectors.Label(m.Machine.Sector)}", packaging, "Voir"));
+                $"Cible {Fmt.TargetPct(m.Figures.TrsTarget)} ({below}) · {Sectors.Label(m.Machine.Sector)}", packaging, "Voir"));
         if (lowTrs.Count > rules.TrsMaxListed)
             alerts.Add(new("bad", $"{Plural.Of(lowTrs.Count - rules.TrsMaxListed, "autre machine", "autres machines")} loin de la cible TRS", "Conditionnement", packaging, "Voir"));
 
@@ -366,12 +447,14 @@
             var returned = await Waste.ReturnedToAsync(Actor);
             if (returned.Count > 0)
                 alerts.Add(new("bad", $"{returned.Count} de vos saisies {Plural.Word(returned.Count, "renvoyée")} à corriger", "Saisie · un validateur vous demande une correction",
-                    returned[0].Kind == WasteKind.Emballage ? "production/dechets/emballage" : "production/dechets/produit", "Corriger"));
+                    WasteQuery.EntryLink(returned[0]), "Corriger"));
         }
 
-        if (rules.ProductWasteMissing && Session.Can(Perm.DechetsProduit) && to <= Now)
+        if (rules.ProductWasteMissing && to <= Now)
         {
-            foreach (var s in snap.Sectors.Where(s => s.ProductWasteKg == 0 && s.Machines > 0))
+            // Only the sectors whose product waste this account may enter.
+            var enters = Waste.SectorsFor(Actor);
+            foreach (var s in snap.Sectors.Where(s => s.ProductEntries == 0 && s.Machines > 0 && enters.Contains(s.Sector)))
                 alerts.Add(new("warn", $"Déchet produit non saisi : {Sectors.Label(s.Sector)}", "Saisie · aucune saisie sur la période",
                     "production/dechets/produit", "Saisir"));
         }

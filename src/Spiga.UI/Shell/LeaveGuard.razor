@@ -1,0 +1,39 @@
+@* Asks before an unsaved page is left (UnsavedChanges): menu, links and the
+   browser's Back here, closing or reloading the tab in the browser's own
+   words. While locked, no navigation at all: the page under the lock must be
+   found again as it was. *@
+@implements IDisposable
+@inject UnsavedChanges Unsaved
+@inject UserSession Session
+@inject NavigationManager Nav
+@inject Feedback Feedback
+
+<NavigationLock ConfirmExternalNavigation="@Unsaved.Active" OnBeforeInternalNavigation="OnLeaveAsync" />
+
+@code {
+    protected override void OnInitialized() => Unsaved.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task OnLeaveAsync(LocationChangingContext context)
+    {
+        if (Session.IsLocked)
+        {
+            context.PreventNavigation();
+            return;
+        }
+        // Another tab or filter of the same page (?date=...): the page is kept.
+        if (PathOf(Nav.ToAbsoluteUri(context.TargetLocation)) == PathOf(new Uri(Nav.Uri)))
+            return;
+        if (!await Unsaved.ConfirmLeaveAsync())
+        {
+            context.PreventNavigation();
+            return;
+        }
+        Feedback.SetFailure(null);
+    }
+
+    private static string PathOf(Uri uri) => uri.AbsolutePath.TrimEnd('/');
+
+    public void Dispose() => Unsaved.Changed -= OnChanged;
+}

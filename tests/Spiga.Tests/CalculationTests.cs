@@ -361,10 +361,10 @@ public class CalculationTests
     {
         Assert.Equal("12,5 kg", N(Fmt.Mass(12.5)));
         Assert.Equal("999 kg", N(Fmt.Mass(999)));
-        Assert.Equal("1,0 t", N(Fmt.Mass(1000)));
-        Assert.Equal("1,5 t", N(Fmt.Mass(1500)));
-        Assert.Equal("surpoids 2 kg", N(Fmt.Giveaway(2)));
-        Assert.Equal("sous-poids 2 kg", N(Fmt.Giveaway(-2)));
+        Assert.Equal("1 000 kg", N(Fmt.Mass(1000)));
+        Assert.Equal("12,4 t", N(Fmt.Mass(12_400)));
+        Assert.Equal("surpoids 2,0 kg", N(Fmt.Giveaway(2)));
+        Assert.Equal("sous-poids 2,0 kg", N(Fmt.Giveaway(-2)));
     }
 
     [Fact]

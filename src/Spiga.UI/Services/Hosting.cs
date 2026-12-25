@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Spiga.Core.Audit;
@@ -42,12 +43,17 @@ public static class NativePages
     {
         NativePage.Dashboard => Perm.TableauDetaille,
         NativePage.Stops => Perm.View(Modules.Maintenance),
-        // Statistics only read. Qualifying stops writes, and the planning
-        // board has no read-only mode yet.
+        // Statistics only read. Qualifying stops and planning write, each
+        // with its right: a chef d'équipe qualifies, but does not plan.
         NativePage.StopStatistics => Perm.View(Modules.Maintenance),
-        NativePage.StopQualification or NativePage.StopPlanning => "maintenance:saisir",
+        NativePage.StopQualification => Perm.QualifierArrets,
+        NativePage.StopPlanning => Perm.PlanifierArrets,
         _ => Perm.ParametresPoste,
     };
+
+    // Qualification des arrêts, on one stop (its line and its start).
+    public static string QualifyRoute(string machineId, DateTime start)
+        => $"{Route(NativePage.StopQualification)}?ligne={Uri.EscapeDataString(machineId)}&debut={Uri.EscapeDataString(start.ToString("O", CultureInfo.InvariantCulture))}";
 
     // Still a WPF page (the desktop application shows it beside the menu, a
     // browser a placeholder). None since the web dashboard (2026-11-21):
@@ -71,7 +77,7 @@ public static class NativePages
     public static string? ExportPermission(NativePage page) => page switch
     {
         NativePage.Dashboard => PermissionCatalog.Key(Modules.Conditionnement, AppAction.Exporter),
-        NativePage.Stops or NativePage.StopStatistics => PermissionCatalog.Key(Modules.Maintenance, AppAction.Exporter),
+        NativePage.Stops or NativePage.StopStatistics or NativePage.StopPlanning => PermissionCatalog.Key(Modules.Maintenance, AppAction.Exporter),
         _ => null,
     };
 
@@ -259,6 +265,8 @@ public static class SpigaServices
         services.TryAddSingleton(sp => new SharedSettingsSync(
             new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, sp.GetRequiredService<SettingsService>()));
         services.AddSingleton<PlantData>();
+        services.AddSingleton(sp => new SharedSettingsWatch(sp.GetRequiredService<SharedSettingsSync>(), productionSettings,
+            sp.GetRequiredService<ProductionRepository>(), sp.GetRequiredService<PlantData>()));
         services.AddSingleton<IPlantReferential>(sp => sp.GetRequiredService<PlantData>());
         // Administrators' backup alert: the web site gives what to check
         // (Spiga:BackupMonitor); elsewhere nothing is checked.
@@ -283,6 +291,7 @@ public static class SpigaServices
         services.AddScoped<UserSession>();
         services.AddScoped<DashboardQueries>();
         services.AddScoped<WasteDashboard>();
+        services.AddScoped<PeopleNames>();
         services.AddScoped<PosteBoard>();
         services.AddScoped<SourceStatusService>();
         services.AddScoped<StopStatsService>();
@@ -296,6 +305,8 @@ public static class SpigaServices
         services.AddScoped<StationSettingsEditor>();
         services.AddScoped<TargetCheckService>();
         services.AddScoped<UiState>();
+        services.AddScoped<Feedback>();
+        services.AddScoped<UnsavedChanges>();
         services.TryAddScoped<ISessionStore, NoSessionStore>();
         return services;
     }
@@ -331,6 +342,9 @@ public sealed class UiState
     // Menu folded to its icons (more room for the sheets).
     public bool RailMini { get; set; }
 
+    // Groups of the menu folded by the user (kept in the browser, AppShell).
+    public HashSet<string> FoldedGroups { get; } = new();
+
     // The figures of the dashboard tiles last shown, by slide scope and
     // metric (TileFlash): the change since then glows on the tile.
     public Dictionary<string, double> TileValues { get; } = new();
@@ -341,6 +355,26 @@ public sealed class UiState
     // The charts enlarged right now (SpigaChart): the slide rotation holds
     // while one is open, and resumes from the same second when it closes.
     public HashSet<object> Enlarged { get; } = new();
+
+    // Sign-out: the next person starts from the default filters, nothing of
+    // the previous one is left (UiFoundationTests checks every property).
+    public void Reset()
+    {
+        OverviewPeriod = PackagingPeriod = WastePeriod = PresencePeriod = null;
+        PackagingSector = null;
+        PackagingShift = null;
+        WasteFilter = null;
+        StopStats = null;
+        Stops = null;
+        Qualification = null;
+        Planning = null;
+        PlanningHidden.Clear();
+        ShowUpcoming = RailMini = false;
+        FoldedGroups.Clear();
+        TileValues.Clear();
+        Charts.Clear();
+        Enlarged.Clear();
+    }
 }
 
 // Stacked: the bars of every series piled up (production per weight...).

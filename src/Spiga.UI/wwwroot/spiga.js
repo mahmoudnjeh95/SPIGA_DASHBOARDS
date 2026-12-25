@@ -44,6 +44,9 @@
         var node = el.firstChild;
         if (!node || node.nodeType !== 3 || el.childNodes.length !== 1) return;
         var target = node.nodeValue;
+        // Back in the page with the figure it already showed (unlocked): no count.
+        if (el.__spDone === target) return;
+        el.__spDone = null;
         el.__spTarget = target; // where it is going: measured by spiga-tv.js
         var prev = running.get(el);
         // The value it is already counting to: nothing new. (Its own frames
@@ -65,7 +68,7 @@
             state.current = from + (p.value - from) * e;
             write(node, state.written = t < 1 ? format(p, state.current) : target);
             if (t < 1) state.raf = requestAnimationFrame(frame);
-            else { cancelAnimationFrame(state.raf); clearTimeout(state.timer); }
+            else { cancelAnimationFrame(state.raf); clearTimeout(state.timer); el.__spDone = target; }
         }
         write(node, state.written = format(p, from));
         state.raf = requestAnimationFrame(frame);
@@ -141,13 +144,6 @@
         });
     }, { passive: true });
 
-    // ---------- Escape closes an enlarged chart ----------
-    document.addEventListener("keydown", function (e) {
-        if (e.key !== "Escape") return;
-        var close = document.querySelector(".spiga-root .chart-modal .chart-close");
-        if (close) close.click();
-    });
-
     // The wheel zooms an enlarged chart (SpigaChart): the page must not scroll.
     document.addEventListener("wheel", function (e) {
         if (e.target && e.target.closest && e.target.closest(".spiga-root .chart-zoom")) e.preventDefault();
@@ -202,8 +198,10 @@ window.spigaBoard = {
             if (!track) return;
             if (block) {
                 var r = block.getBoundingClientRect();
+                // A narrow block keeps its middle half to be moved by.
+                var edge = Math.min(8, r.width / 4);
                 var mode = !block.hasAttribute("data-drag") ? "click"
-                    : e.clientX - r.left < 8 ? "Start" : r.right - e.clientX < 8 ? "End" : "Move";
+                    : e.clientX - r.left < edge ? "Start" : r.right - e.clientX < edge ? "End" : "Move";
                 state = { kind: "block", block: block, track: track, mode: mode, x: e.clientX,
                     left: parseFloat(block.style.left), width: parseFloat(block.style.width), moved: false };
             } else {
@@ -277,6 +275,261 @@ window.spigaBoard = {
     }
 };
 
+// ---------- The shell: menu drawer, arrival on a screen, tables, keys ----------
+window.spigaShell = (function () {
+    "use strict";
+    var narrow = window.matchMedia("(max-width: 1023px)"), opener = null;
+    function app() { return document.querySelector(".spiga-root .app"); }
+    function main() { return document.querySelector(".spiga-root .main"); }
+
+    // ----- the menu as a drawer (up to 1023 px, spiga.css) -----
+    // Closed, it is out of the screen: inert, so the keyboard does not go in.
+    function isOpen() { var a = app(); return !!a && a.hasAttribute("data-menu"); }
+    function sync() {
+        var a = app(), rail = a && a.querySelector(".rail"), m = main();
+        if (!rail || a.classList.contains("rail-only")) return;
+        var drawer = narrow.matches, open = drawer && isOpen();
+        if (!drawer) a.removeAttribute("data-menu");
+        rail.inert = drawer && !open;
+        if (m) m.inert = open;
+        var b = a.querySelector(".ctx-menu");
+        if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    function menu(open) {
+        var a = app();
+        if (!a || !narrow.matches || open === isOpen()) return;
+        if (open) { opener = document.activeElement; a.setAttribute("data-menu", ""); } else a.removeAttribute("data-menu");
+        sync();
+        if (open) {
+            showActive();
+            var x = a.querySelector(".rail-close");
+            if (x) x.focus({ preventScroll: true });
+        } else if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    }
+    narrow.addEventListener("change", sync);
+
+    // The entry of the screen shown, in sight in the menu.
+    function showActive() {
+        var nav = document.querySelector(".spiga-root .navwrap"), on = nav && nav.querySelector(".nav.active");
+        if (!on) return;
+        var n = nav.getBoundingClientRect(), r = on.getBoundingClientRect();
+        if (r.top < n.top) nav.scrollTop -= n.top - r.top + 30;
+        else if (r.bottom > n.bottom) nav.scrollTop += r.bottom - n.bottom + 30;
+    }
+
+    // ----- tables -----
+    // A table that fits its card lets its titles stick under the top bar while
+    // the page scrolls; a wider one scrolls sideways inside its card, its
+    // titles with it (spiga.css .scroll[data-fits]).
+    var BOXES = ".scroll, .grid-wrap";
+    var sizes = new ResizeObserver(function (list) {
+        list.forEach(function (e) { fit(e.target.matches(BOXES) ? e.target : e.target.closest(BOXES)); });
+    });
+    function fit(box) {
+        var t = box && box.querySelector("table");
+        if (!t || !box.clientWidth) return;
+        // In a window there is no page to scroll: the box keeps its own height.
+        var fits = !box.closest("dialog, [role=dialog]") && t.offsetWidth <= box.clientWidth + 1;
+        if (fits !== box.hasAttribute("data-fits")) box.toggleAttribute("data-fits", fits);
+        more(box);
+    }
+    function more(box) {
+        box.toggleAttribute("data-more", !box.hasAttribute("data-fits") && box.scrollLeft + box.clientWidth < box.scrollWidth - 2);
+    }
+    function watch(root) {
+        if (!root.querySelectorAll) return;
+        var list = Array.prototype.slice.call(root.querySelectorAll(BOXES));
+        if (root.matches(BOXES)) list.push(root);
+        var up = root.closest(BOXES);
+        if (up) list.push(up);
+        list.forEach(function (box) {
+            if (!box.__spFit) {
+                box.__spFit = true;
+                sizes.observe(box);
+                box.addEventListener("scroll", function () { more(box); }, { passive: true });
+            }
+            var t = box.querySelector("table");
+            if (t && t !== box.__spTable) { box.__spTable = t; sizes.observe(t); fit(box); }
+        });
+        if (root.matches(".app") || root.querySelector(".app")) sync();
+    }
+    function start() {
+        new MutationObserver(function (records) {
+            records.forEach(function (r) { r.addedNodes.forEach(function (n) { if (n.nodeType === 1) watch(n); }); });
+        }).observe(document.body, { childList: true, subtree: true });
+        watch(document.body);
+    }
+    if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+
+    // ----- clicks and keys -----
+    document.addEventListener("click", function (e) {
+        var t = e.target && e.target.closest ? e.target : null;
+        if (!t) return;
+        var skip = t.closest("[data-sp-skip]");
+        if (skip) {
+            e.preventDefault(); e.stopPropagation();
+            var c = document.getElementById("contenu");
+            if (c) c.focus();
+            return;
+        }
+        var b = t.closest("[data-sp-menu]");
+        if (b) menu(b.getAttribute("data-sp-menu") === "open");
+        else if (t.closest(".rail a")) menu(false);
+    }, true);
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && isOpen()) { menu(false); return; }
+        // A row or a day that answers to a click (tabindex="0"): Enter and
+        // Space do the same, unless the key is for something inside it.
+        if ((e.key === "Enter" || e.key === " ") && !e.repeat && e.target && e.target.matches
+            && e.target.matches("tr.clickable[tabindex], [data-sp-click]")) {
+            e.preventDefault();
+            e.target.click();
+        }
+    });
+
+    return {
+        // Another screen is shown (AppShell).
+        arrived: function (name, first) {
+            document.title = name && name !== "Usine" ? name + " · SPIGA" : "SPIGA Suivi Production";
+            menu(false);
+            sync();
+            showActive();
+            if (first) return;
+            var m = main();
+            if (m) m.scrollTo({ top: 0, behavior: "instant" });
+            // The keyboard and the screen reader go to the new screen, unless
+            // it already put the focus somewhere in it.
+            var a = document.activeElement, c = document.getElementById("contenu");
+            if (c && (!a || a === document.body || !c.contains(a))) c.focus({ preventScroll: true });
+        },
+        visible: function () { return !document.hidden; },
+        recall: function (key) { try { return localStorage.getItem(key); } catch (_) { return null; } },
+        keep: function (key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (_) { } },
+        // The messages (ToastHost), above everything, modal windows included.
+        toasts: function (el, shown) {
+            if (!el || !el.showPopover) return;
+            try {
+                if (el.matches(":popover-open")) el.hidePopover();
+                if (shown) el.showPopover();
+            } catch (_) { }
+        },
+        // Brings an element of the page into view and gives it the focus: a
+        // form opened far from the button that opened it.
+        // The first match; given again when the page, still being redrawn,
+        // took the focus away.
+        focus: function (selector) {
+            function go() {
+                var el = document.querySelector(selector);
+                if (!el) return;
+                el.focus();
+                // A refused field in the middle: clear of the message at the bottom.
+                if (el.getAttribute("aria-invalid") === "true") el.scrollIntoView({ block: "center" });
+            }
+            go();
+            setTimeout(function () { if (!document.activeElement || document.activeElement === document.body) go(); }, 150);
+        },
+        reveal: function (el) {
+            if (!el) return;
+            el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            var f = el.matches("input, select, textarea, button, a") ? el : el.querySelector("input:not([type=hidden]), select, textarea, button");
+            if (f) f.focus({ preventScroll: true });
+        },
+        // What a choice in a list opened, when it is under the list (narrow
+        // screens) and out of view; beside the list, nothing moves.
+        showOpened: function (el) {
+            if (!el) return;
+            var top = el.getBoundingClientRect().top;
+            if (top >= 0 && top < window.innerHeight * 0.6) return;
+            el.scrollIntoView({ block: "start", behavior: "smooth" });
+            el.focus({ preventScroll: true });
+        }
+    };
+})();
+
+// ---------- Windows over the page (Dialog.razor) ----------
+// The browser's modal <dialog>: it keeps the keyboard inside and the page out
+// of reach by itself. Escape and a click beside it are sent to the component,
+// which decides.
+window.spigaDialog = (function () {
+    "use strict";
+    var open = {};
+    function cancelled(d) { d.ref.invokeMethodAsync("Cancelled").catch(function () { }); }
+    return {
+        open: function (el, ref, id, backdrop) {
+            if (!el) return;
+            var d = open[id] = { el: el, ref: ref, backdrop: backdrop, back: document.activeElement, down: false };
+            el.addEventListener("cancel", function (e) { if (e.target === el) { e.preventDefault(); cancelled(d); } });
+            // Closed by the browser itself (Escape twice): shown again if the
+            // page keeps it.
+            el.addEventListener("close", function (e) {
+                if (e.target !== el || open[id] !== d) return;
+                cancelled(d);
+                setTimeout(function () { if (open[id] === d && el.isConnected && !el.open) el.showModal(); }, 400);
+            });
+            // Pressed and released beside it: a text selection that ends
+            // outside is not a click beside.
+            el.addEventListener("pointerdown", function (e) { d.down = e.target === el; });
+            el.addEventListener("click", function (e) { if (e.target === el && d.down && d.backdrop) cancelled(d); });
+            if (el.showModal) el.showModal(); else el.setAttribute("open", "");
+            // The browser starts on the cross: start on the first field instead.
+            if (!el.querySelector("[autofocus]")) {
+                var first = el.querySelector(".dlg-body :is(input, select, textarea, button, a[href]):not([disabled])");
+                if (first) first.focus({ preventScroll: true });
+            }
+        },
+        set: function (id, backdrop) { if (open[id]) open[id].backdrop = backdrop; },
+        closed: function (id) {
+            var d = open[id];
+            delete open[id];
+            if (!d) return;
+            if (d.el.isConnected && d.el.close) d.el.close();
+            // The browser gives the focus back only when it closes the window
+            // itself; here Blazor has already removed it.
+            var a = document.activeElement;
+            if (d.back && d.back.isConnected && (!a || a === document.body)) d.back.focus({ preventScroll: true });
+        }
+    };
+})();
+
+// ---------- Inactivity lock (Routes.razor) ----------
+// The open screens leave the document while the session is locked: nothing of
+// them can be read or reached in the page, by the eye, the keyboard, a screen
+// reader or the browser's tools. Blazor keeps its own references to the nodes
+// and goes on updating them; they come back as they were (typed text, scroll,
+// focus, open windows). Only the server knows the key that brings them back.
+window.spigaUnder = (function () {
+    "use strict";
+    var kept = null, last = null;
+    // The field being typed in when the lock came: already out of focus when
+    // hide() is called (the screens are hidden first, by the server).
+    document.addEventListener("focusin", function (e) { if (!e.target.closest(".gate, dialog.dlg[data-lock]")) last = e.target; }, true);
+    return {
+        hide: function (key) {
+            if (kept) return;
+            var host = document.querySelector(".spiga-root > .under-host"), under = host && host.firstElementChild;
+            if (!under) return;
+            var scrolls = [];
+            under.querySelectorAll("*").forEach(function (el) { if (el.scrollTop || el.scrollLeft) scrolls.push([el, el.scrollTop, el.scrollLeft]); });
+            kept = { key: key, host: host, under: under, scrolls: scrolls, focus: last && under.contains(last) ? last : null, title: document.title };
+            host.removeChild(under);
+            document.title = "Session verrouillée · SPIGA";
+        },
+        show: function (key) {
+            var k = kept;
+            if (!k || k.key !== key) return;
+            kept = null;
+            if (!k.host.isConnected) return; // signed out meanwhile
+            k.host.appendChild(k.under);
+            document.title = k.title;
+            k.under.querySelectorAll("dialog[open]").forEach(function (d) { d.removeAttribute("open"); d.showModal(); });
+            var toasts = k.under.querySelector(".toasts");
+            if (toasts && toasts.querySelector(".toast")) window.spigaShell.toasts(toasts, true);
+            k.scrolls.forEach(function (s) { s[0].scrollTo({ top: s[1], left: s[2], behavior: "instant" }); });
+            if (k.focus && k.focus.isConnected) k.focus.focus({ preventScroll: true });
+        }
+    };
+})();
+
 // ---------- Page behaviours without inline handlers ----------
 // The Content-Security-Policy of the site refuses inline scripts, onclick=
 // and onerror= attributes included. The markup marks the elements instead:
@@ -324,6 +577,9 @@ window.spigaReconnect = (function () {
     function reload() {
         if (reloading) return;
         reloading = true;
+        // Nobody may be there to answer « Quitter la page ? » (LeaveGuard):
+        // what was typed went away with the old server.
+        window.addEventListener("beforeunload", function (e) { e.stopImmediatePropagation(); }, true);
         location.reload();
     }
     function tick() {

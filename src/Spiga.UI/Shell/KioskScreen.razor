@@ -9,8 +9,12 @@
 @inject IJSRuntime JS
 @inject IDesktopBridge Desktop
 @inject UserSession Session
+@inject UnsavedChanges Unsaved
 
-<main class="tv-view view @(Kiosk ? "kiosk" : "tv-fit")">
+@* The slides of the kiosk are read from as far as those of the TV: same
+   scaling (tv-fit). Historique and Arrêts are worked with, at the screen's
+   own size. *@
+<main class="tv-view view @(Kiosk ? "kiosk" : "") @(!Kiosk || _view == View.Dashboard ? "tv-fit" : "")">
     @if (Kiosk)
     {
         <nav class="kiosk-bar" aria-label="Écran du poste">
@@ -40,14 +44,15 @@
                 {
                     <button type="button" class="bar small" @onclick="OnApp">@Icons.Svg("vue-ensemble")Application complète</button>
                 }
-                <button type="button" class="bar small" @onclick="Session.SignOutAsync">@Icons.Svg("logout")Se déconnecter</button>
+                <button type="button" class="bar small" @onclick="SignOutAsync">@Icons.Svg("logout")Se déconnecter</button>
             }
         </nav>
     }
+    <PageBoundary>
     @switch (_view)
     {
         case View.History:
-            <ProductionHistory />
+            <ProductionHistory InKiosk="true" />
             break;
         case View.Stops:
             <Stops />
@@ -56,6 +61,7 @@
             <ClassicDashboard Tv="true" InKiosk="true" ScreenKind="@(Kiosk ? "kiosk" : "tv")" OnLeave="OnLeave" LeaveLabel="@LeaveLabel" />
             break;
     }
+    </PageBoundary>
 </main>
 
 @code {
@@ -74,6 +80,12 @@
     [Parameter] public string LeaveLabel { get; set; } = "Quitter";
 
     private View _view = View.Dashboard;
+
+    private async Task SignOutAsync()
+    {
+        if (await Unsaved.ConfirmLeaveAsync())
+            await Session.SignOutAsync();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

@@ -2,30 +2,33 @@
    verdict for the next post up and four scores first, to decide at a
    glance; then one tab per group (polyvalence, performance on the machine,
    stops and quality, attendance and reliability) with the figures against
-   the machines' usual level. Échap or a click outside closes it. *@
+   the machines' usual level. The shared window: Tab stays in it, Échap or a
+   click outside closes it. *@
 @inject PlantData Plant
 
-<div class="emp-modal" @onclick="Close">
-    <div class="emp-box" @onclick:stopPropagation="true" @onkeydown="Key" tabindex="-1" @ref="_box" role="dialog" aria-modal="true" aria-label="@($"Fiche de {P.Name}")">
+<Dialog Open="true" Title="@P.Name" Size="large" OnClose="Close">
+    <div class="emp" @onkeydown="Key">
         @* ---------- header: who, overall score, verdict ---------- *@
         <header class="emp-head">
             <div class="emp-avatar" aria-hidden="true">@Initials</div>
             <div class="emp-who">
-                <h2>@P.Name</h2>
-                <p>@StaffFunctions.Label(P.Function) · @P.Team · <span class="n">@PeriodText</span></p>
+                <p>@StaffFunctions.Label(P.CurrentFunction) · @P.CurrentTeam · <span class="n">@PeriodText</span></p>
+                @if (P.Moved)
+                {
+                    <p class="n">Pointé sur cette période comme @StaffFunctions.Label(P.Function).ToLowerInvariant(), @P.Team : la note et le verdict se rapportent à ce poste.</p>
+                }
             </div>
             <div class="emp-verdict @EmployeeScore.ReadinessCss(S.Readiness)">
                 <span class="emp-verdict-icon" aria-hidden="true">@VerdictIcon</span>
                 <div>
                     <b>@EmployeeScore.ReadinessLabel(S.Readiness)</b>
-                    <small>@(S.Target is { } t ? "pour " + StaffFunctions.Label(t).ToLowerInvariant() : "pas de poste supérieur")</small>
+                    <small>@(S.TooFew ? S.TooFewDetail : S.Target is { } t ? "pour " + StaffFunctions.Label(t).ToLowerInvariant() : "pas de poste supérieur")</small>
                 </div>
             </div>
-            <div class="emp-overall" title="Note globale : performance 35 %, arrêts et qualité 25 %, présence 25 %, polyvalence 15 %">
+            <div class="emp-overall" title="@(S.TooFew ? S.TooFewDetail : "Note globale : performance 35 %, arrêts et qualité 25 %, présence 25 %, polyvalence 15 %")">
                 @Ring(S.Overall, 64, 7)
-                <small>note globale</small>
+                <small>@(S.TooFew ? EmployeeScore.TooFewLabel : "note globale")</small>
             </div>
-            <button type="button" class="bar small emp-close" @onclick="Close" aria-label="Fermer la fiche">✕</button>
         </header>
 
         @* ---------- the four scores (each opens its tab) ---------- *@
@@ -46,11 +49,11 @@
         </nav>
 
         <div class="emp-tabs" role="tablist">
-            <button type="button" role="tab" class="@(_tab == 0 ? "on" : "")" @onclick="() => _tab = 0">Synthèse</button>
+            <button type="button" role="tab" autofocus class="@(_tab == 0 ? "on" : "")" aria-selected="@(_tab == 0 ? "true" : "false")" @onclick="() => _tab = 0">Synthèse</button>
             @foreach (var (i, name) in new[] { (1, "Polyvalence"), (2, "Performance"), (3, "Arrêts et qualité"), (4, "Présence et fiabilité") })
             {
                 var index = i;
-                <button type="button" role="tab" class="@(_tab == index ? "on" : "")" @onclick="() => _tab = index">@index · @name</button>
+                <button type="button" role="tab" class="@(_tab == index ? "on" : "")" aria-selected="@(_tab == index ? "true" : "false")" @onclick="() => _tab = index">@index · @name</button>
             }
         </div>
 
@@ -58,7 +61,7 @@
             @(_tab switch { 0 => Synthesis, 1 => PolyvalenceTab, 2 => PerformanceTab, 3 => StopsTab, _ => PresenceTab })
         </div>
     </div>
-</div>
+</Dialog>
 
 @code {
     [Parameter, EditorRequired] public EmployeeProfile P { get; set; } = null!;
@@ -72,21 +75,23 @@
     [Parameter] public bool Pending { get; set; }
 
     private int _tab;
-    private ElementReference _box;
+    private int _person;
 
-    protected override async Task OnAfterRenderAsync(bool first)
+    // Another person: from the first tab again.
+    protected override void OnParametersSet()
     {
-        if (first)
-            await _box.FocusAsync();
+        if (_person == P.EmployeeId)
+            return;
+        _person = P.EmployeeId;
+        _tab = 0;
     }
 
     private Task Close() => OnClose.InvokeAsync();
 
-    private async Task Key(KeyboardEventArgs e)
+    // Échap is the window's own.
+    private void Key(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape")
-            await Close();
-        else if (e.Key is "ArrowRight" or "ArrowLeft")
+        if (e.Key is "ArrowRight" or "ArrowLeft")
             _tab = (_tab + (e.Key == "ArrowRight" ? 1 : 4)) % 5;
     }
 
@@ -186,7 +191,7 @@
                 <h3>Verdict @(S.Target is { } t ? "· " + StaffFunctions.Label(t) : "")</h3>
                 @if (S.Checks.Count == 0)
                 {
-                    <p class="n">@(S.Target == null ? "Pas de poste supérieur pour sa fonction : à juger sur sa performance et sa présence." : "Pas de décision possible sans essai.")</p>
+                    <p class="n">@(S.TooFew ? $"Ni note ni verdict : {S.TooFewDetail}. Choisissez une période plus longue." : S.Target == null ? "Pas de poste supérieur pour sa fonction : à juger sur sa performance et sa présence." : "Pas de décision possible sans essai.")</p>
                 }
                 <ul class="emp-checks">
                     @foreach (var c in S.Checks)
@@ -410,10 +415,15 @@
                 }
             </p>
         </section>
+        <p class="emp-hint">
+            Note de présence : @(P.Presence.Rule.CountSickLeave ? "les maladies (M) la baissent" : "les maladies (M) ne la baissent pas"),
+            @(P.Presence.Rule.CountWorkAccident ? "les accidents du travail (AT) la baissent" : "les accidents du travail (AT) ne la baissent pas").
+            Réglage dans Administration › Règles « À traiter ».
+        </p>
         <div class="row">
-            <KpiTile Label="Taux de présence" Value="@Fmt.Pct(a.Rate)" Css="@(a.Rate is { } r ? r >= 97 ? "ok" : r >= 90 ? "warn" : "bad" : "nd")" Sub="congés exclus" />
+            <KpiTile Label="Taux de présence" Value="@Fmt.Pct(a.Rate)" Css="@(a.Rate is { } r ? r >= 97 ? "ok" : r >= 90 ? "warn" : "bad" : "nd")" Sub="@a.Rule.Excluded" />
             <KpiTile Label="Facteur de Bradford" Value="@a.Bradford.ToString()" Css="@(a.Bradford < 50 ? "ok" : a.Bradford < 200 ? "warn" : "bad")"
-                     Sub="@($"{Plural.Of(a.Spells, "période")}² × {Plural.Of(a.A + a.M, "jour")} A/M · alerte dès 50")" />
+                     Sub="@($"{Plural.Of(a.Spells, "période")}² × {Plural.Of(a.BradfordDays, "jour")} {(a.Rule.CountSickLeave ? "A/M" : "A")} · alerte dès 50")" />
             <KpiTile Label="Retards" Value="@a.Lates.ToString()" Css="@(a.Lates == 0 ? "ok" : a.Lates < 3 ? "warn" : "bad")" Sub="@($"{Fmt.Num(a.LateMinutes)} min au total")" />
             <KpiTile Label="Départs anticipés" Value="@a.Early.ToString()" Css="@(a.Early == 0 ? "ok" : a.Early < 3 ? "warn" : "bad")" Sub="@($"{Fmt.Num(a.EarlyMinutes)} min au total")" />
             <KpiTile Label="Heures supplémentaires" Value="@Fmt.Num(a.OvertimeMinutes / 60, 1)" Sub="h, comme sur l'écran Heures sup." />

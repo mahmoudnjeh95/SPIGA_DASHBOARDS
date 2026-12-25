@@ -40,6 +40,14 @@ public class TeamRosterEntry
     public int TeamIndex { get; set; }
 }
 
+// A rotation no longer in force: used for the production days before Until.
+public class PastRotation
+{
+    public DateTime Until { get; set; }
+    public DateTime RotationStartDate { get; set; }
+    public List<TeamRosterEntry> Pattern { get; set; } = new();
+}
+
 public class TeamRotationSettings
 {
     // Defaults = the site's roster as set on the production PC (v1.5.15,
@@ -50,6 +58,86 @@ public class TeamRotationSettings
     public DateTime RotationStartDate { get; set; } = new(2026, 11, 1);
 
     public List<TeamRosterEntry> Pattern { get; set; } = BuildDefaultPattern();
+
+    // The rotations in force before this one, oldest first: a new roster
+    // starts on a date and the days before keep the teams that worked them.
+    // Teams by index in TeamNames, so a renamed team is renamed there too.
+    // null = none, or saved by a version that did not keep them (a PC not
+    // updated yet): the ones already known stay (SharedSettings.ApplyTo).
+    public List<PastRotation>? Earlier { get; set; }
+
+    // The rotation of a production day (the Nuit poste belongs to the day it
+    // starts).
+    public (DateTime Start, List<TeamRosterEntry> Pattern) On(DateTime shiftDate)
+        => Earlier?.Where(e => shiftDate.Date < e.Until.Date).MinBy(e => e.Until) is { } past
+            ? (past.RotationStartDate, past.Pattern)
+            : (RotationStartDate, Pattern);
+
+    // The team of a poste, "" when none is given.
+    public string TeamOn(DateTime shiftDate, int shiftId)
+    {
+        var (start, pattern) = On(shiftDate);
+        var cycleLength = pattern.Count == 0 ? 0 : pattern.Max(p => p.CycleDay) + 1;
+        if (cycleLength <= 0)
+            return "";
+        var daysSinceStart = (int)(shiftDate.Date - start.Date).TotalDays;
+        var cycleDay = ((daysSinceStart % cycleLength) + cycleLength) % cycleLength;
+        var entry = pattern.FirstOrDefault(p => p.CycleDay == cycleDay && p.ShiftId == shiftId);
+        return entry is null || entry.TeamIndex < 0 || entry.TeamIndex >= TeamNames.Length ? "" : TeamNames[entry.TeamIndex];
+    }
+
+    // Same cycle, same anchor: nothing moves.
+    public bool SameRoster(DateTime start, IReadOnlyCollection<TeamRosterEntry> pattern)
+        => start.Date == RotationStartDate.Date && pattern.Count == Pattern.Count
+           && pattern.Select(Cell).ToHashSet().SetEquals(Pattern.Select(Cell));
+
+    private static (int, int, int) Cell(TeamRosterEntry e) => (e.CycleDay, e.ShiftId, e.TeamIndex);
+
+    // What Earlier becomes when another rotation starts on the production
+    // day `from`: this one ends the day before; those that would only have
+    // started later are gone.
+    public List<PastRotation> EarlierBefore(DateTime from)
+    {
+        var kept = new List<PastRotation>();
+        DateTime? since = null;
+        foreach (var past in (Earlier ?? new()).OrderBy(e => e.Until)
+                     .Append(new PastRotation { Until = DateTime.MaxValue.Date, RotationStartDate = RotationStartDate, Pattern = Pattern }))
+        {
+            if (since >= from.Date)
+                break;
+            kept.Add(new PastRotation
+            {
+                Until = past.Until.Date < from.Date ? past.Until.Date : from.Date,
+                RotationStartDate = past.RotationStartDate,
+                Pattern = past.Pattern,
+            });
+            since = past.Until.Date;
+        }
+        return kept;
+    }
+
+    // The production day the rotation saved last starts on (it may be to
+    // come); null = the only one known.
+    public DateTime? LastStart() => Earlier is { Count: > 0 } ? Earlier.Max(e => e.Until).Date : null;
+
+    // As if the rotation saved last had never been: the one before goes on.
+    // Earlier is an empty list, not null, which would mean "not known".
+    public TeamRotationSettings WithoutLast()
+    {
+        if (Earlier?.MaxBy(e => e.Until) is not { } before)
+            return this;
+        return new TeamRotationSettings
+        {
+            TeamNames = TeamNames, RotationStartDate = before.RotationStartDate, Pattern = before.Pattern,
+            Earlier = Earlier.Where(e => e != before).OrderBy(e => e.Until).ToList(),
+        };
+    }
+
+    // The rotation saved last, starting on another day.
+    public TeamRotationSettings LastStartingOn(DateTime from) => new()
+    {
+        TeamNames = TeamNames, RotationStartDate = RotationStartDate, Pattern = Pattern, Earlier = WithoutLast().EarlierBefore(from),
+    };
 
     // The site's 8-day cycle: each team works 2 days on each poste (Matin,
     // then Après-midi, then Nuit), then rests 2 days. One row per cycle
@@ -262,9 +350,21 @@ public class AppSettings
     // minutes is listed as a stop (Arrets window / printed sheet).
     public int StopThresholdMinutes { get; set; } = 5;
 
-    // Stop pop-up of the web dashboard and TV screen (Paramètres > Affichage),
-    // shared: off = on none of them.
-    public bool ShowWebStopAlerts { get; set; } = true;
+    // Alert of the stops with no cause on the web dashboard and TV screen
+    // (Paramètres > Affichage), shared: how it is shown, or not at all.
+    public StopAlertDisplay WebStopAlert { get; set; } = StopAlertDisplay.Window;
+
+    // The same as the older versions know it, on or off (their settings.json
+    // and their shared copy): follows WebStopAlert, never set apart from it.
+    public bool ShowWebStopAlerts
+    {
+        get => WebStopAlert != StopAlertDisplay.Hidden;
+        set
+        {
+            if (value != ShowWebStopAlerts)
+                WebStopAlert = value ? StopAlertDisplay.Window : StopAlertDisplay.Hidden;
+        }
+    }
 
     // Stop pop-up (lines stopped with no cause yet), on this PC only: shown
     // or not, and where it was dragged to, as an offset from its place at the

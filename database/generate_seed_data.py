@@ -2,7 +2,11 @@
 Builds the SQLite dev database (spiga_dashboards.db) from a real export of
 the Stiavelli `stats.dbo.produzione` table (mahmoud_db.csv at the repo root,
 ';'-separated, as exported from SSMS). The export is real plant data and is
-kept out of git: put it there locally, or pass --csv.
+kept out of git: put it there locally, or pass --csv. Without an export, the
+demo production of seed_production.py is written instead.
+
+For everyday work use seed.py: it fills the application database too, with
+data that match. This script is only for looking at a real export.
 
 The dev DB mirrors what database/stiavelli_compat.sql builds on SQL Server:
   - produzione : the raw Stiavelli snapshot rows (cumulative counters)
@@ -20,7 +24,7 @@ interval of up to 2 h into N linearly interpolated snapshots (e.g. 60 ->
 one every 30 s) to exercise the app at that rate.
 
 Run (from the repo root or this folder):
-    python database/generate_seed_data.py [--csv mahmoud_db.csv] [--no-shift] [--densify N] [--fill-month]
+    python database/generate_seed_data.py [--csv mahmoud_db.csv] [--no-shift] [--densify N] [--fill-month] [--out FILE]
 """
 import argparse
 import csv
@@ -28,106 +32,14 @@ import os
 import sqlite3
 from datetime import datetime, timedelta
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(HERE, "spiga_dashboards.db")
+import plant
+import seed_production
+from plant import MACHINES, SHIFTS, TS_FORMAT
+from seed_production import DDL
+
+HERE = plant.HERE
+DEFAULT_OUT = os.path.join(HERE, plant.PRODUCTION_FILE)
 DEFAULT_CSV = os.path.join(HERE, "..", "mahmoud_db.csv")
-
-# Real roster (IPs confirmed by client). MachineId == produzione.numero_linea.
-MACHINES = [
-    ("CC01", "Controle CC01", "CC", "Couscous",    "192.168.2.30"),
-    ("CC02", "Controle CC02", "CC", "Couscous",    "192.168.2.31"),
-    ("CC03", "Controle CC03", "CC", "Couscous",    "192.168.2.38"),
-    ("CC04", "Controle CC04", "CC", "Couscous",    "192.168.2.39"),
-    ("PC01", "Peseuse PC01",  "PC", "Pate courte", "192.168.2.35"),
-    ("PC02", "Peseuse PC02",  "PC", "Pate courte", "192.168.2.36"),
-    ("PC03", "Peseuse PC03",  "PC", "Pate courte", "192.168.2.37"),
-    ("PL01", "Ligne PL01",    "PL", "Pate longue", "192.168.2.32"),
-    ("PL02", "Ligne PL02",    "PL", "Pate longue", "192.168.2.33"),
-    ("PL03", "Ligne PL03",    "PL", "Pate longue", "192.168.2.34"),
-]
-
-SHIFTS = [(1, "Matin", 6, 14), (2, "Soir", 14, 22), (3, "Nuit", 22, 6)]
-
-DDL = """
-CREATE TABLE Machines (
-    MachineId   TEXT PRIMARY KEY,
-    MachineName TEXT NOT NULL,
-    MachineType TEXT NOT NULL,
-    Sector      TEXT NOT NULL,
-    IPAddress   TEXT NOT NULL,
-    IsActive    INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE Products (
-    ProductId            INTEGER PRIMARY KEY AUTOINCREMENT,
-    Code                 TEXT NOT NULL UNIQUE,
-    ProductName          TEXT NOT NULL,
-    TargetWeightGrams    REAL NOT NULL DEFAULT 0,
-    PackagingSize        TEXT NOT NULL DEFAULT '',
-    NominalRatePerMinute REAL NOT NULL DEFAULT 0
-);
-
-CREATE TABLE Employees (
-    EmployeeId INTEGER PRIMARY KEY AUTOINCREMENT,
-    Code       TEXT NOT NULL UNIQUE,
-    FullName   TEXT NOT NULL,
-    Role       TEXT NOT NULL DEFAULT 'Operateur'
-);
-
-CREATE TABLE Shifts (
-    ShiftId   INTEGER PRIMARY KEY,
-    ShiftName TEXT NOT NULL,
-    StartHour INTEGER NOT NULL,
-    EndHour   INTEGER NOT NULL
-);
-
-CREATE TABLE MachineStatusLog (
-    LogId       INTEGER PRIMARY KEY AUTOINCREMENT,
-    MachineId   TEXT NOT NULL,
-    Timestamp   TEXT NOT NULL,
-    IsConnected INTEGER NOT NULL,
-    BeltRunning INTEGER NOT NULL,
-    AlarmActive INTEGER NOT NULL
-);
-
-CREATE TABLE Notes (
-    NoteId              INTEGER PRIMARY KEY AUTOINCREMENT,
-    Content             TEXT NOT NULL,
-    CreatedByEmployeeId INTEGER NOT NULL,
-    CreatedAt           TEXT NOT NULL,
-    IsActive            INTEGER NOT NULL DEFAULT 1
-);
-
--- Same columns as stats.dbo.produzione (timestamps as 'yyyy-MM-dd HH:mm:ss').
-CREATE TABLE produzione (
-    progressivo              INTEGER PRIMARY KEY,
-    ID_produzione            TEXT,
-    numero_linea             TEXT,
-    tempo_inizio             TEXT,
-    tempo_fine               TEXT,
-    terminata                INTEGER,
-    codice_articolo          TEXT,
-    operatore                TEXT,
-    turno                    INTEGER,
-    linea_produzione         TEXT,
-    peso_netto_impostato     INTEGER,
-    peso_max_registrato      REAL,
-    peso_min_registrato      REAL,
-    totale_confezioni        INTEGER,
-    confezioni_sotto_toll    INTEGER,
-    confezioni_ok            INTEGER,
-    confezioni_sopra_toll    INTEGER,
-    confezioni_indeterminate INTEGER,
-    media_totale             REAL,
-    deviazione_std           REAL,
-    espulsi_metal            INTEGER
-);
-
--- Same index as stiavelli_compat.sql: the app reads one line's time range at a time.
-CREATE INDEX IX_produzione_linea_fine ON produzione(numero_linea, tempo_fine);
-"""
-
-TS_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 def parse_ts(value):
@@ -220,7 +132,7 @@ def fill_current_month(conn):
         step += 1
 
 
-def build(csv_path, shift_to_now, densify_factor, fill_month=False):
+def build(csv_path, out, shift_to_now, densify_factor, fill_month=False):
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f, delimiter=";"))
     if not rows:
@@ -242,9 +154,9 @@ def build(csv_path, shift_to_now, densify_factor, fill_month=False):
         parsed = parse_ts(value)
         return None if parsed is None else (parsed + shift).strftime(TS_FORMAT)
 
-    if os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
-    conn = sqlite3.connect(DB_PATH)
+    if os.path.exists(out):
+        os.remove(out)
+    conn = sqlite3.connect(out)
     conn.executescript(DDL)
 
     conn.executemany("INSERT INTO Machines VALUES (?,?,?,?,?,1)", MACHINES)
@@ -291,171 +203,12 @@ def build(csv_path, shift_to_now, densify_factor, fill_month=False):
 
     count = conn.execute("SELECT COUNT(*) FROM produzione").fetchone()[0]
     span = conn.execute("SELECT MIN(tempo_fine), MAX(tempo_fine) FROM produzione").fetchone()
-    print(f"{DB_PATH}: {count} snapshots, {span[0]} -> {span[1]} (shift {shift})")
+    print(f"{out}: {count} snapshots, {span[0]} -> {span[1]} (shift {shift})")
     for machine_id, snapshots in conn.execute(
         """SELECT p.numero_linea, COUNT(*) FROM produzione p
            JOIN Machines m ON m.MachineId = p.numero_linea GROUP BY p.numero_linea ORDER BY 1"""
     ):
         print(f"  {machine_id}: {snapshots} snapshots")
-    conn.close()
-
-
-# --- Synthetic data (--synthetic DAYS) -------------------------------------
-# The CSV export only covers a few lines and its weights fail the app's
-# sanity checks. This mode generates every machine instead: realistic
-# productions per line (two articles / weights each), stops, changeovers, a
-# target weight changed mid-production now and then (Stiavelli does that
-# without opening a new ID_produzione), sane running averages and a lotto
-# table with real lot averages.
-
-# Per line: articles (code, name, target g) and actual speed / nominal cadence.
-# The weight is the target, not part of the name: an article runs in several weights.
-SYNTH_LINES = {
-    "CC01": ([("COUSCOUSFIN", "Couscous fin", 1000), ("COUSCOUSFIN", "Couscous fin", 500)], 0.90),
-    "CC02": ([("COUSCOUSMOYEN", "Couscous moyen", 1000), ("COUSCOUSMOYEN", "Couscous moyen", 500)], 0.88),
-    "CC03": ([("COUSCOUSGROS", "Couscous gros", 1000), ("COUSCOUSFIN", "Couscous fin", 500)], 0.84),
-    "CC04": ([("COUSCOUSMOYEN", "Couscous moyen", 500), ("COUSCOUSFIN", "Couscous fin", 1000)], 0.78),
-    "PC01": ([("PENNE", "Penne", 500), ("COQUILLETTES", "Coquillettes", 400)], 0.86),
-    "PC02": ([("FUSILLI", "Fusilli", 500), ("PENNE", "Penne", 400)], 0.90),
-    "PC03": ([("MACARONI", "Macaroni", 500), ("FUSILLI", "Fusilli", 400)], 0.82),
-    "PL01": ([("SPAGHETTI", "Spaghetti", 500), ("SPAGHETTI", "Spaghetti", 1000)], 0.88),
-    "PL02": ([("TAGLIATELLE", "Tagliatelle", 500), ("SPAGHETTI", "Spaghetti", 1000)], 0.85),
-    "PL03": ([("LINGUINE", "Linguine", 500), ("SPAGHETTI", "Spaghetti", 500)], 0.75),
-}
-
-# Same defaults as the app's Parametres cadence table (bags/min per weight).
-SYNTH_NOMINAL = {400: 50, 500: 45, 1000: 20}
-
-
-def synth_code(code):
-    # Stiavelli article codes are CHAR(20), zero-padded on the left.
-    return code.rjust(20, "0")[:20]
-
-
-def build_synthetic(days, cadence_minutes, seed):
-    import random
-    rnd = random.Random(seed)
-
-    if os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
-    conn = sqlite3.connect(DB_PATH)
-    conn.executescript(DDL)
-    conn.executescript("""
-CREATE TABLE lotto (
-    ID_produzione   TEXT,
-    ora_fine        TEXT,
-    dimensione      INTEGER,
-    media_effettiva REAL
-);
-CREATE INDEX IX_lotto_ora_fine ON lotto(ora_fine);
-""")
-    conn.executemany("INSERT INTO Machines VALUES (?,?,?,?,?,1)", MACHINES)
-    conn.executemany("INSERT INTO Shifts VALUES (?,?,?,?)", SHIFTS)
-
-    products = {}
-    for articles, _ in SYNTH_LINES.values():
-        for code, name, weight in articles:
-            products[synth_code(code)] = (name, weight)
-    conn.executemany(
-        "INSERT INTO Products (Code, ProductName, TargetWeightGrams) VALUES (?,?,?)",
-        [(code, name, weight) for code, (name, weight) in products.items()],
-    )
-
-    step = timedelta(minutes=cadence_minutes)
-    now = datetime.now().replace(second=0, microsecond=0)
-    now -= timedelta(minutes=now.minute % cadence_minutes)
-    start = (now - timedelta(days=days)).replace(hour=0, minute=0)
-
-    snapshots, lots = [], []
-    for line, (articles, efficiency) in SYNTH_LINES.items():
-        bias = rnd.uniform(-1.5, 6.0)          # line's habitual over/under weight (g)
-        t = start + timedelta(seconds=rnd.randint(0, 59))
-        article_index = 0
-        while t < now:
-            # One production = one article run of 1 to 3 days.
-            code, _, target = articles[article_index % len(articles)]
-            article_index += 1
-            prod_start = t
-            prod_end = min(now, t + timedelta(hours=rnd.randint(20, 72)))
-            prod_id = f"{line}{synth_code(code)}{prod_start:%d.%m.%Y-%H:%M:%S}"
-            # Now and then the operator changes the set weight mid-run.
-            change_at = prod_start + (prod_end - prod_start) * rnd.uniform(0.4, 0.8) if rnd.random() < 0.25 else None
-            other_weight = next((w for _, _, w in articles if w != target), target)
-            counters = dict(tot=0, sotto=0, ok=0, sopra=0, indet=0, metal=0)
-            weight_sum, lot_bags, lot_sum, lot_target = 0.0, 0, 0.0, target
-            running, stop_left = True, 0
-            pmin, pmax = None, None
-            while t < prod_end:
-                t += step
-                current = other_weight if change_at and t >= change_at else target
-                nominal = SYNTH_NOMINAL.get(current, 30)
-                # Stops: short micro-stops, longer breakdowns, quieter nights.
-                if stop_left > 0:
-                    stop_left -= 1
-                    running = stop_left == 0
-                # About 3 to 5 stops of 5 min or more per line and day.
-                elif rnd.random() < (0.012 if 6 <= t.hour < 22 else 0.02):
-                    stop_left = rnd.choice([1, 1, 2, 3, 6, 12])
-                    running = False
-                # Stiavelli closes the running lot when the set weight changes.
-                if lot_bags and current != lot_target:
-                    lots.append((prod_id, t.strftime(TS_FORMAT), lot_bags, round(lot_sum / lot_bags, 2)))
-                    lot_bags, lot_sum = 0, 0.0
-                lot_target = current
-                bags = 0
-                if running:
-                    bags = max(0, int(nominal * efficiency * rnd.uniform(0.85, 1.08) * cadence_minutes))
-                if bags:
-                    under = int(bags * rnd.uniform(0.002, 0.012))
-                    over = int(bags * rnd.uniform(0.002, 0.010))
-                    indet = int(bags * rnd.uniform(0, 0.001))
-                    counters["sotto"] += under
-                    counters["sopra"] += over
-                    counters["indet"] += indet
-                    counters["ok"] += bags - under - over - indet
-                    counters["tot"] += bags
-                    counters["metal"] += 1 if rnd.random() < 0.01 else 0
-                    avg = current + bias + rnd.gauss(0, 0.8)
-                    weight_sum += avg * bags
-                    lot_bags += bags
-                    lot_sum += avg * bags
-                    pmin = min(pmin or current, current * rnd.uniform(0.965, 0.985))
-                    pmax = max(pmax or current, current * rnd.uniform(1.02, 1.04))
-                # A lot is closed every ~15 min of production.
-                if lot_bags and (lot_bags >= nominal * 15 or not running):
-                    lots.append((prod_id, t.strftime(TS_FORMAT), lot_bags, round(lot_sum / lot_bags, 2)))
-                    lot_bags, lot_sum = 0, 0.0
-                media = round(weight_sum / counters["tot"], 1) if counters["tot"] else 0
-                snapshots.append((
-                    prod_id, line, prod_start.strftime(TS_FORMAT), t.strftime(TS_FORMAT),
-                    1 if t >= prod_end and prod_end < now else 0, synth_code(code), "", 0, line,
-                    current, pmax, pmin, counters["tot"], counters["sotto"], counters["ok"],
-                    counters["sopra"], counters["indet"], media, round(rnd.uniform(1.5, 3.5), 2), counters["metal"],
-                ))
-            # Changeover: 20 to 60 min without snapshot growth.
-            t += timedelta(minutes=rnd.randint(20, 60))
-
-    snapshots.sort(key=lambda r: (r[3], r[1]))
-    conn.executemany(
-        "INSERT INTO produzione (ID_produzione, numero_linea, tempo_inizio, tempo_fine, terminata, codice_articolo,"
-        " operatore, turno, linea_produzione, peso_netto_impostato, peso_max_registrato, peso_min_registrato,"
-        " totale_confezioni, confezioni_sotto_toll, confezioni_ok, confezioni_sopra_toll, confezioni_indeterminate,"
-        " media_totale, deviazione_std, espulsi_metal) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        snapshots,
-    )
-    conn.executemany("INSERT INTO lotto VALUES (?,?,?,?)", lots)
-    conn.execute(
-        "INSERT INTO Notes (Content, CreatedByEmployeeId, CreatedAt, IsActive) VALUES (?,?,?,1)",
-        ("Base de dev : donnees synthetiques pour toutes les machines.", 1, datetime.now().strftime(TS_FORMAT)),
-    )
-    conn.commit()
-
-    span = conn.execute("SELECT MIN(tempo_fine), MAX(tempo_fine) FROM produzione").fetchone()
-    print(f"{DB_PATH}: {len(snapshots)} snapshots, {len(lots)} lots, {span[0]} -> {span[1]}")
-    for machine_id, count, weights in conn.execute(
-        "SELECT numero_linea, COUNT(*), GROUP_CONCAT(DISTINCT peso_netto_impostato) FROM produzione GROUP BY 1 ORDER BY 1"
-    ):
-        print(f"  {machine_id}: {count} snapshots, weights {weights}")
     conn.close()
 
 
@@ -467,14 +220,19 @@ if __name__ == "__main__":
                         help="interpolate N snapshots per original interval (simulates a faster cadence)")
     parser.add_argument("--fill-month", action="store_true",
                         help="clone the newest days back to the 1st of the current month")
-    parser.add_argument("--synthetic", type=int, default=0, metavar="DAYS",
-                        help="generate DAYS of synthetic data for every machine instead of reading the CSV")
-    parser.add_argument("--cadence", type=int, default=5, metavar="MIN",
-                        help="snapshot interval of --synthetic, in minutes (default 5)")
-    parser.add_argument("--seed", type=int, default=42, help="random seed of --synthetic")
+    parser.add_argument("--out", default=DEFAULT_OUT, metavar="FILE", help="database file to write (default: this folder's)")
     args = parser.parse_args()
-    if args.synthetic > 0:
-        build_synthetic(args.synthetic, args.cadence, args.seed)
+    if not os.path.exists(args.csv):
+        # A fresh clone has no export (it is never in git).
+        if args.csv != DEFAULT_CSV:
+            raise SystemExit(f"{args.csv} not found")
+        print(f"No export at {os.path.abspath(args.csv)}: writing the demo production instead.")
+        if os.path.exists(args.out):
+            if not seed_production.is_demo(args.out):
+                raise SystemExit(f"{args.out} is not a demo database: delete it yourself to replace it.")
+            os.remove(args.out)
+        seed_production.write(seed_production.build(datetime.now(), 28, 7), args.out)
+        print(f"{args.out}: demo production (python database/seed.py also fills the application database)")
         raise SystemExit
-    build(os.path.abspath(args.csv), shift_to_now=not args.no_shift, densify_factor=args.densify,
+    build(os.path.abspath(args.csv), args.out, shift_to_now=not args.no_shift, densify_factor=args.densify,
           fill_month=args.fill_month)

@@ -114,10 +114,8 @@ public class DashboardLinesTests
     }
 
     [Fact]
-    public void A_machine_counts_in_its_lines_sector_and_slides_say_their_line()
+    public void The_slides_say_their_line()
     {
-        var ric1 = Plant.Single(m => m.MachineId == "RIC1");
-        Assert.Equal("Pate courte", WebDeck.SectorOf(Lines, ric1));
         Assert.Equal("PL1+PL2", WebDeck.LineOf(Lines, "ric2")?.Name);
 
         string Name(string id) => Plant.Single(m => m.MachineId == id).MachineName;
@@ -173,12 +171,50 @@ public class DashboardLinesTests
         Assert.False(other.ShowWebStopAlerts); // not in that copy: kept
     }
 
+    // Paramètres > Affichage: one choice, that the versions with a mere on / off still read and write.
+    [Fact]
+    public void The_stop_alert_is_a_window_a_band_or_hidden()
+    {
+        var settings = new AppSettings();
+        Assert.Equal(StopAlertDisplay.Window, settings.WebStopAlert);
+        settings.WebStopAlert = StopAlertDisplay.Band;
+        Assert.True(settings.ShowWebStopAlerts);
+
+        var other = new AppSettings();
+        SharedSettings.Deserialize(SharedSettings.Serialize(settings))!.ApplyTo(other);
+        Assert.Equal(StopAlertDisplay.Band, other.WebStopAlert);
+        Assert.Equal(StopAlertDisplay.Band,
+            System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!.WebStopAlert);
+
+        // Saved again by an older version: on keeps the band, off hides, on again is the window.
+        StopAlertDisplay After(string json, StopAlertDisplay now)
+        {
+            var s = new AppSettings { WebStopAlert = now };
+            var completed = SharedSettings.Deserialize(json)!.CompletedWith(s);
+            SharedSettings.Deserialize(json)!.ApplyTo(s);
+            Assert.Equal(s.WebStopAlert, completed.WebStopAlert);
+            Assert.Equal(s.ShowWebStopAlerts, completed.ShowWebStopAlerts);
+            return s.WebStopAlert;
+        }
+        Assert.Equal(StopAlertDisplay.Band, After("{\"ShowWebStopAlerts\":true}", StopAlertDisplay.Band));
+        Assert.Equal(StopAlertDisplay.Hidden, After("{\"ShowWebStopAlerts\":false}", StopAlertDisplay.Band));
+        Assert.Equal(StopAlertDisplay.Window, After("{\"ShowWebStopAlerts\":true}", StopAlertDisplay.Hidden));
+        Assert.Equal(StopAlertDisplay.Hidden, After("{}", StopAlertDisplay.Hidden));
+
+        // The audit trail says it in the words of the page, and the change applies alone.
+        var change = Assert.Single(SharedSettingsChanges.Between(SharedSettings.From(new AppSettings()), SharedSettings.From(settings)));
+        Assert.Equal(("Fenêtre sur la diapositive", "Bandeau fin"), (change.Before, change.After));
+        var target = SharedSettings.From(new AppSettings());
+        change.Apply(target);
+        Assert.Equal((StopAlertDisplay.Band, true), (target.WebStopAlert, target.ShowWebStopAlerts));
+    }
+
     [Fact]
     public void An_average_weight_has_no_sign_a_deviation_has_one()
     {
-        Assert.Equal("802,7 g", Fmt.Grams(802.7));
-        Assert.Equal("+2,7 g", Fmt.SignedGrams(2.7));
-        Assert.Equal("-2,7 g", Fmt.SignedGrams(-2.7));
+        Assert.Equal("802,7\u00A0g", Fmt.Grams(802.7));
+        Assert.Equal("+2,7\u00A0g", Fmt.SignedGrams(2.7));
+        Assert.Equal("-2,7\u00A0g", Fmt.SignedGrams(-2.7));
         Assert.Equal(Fmt.Missing, Fmt.Grams(null));
     }
 
@@ -239,10 +275,10 @@ public class DashboardLinesTests
         Assert.True(panne.Stopped);
         Assert.Equal("En panne", panne.StateText);
 
-        // No stop known and no data: still "Pas de données".
+        // No stop known and no data: « Sans données », as on every screen.
         var nothing = off with { Stop = null };
         Assert.True(nothing.Offline);
-        Assert.Equal("Pas de données", nothing.StateText);
+        Assert.Equal("Sans données", nothing.StateText);
         // A stop with no cause yet stays "à l'arrêt".
         var stopped = new MachineHeader("PL01", "STV 5 PL", "Pate longue", true, false, null, new OngoingStop { MachineId = "PL01", Start = DateTime.Now }, null);
         Assert.True(stopped.Stopped);

@@ -1,5 +1,6 @@
 @page "/production/tableau-de-bord"
 @inherits SpigaPage
+@inject IJSRuntime JS
 @inject DashboardDeckService Deck
 @inject ScreenDocumentService Documents
 @inject IDesktopBridge Desktop
@@ -26,7 +27,11 @@ else
         <div class="head">
             <div>
                 <span class="pre">Production</span><h1>Tableau de bord détaillé</h1>
-                <p>@(_slides.Count == 0 ? "" : $"{_index + 1} / {_slides.Count} · {LabelOf(_slides[_index])}")</p>
+                <p>@(_slides.Count == 0 ? "" : $"{ShownIndex + 1} / {_slides.Count} · {LabelOf(_slides[ShownIndex])}")@(ShownIndex != _index && _slides.Count > 0 ? $" · chargement de « {LabelOf(_slides[_index])} »…" : "")</p>
+                @if (_lastData != null)
+                {
+                    <span class="page-live"><DataAge Last="_lastData" Now="Deck.Now" /></span>
+                }
             </div>
             <div class="head-tools">
                 <button type="button" class="bar" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
@@ -42,7 +47,9 @@ else
             </div>
         </div>
 
-        <div class="filters">
+        @* On a phone the filters are folded behind this button. *@
+        <button type="button" class="bar dk-filters-toggle" aria-expanded="@_filtersOpen" @onclick="() => _filtersOpen = !_filtersOpen">Période et filtres@(ActiveFilters.Count() is var on and > 0 ? $" ({on})" : "") @(_filtersOpen ? "▴" : "▾")</button>
+        <div class="filters dk-filters @(_filtersOpen ? "open" : "")">
             <div class="f">
                 <span>Période</span>
                 <div class="segs" role="group" aria-label="Période">
@@ -54,8 +61,8 @@ else
                 @if (_period == DashboardPeriod.Custom)
                 {
                     <div class="q-inline">
-                        <input type="date" aria-label="Du" value="@_from.ToString("yyyy-MM-dd")" @onchange="e => SetDatesAsync(e, true)" />
-                        <input type="date" aria-label="Au" value="@_to.ToString("yyyy-MM-dd")" @onchange="e => SetDatesAsync(e, false)" />
+                        <input type="date" aria-label="Du" max="@PeriodRanges.ProductionDay(Deck.Now).ToString("yyyy-MM-dd")" value="@_from.ToString("yyyy-MM-dd")" @onchange="e => SetDatesAsync(e, true)" />
+                        <input type="date" aria-label="Au" max="@PeriodRanges.ProductionDay(Deck.Now).ToString("yyyy-MM-dd")" value="@_to.ToString("yyyy-MM-dd")" @onchange="e => SetDatesAsync(e, false)" />
                     </div>
                 }
             </div>
@@ -85,8 +92,8 @@ else
             }
             <div class="f">
                 <span>Machines</span>
-                <details class="pb-lines">
-                    <summary class="bar small">@MachinesLabel ▾</summary>
+                <details class="pb-lines" open="@_machinesOpen" @onkeydown="CloseMachines">
+                    <summary class="bar small" @onclick="() => _machinesOpen = !_machinesOpen" @onclick:preventDefault="true">@MachinesLabel ▾</summary>
                     <div class="pb-lines-pop card">
                         <div class="pb-lines-all"><button type="button" class="link" @onclick="AllMachinesAsync">Toutes</button></div>
                         @foreach (var m in SectorMachines)
@@ -134,12 +141,20 @@ else
                     }
                 </select>
             </div>
-            <span class="sp"></span>
-            @if (!Filter.IsEmpty || _period != DashboardPeriod.Day)
-            {
-                <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
-            }
         </div>
+
+        @* What is filtered, each removed in one click; also there when the
+           filters are folded (phone). *@
+        @if (ActiveFilters.ToList() is { Count: > 0 } active)
+        {
+            <div class="dk-active" role="group" aria-label="Filtres actifs">
+                @foreach (var (label, remove) in active)
+                {
+                    <button type="button" class="chip acc" @key="label" title="Retirer ce filtre" aria-label="@($"Retirer le filtre {label}")" @onclick="() => RemoveFilterAsync(remove)">@label <span aria-hidden="true">×</span></button>
+                }
+                <button type="button" class="link" @onclick="ResetAsync">Réinitialiser</button>
+            </div>
+        }
 
         <div class="dk-nav">
             <button type="button" class="bar small" title="Diapositive précédente" aria-label="Précédente" @onclick="() => StepAsync(-1)" disabled="@(_slides.Count == 0)">‹</button>
@@ -148,6 +163,17 @@ else
             <div class="dk-timer" title="@(_paused ? "Rotation en pause" : $"Diapositive suivante dans {Math.Max(0, (int)Math.Ceiling(_seconds - Math.Max(0, _elapsed)))} s")">
                 <i style="width:@((_seconds <= 0 ? 0 : Math.Clamp(_elapsed / _seconds * 100, 0, 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i>
             </div>
+            <select class="input dk-goto" aria-label="Aller à une diapositive" value="@(_slides.Count == 0 ? "" : _slides[_index].Key)" @onchange="GoToAsync" disabled="@(_slides.Count == 0)">
+                @foreach (var group in SlideGroups)
+                {
+                    <optgroup label="@group.Name">
+                        @foreach (var slide in group.Slides)
+                        {
+                            <option value="@slide.Key">@LabelOf(slide)</option>
+                        }
+                    </optgroup>
+                }
+            </select>
             <div class="dk-dots">
                 @for (var i = 0; i < _slides.Count; i++)
                 {
@@ -164,14 +190,28 @@ else
             <div class="dk-timer"><i style="width:@((_seconds <= 0 ? 0 : Math.Clamp(_elapsed / _seconds * 100, 0, 100)).ToString("0.#", CultureInfo.InvariantCulture))%"></i></div>
             @if (_paused)
             {
-                <span class="tv-paused" title="Télécommande : OK ou ⏯ pour reprendre">⏸ Pause</span>
+                <span class="tv-paused" title="@(InKiosk ? "" : "Télécommande : OK ou ⏯ pour reprendre")">⏸ Pause</span>
             }
-            <span class="tv-title">@(_slides.Count == 0 ? "" : LabelOf(_slides[_index]))</span>
+            <span class="tv-title">@(_slides.Count == 0 ? "" : LabelOf(_slides[ShownIndex]))</span>
+            @if (_lastData != null)
+            {
+                <DataAge Last="_lastData" Now="Deck.Now" />
+            }
             @if (_shiftLabel.Length > 0)
             {
                 <span class="tv-shift @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges"><span class="dot"></span>@_shiftLabel</span>
             }
             <span class="tv-clock">@Deck.Now.ToString("dd/MM/yyyy  HH:mm")</span>
+            <div class="tv-tools">
+            @if (InKiosk && ScreenKind == "kiosk")
+            {
+                @* The kiosk has a mouse or a touch screen: the same as the remote control's keys. *@
+                <span class="tv-steps" role="group" aria-label="Diapositives">
+                    <button type="button" class="bar" title="Diapositive précédente (◀)" aria-label="Diapositive précédente" @onclick="() => StepAsync(-1)" disabled="@(_slides.Count == 0)">‹</button>
+                    <button type="button" class="bar" title="@(_paused ? "Reprendre la rotation (Espace)" : "Mettre la rotation en pause (Espace)")" aria-label="@(_paused ? "Reprendre la rotation" : "Mettre la rotation en pause")" @onclick="TogglePause" disabled="@(_slides.Count == 0)">@(_paused ? "▶" : "⏸")</button>
+                    <button type="button" class="bar" title="Diapositive suivante (▶)" aria-label="Diapositive suivante" @onclick="() => StepAsync(1)" disabled="@(_slides.Count == 0)">›</button>
+                </span>
+            }
             <button type="button" class="bar small" title="Diapositives affichées, ordre et durées" @onclick="OpenPicker">@Icons.Svg("a-valider")@SlidesLabel@(_chosenOut > 0 ? $" ({_chosen}/{_chosen + _chosenOut})" : "")</button>
             @if (CanEditDocument)
             {
@@ -186,37 +226,71 @@ else
             {
                 <a class="bar small" href="production/tableau-de-bord">Quitter l'écran TV</a>
             }
-        </div>
-    }
-
-    <Flash Error="@Error" Info="@Info" />
-
-    @if (_documentOpen)
-    {
-        <div class="emp-modal" @onclick="() => _documentOpen = false">
-            <div class="sp-pick doc-pick" @onclick:stopPropagation="true" role="dialog" aria-modal="true" aria-label="Document des écrans">
-                <div class="sp-pick-head">
-                    <div>
-                        <h2>Document des écrans</h2>
-                        <p>Pour tous les écrans : tableau de bord web et écran TV.</p>
-                    </div>
-                    <button type="button" class="bar small" @onclick="() => _documentOpen = false" aria-label="Fermer">✕</button>
-                </div>
-                <ScreenDocumentPanel OnChanged="DocumentChangedAsync" />
             </div>
         </div>
     }
 
+    <Flash Error="@Error" />
+
+    @* The production database does not answer: said, with the time of the
+       figures left on screen, and tried again by itself (a wall screen has
+       nobody to reload it). *@
+    @if (_downSince is { } down)
+    {
+        <div class="notice error dk-down" role="alert">
+            <span><b>Base de production injoignable depuis @down.ToString("HH:mm").</b> @(_content != null ? $"Chiffres de {_loadedAt:HH:mm}, non actualisés. " : "")Nouvel essai automatique toutes les @((int)RetryEvery.TotalSeconds) s.</span>
+            @if (!Tv)
+            {
+                <button type="button" class="bar small" disabled="@_loading" @onclick="RetryNowAsync">Réessayer</button>
+            }
+        </div>
+    }
+    @* The stop alert as a thin band (Paramètres > Affichage): in the page, not
+       over the slide, for as long as a stop has no cause. *@
+    @if (AlertAsBand && _alert is { Count: > 0 } band && !_picking)
+    {
+        <div class="dk-band" role="status">
+            <span class="dk-band-text"><b>@(band.Count == 1 ? "Arrêt sans cause" : $"{band.Count} arrêts sans cause")</b> @BandText(band)</span>
+            <button type="button" class="dk-alert-close" aria-label="Fermer" title="Fermer, jusqu'au prochain arrêt ou 30 min" @onclick="CloseBand">×</button>
+        </div>
+    }
+    @if (_canEditNote && !Tv)
+    {
+        <div class="dk-note edit" role="note">
+            <textarea id="dk-note" rows="1" maxlength="@ScreenNote.MaxLength" aria-label="Note des écrans" placeholder="Note pour tous les écrans (consigne, information…)"
+                      value="@_noteDraft" @oninput="NoteTyped"></textarea>
+            @if (_noteEditing || _noteStatus.Length > 0)
+            {
+                <span class="dk-note-status" role="status">@(_noteEditing ? NoteHint : _noteStatus)</span>
+            }
+            <button type="button" class="bar small" disabled="@(!_noteEditing || _noteDraft == _note)" @onclick="SaveNoteAsync">Enregistrer</button>
+        </div>
+    }
+
+    <Dialog Open="_documentOpen" Title="Document des écrans" Size="large" OnClose="() => _documentOpen = false">
+        <p class="nd">Pour tous les écrans : tableau de bord web et écran TV.</p>
+        <ScreenDocumentPanel OnChanged="DocumentChangedAsync" />
+    </Dialog>
+
     @if (_picking)
     {
-        <SlidePicker Machines="_offered" Lines="Deck.Lines" DeckFor="m => Deck.Deck(m, new DashboardFilter(), _hasDocument, m.Count < _offered.Count)" Choice="_choice"
+        <SlidePicker Machines="_offered" Lines="Deck.Lines" DeckFor="m => Deck.Deck(m, new DashboardFilter(), _hasDocument, _narrowed || m.Count < _offered.Count)" Choice="_choice"
                      LabelOf="(s, narrowed) => WebDeck.Label(s, NameOf, Deck.Lines, narrowed)" PlantSeconds="Deck.SecondsFor" Screen="Session.IsScreen"
                      Error="@_pickError" OnSave="SaveSlidesAsync" OnClose="() => _picking = false" />
     }
 
     @if (_slides.Count == 0 && !_loading)
     {
-        <div class="card"><p class="empty">@(_chosenOut > 0 && _all.Count > 0 ? "Aucune de vos diapositives pour ces filtres." : "Aucune diapositive pour ces filtres.")</p></div>
+        if (_downSince == null && _started)
+        {
+            <div class="card dk-none">
+                <p class="empty">@(_chosenOut > 0 && _all.Count > 0 ? "Aucune de vos diapositives pour ces filtres." : "Aucune diapositive pour ces filtres.")</p>
+                @if (!Tv && !Filter.IsEmpty || _unticked.Count > 0)
+                {
+                    <button type="button" class="bar" @onclick="ResetAsync">Réinitialiser les filtres</button>
+                }
+            </div>
+        }
     }
     else if (_content == null)
     {
@@ -227,7 +301,7 @@ else
     }
     else
     {
-        <div class="stats-body dk-slide @(_loading ? "stale" : "")" aria-busy="@_loading" @key="_contentKey">
+        <div class="stats-body dk-slide @(_loading ? "stale" : "") @(FiguresOld ? "dk-old" : "")" aria-busy="@_loading" @key="_contentKey">
             @switch (_content)
             {
                 case MachineSlide machine:
@@ -237,13 +311,13 @@ else
                     <SynthesisSlideView Slide="synthesis" OnPeriod="SetSynthesisPeriodAsync" />
                     break;
                 case StatusSlide status:
-                    <StatusSlideView Slide="status" />
+                    <StatusSlideView Slide="status" OnOpen="Tv ? default : EventCallback.Factory.Create<string>(this, OpenSlideAsync)" />
                     break;
                 case LineSlide line:
                     <LineSlideView Slide="line" />
                     break;
                 case PlantSlide plant:
-                    <PlantSlideView Slide="plant" />
+                    <PlantSlideView Slide="plant" OnOpen="Tv ? default : EventCallback.Factory.Create<string>(this, OpenSlideAsync)" />
                     break;
                 case DocumentSlide document:
                     <DocumentSlideView Slide="document" />
@@ -253,24 +327,16 @@ else
     }
 
     @* The note of the screens (kiosk: the yellow sticky note bar): the same
-       text on every dashboard and TV screen, never rotated away, held at
-       the bottom of the screen as on the kiosk. *@
-    @if (_canEditNote && !Tv || !string.IsNullOrWhiteSpace(_note))
+       text on every dashboard and TV screen, never rotated away, held at the
+       bottom of the screen. Who may write it has it above the slide instead. *@
+    @if ((Tv || !_canEditNote) && !string.IsNullOrWhiteSpace(_note))
     {
+        var pages = Tv ? ScreenNote.Pages(_note) : new[] { _note };
         <div class="dk-note" role="note">
-            @if (_canEditNote && !Tv)
+            <p>@pages[_notePage % pages.Count]</p>
+            @if (pages.Count > 1)
             {
-                <textarea id="dk-note" rows="1" maxlength="1000" aria-label="Note des écrans" placeholder="Note pour tous les écrans (consigne, information…)"
-                          value="@_noteDraft" @oninput="NoteTyped"></textarea>
-                @if (_noteStatus.Length > 0)
-                {
-                    <span class="dk-note-status">@_noteStatus</span>
-                }
-                <button type="button" class="bar small" disabled="@(!_noteEditing || _noteDraft == _note)" @onclick="SaveNoteAsync">Enregistrer</button>
-            }
-            else
-            {
-                <p>@_note</p>
+                <span class="dk-note-status">@(_notePage % pages.Count + 1) / @pages.Count</span>
             }
         </div>
     }
@@ -278,7 +344,7 @@ else
     @* Stop pop-up (kiosk: StopAlertPopup): the lines stopped with no cause
        yet. Comes up when a new one appears, then as a reminder every 30 min
        while any is left, and goes away after 20 s or a click. *@
-    @if (_alert is { Count: > 0 } alert && !_picking)
+    @if (!AlertAsBand && _alert is { Count: > 0 } alert && !_picking)
     {
         <div class="dk-alert" role="alert" @onclick="DismissAlert">
             <div class="dk-alert-head">
@@ -325,7 +391,7 @@ else
     private static readonly (DashboardPeriod Period, string Label)[] Periods =
     {
         (DashboardPeriod.Day, "Aujourd'hui"), (DashboardPeriod.PreviousShift, "Poste préc."), (DashboardPeriod.Yesterday, "Hier"),
-        (DashboardPeriod.Week, "Semaine"), (DashboardPeriod.Month, "Mois"), (DashboardPeriod.ThreeMonths, "3 mois"), (DashboardPeriod.Custom, "Dates…"),
+        (DashboardPeriod.Week, "Cette semaine"), (DashboardPeriod.Month, "Mois"), (DashboardPeriod.ThreeMonths, "3 mois"), (DashboardPeriod.Custom, "Dates…"),
     };
 
     private DashboardPeriod _period = DashboardPeriod.Day;
@@ -353,6 +419,72 @@ else
     private DateTime _lastAlert = DateTime.MinValue;
     private readonly HashSet<string> _alerted = new();
     private int _sideTicks;
+
+    // The production database: since when it does not answer, and when to try
+    // again. _started = the machines were read once.
+    private static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(30);
+    private DateTime? _downSince;
+    private DateTime _nextTry;
+    private bool _started;
+    private bool _filtersOpen;
+    private bool _machinesOpen;
+
+    // The newest snapshot of the machines on the slide shown.
+    private DateTime? _lastData;
+    // Figures that include the present moment while nothing is written any more.
+    private bool FiguresOld => _lastData is { } last && DataAgeText.Of(last, Deck.Now) is DataFreshness.Stopped or DataFreshness.None && _content is not DocumentSlide
+                               && (_content is StatusSlide or SynthesisSlide or PlantSlide { Cumulative: true } || IncludesNow);
+    private bool IncludesNow => _period switch
+    {
+        DashboardPeriod.PreviousShift or DashboardPeriod.Yesterday => false,
+        DashboardPeriod.Custom => PeriodRanges.Get(_period, Deck.Now, _from, _to).To > Deck.Now,
+        _ => true,
+    };
+
+    // The slide on screen: the one before while the next is read.
+    private int ShownIndex => _content != null && _slides.FindIndex(s => s.Key == _contentKey) is var i and >= 0 ? i : _index;
+
+    private void CloseMachines(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _machinesOpen = false;
+    }
+
+    // The filters chosen, in words, and what removes each one alone. The team
+    // of a team-bound account is not one: it cannot be removed.
+    private IEnumerable<(string Label, Func<Task> Remove)> ActiveFilters
+    {
+        get
+        {
+            if (_period != DashboardPeriod.Day)
+                yield return (_period != DashboardPeriod.Custom ? Periods.First(p => p.Period == _period).Label
+                    : _from == _to ? $"Le {_from:dd/MM/yyyy}" : $"Du {_from:dd/MM/yyyy} au {_to:dd/MM/yyyy}", () => SetPeriodAsync(DashboardPeriod.Day));
+            if (_sector != null)
+                yield return ($"Secteur {Machine.SectorLabel(_sector)}", () => { _sector = null; return ApplyAsync(); });
+            if (_line != null)
+                yield return ($"Ligne {_line}", () => { _line = null; return ApplyAsync(); });
+            if (_unticked.Count > 0)
+                yield return (MachinesLabel switch { "Aucune" => "Aucune machine", var m when m.EndsWith(" machines") => m, var m => $"Machines : {m}" }, AllMachinesAsync);
+            if (_shift is { } shift)
+                yield return ($"Poste {Shifts.Label(shift)}", () => SetShiftAsync(null));
+            if (_team != null)
+                yield return (_team, () => { _team = null; return ShowAsync(); });
+            if (_weight is { } weight)
+                yield return ($"{weight.ToString("0.##", Fmt.French)} g", () => { _weight = null; return ShowAsync(); });
+        }
+    }
+
+    // The slide list by line, for « Aller à ».
+    private IEnumerable<(string Name, IEnumerable<SlideDescriptor> Slides)> SlideGroups => _slides
+        .GroupBy(s => s switch
+        {
+            LineSlideDescriptor l => SpigaDashboards.App.Models.DashboardLine.LabelOf(l.Line),
+            MachineSlideDescriptor m when WebDeck.LineOf(Deck.Lines, m.MachineId) is { } line => line.Label,
+            MachineSlideDescriptor => "Autres machines",
+            LineSynthesisSlideDescriptor => "Synthèses",
+            _ => _narrowed ? "Vos machines" : "Usine",
+        })
+        .Select(g => (g.Key, (IEnumerable<SlideDescriptor>)g));
 
     // The team on shift (TV bar); a change is announced (the chip pops and glows).
     private string _shiftLabel = "";
@@ -405,17 +537,21 @@ else
     private CancellationTokenSource? _life;
     private DateTime _loadedAt;
 
-    // Sectors of the lines (a machine counts in its line's sector), then
-    // those of the machines in no line.
-    private IEnumerable<string> Sectors => _machines.Select(m => WebDeck.SectorOf(Deck.Lines, m)).Distinct()
+    // The sectors of the machines, as on every other screen (RIC1 is « Pâte »,
+    // though its line is one of Pâte courte).
+    private IEnumerable<string> Sectors => _machines.Select(m => m.Sector).Distinct()
         .OrderBy(s => Array.IndexOf(SlideDeck.SectorOrder, s) is var i && i < 0 ? int.MaxValue : i);
 
     private List<SpigaDashboards.App.Models.DashboardLine> SectorLines
-        => Deck.Lines.Where(l => (_sector == null || l.Sector == _sector)
-                                 && (l.PlannedMachines.Count > 0 && !_narrowed || _machines.Any(m => l.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))))
-            .ToList();
+        => Deck.Lines.Where(l =>
+            {
+                var own = _machines.Where(m => l.MachineIds.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase)).ToList();
+                // Without a connected machine yet: listed under the line's sector.
+                return own.Count == 0 ? l.PlannedMachines.Count > 0 && !_narrowed && (_sector == null || l.Sector == _sector)
+                    : _sector == null || own.Any(m => m.Sector == _sector);
+            }).ToList();
 
-    private IEnumerable<Machine> SectorMachines => _machines.Where(m => (_sector == null || WebDeck.SectorOf(Deck.Lines, m) == _sector)
+    private IEnumerable<Machine> SectorMachines => _machines.Where(m => (_sector == null || m.Sector == _sector)
                                                                        && (_line == null || WebDeck.LineOf(Deck.Lines, m.MachineId)?.Name == _line));
 
     // Sector, line and machine boxes narrow the machines: they go to the
@@ -451,7 +587,8 @@ else
         var machines = _choice.MachinesOf(_offered);
         var changed = !machines.Select(m => m.MachineId).SequenceEqual(_machines.Select(m => m.MachineId));
         _machines = machines;
-        _narrowed = machines.Count < _offered.Count;
+        // An account limited to some machines sees no « usine » either.
+        _narrowed = machines.Count < _offered.Count || Session.Actor is { } actor && !actor.CanEverywhere(DashboardDeckService.Permission);
         return changed;
     }
 
@@ -469,19 +606,56 @@ else
     {
         if (!Allowed)
             return;
-        var today = Deck.Now.Date;
+        var today = PeriodRanges.ProductionDay(Deck.Now);
         (_from, _to) = (today.AddDays(-7), today);
-        await Run(async () => _offered = await Deck.MachinesAsync(Actor));
-        await ReadDocumentAsync();
-        await ReadChoiceAsync();
-        ApplyMachines();
-        Rebuild();
         _canEditNote = DashboardDeckService.CanEditNote(Actor);
-        await RefreshSideAsync();
         _life = new CancellationTokenSource();
         _ = TickAsync(_life.Token);
+        await StartAsync();
+    }
+
+    private bool _starting;
+
+    // The machines, the deck and the first slide; again every RetryEvery until
+    // the production database answers (a TV switched on before the server).
+    private async Task StartAsync()
+    {
+        if (_starting || Session.Actor == null)
+            return;
+        _starting = true;
+        try
+        {
+            var actor = Actor;
+            _offered = await Task.Run(() => Deck.MachinesAsync(actor));
+            await ReadDocumentAsync();
+            await ReadChoiceAsync();
+            ApplyMachines();
+            Rebuild();
+            _started = true;
+            _downSince = null;
+            await RefreshSideAsync();
+        }
+        catch (Exception ex)
+        {
+            Unreachable(ex);
+            return;
+        }
+        finally
+        {
+            _starting = false;
+        }
         await ShowAsync();
     }
+
+    private void Unreachable(Exception ex)
+    {
+        if (_downSince == null)
+            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), base de production : " + ex);
+        _downSince ??= Deck.Now;
+        _nextTry = Deck.Now + RetryEvery;
+    }
+
+    private Task RetryNowAsync() => _started ? ShowAsync(keepTimer: true) : StartAsync();
 
     // Écran TV: the remote control's keys (spigaTvKeys, spiga-tv.js).
     private DotNetObjectReference<ClassicDashboard>? _keys;
@@ -550,7 +724,10 @@ else
         _all = Deck.Deck(_machines, new DashboardFilter(), _hasDocument, _narrowed);
         _chosen = _choice.Apply(_all, _all).Count;
         _chosenOut = _all.Count - _chosen;
-        _slides = SectorMachines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>()
+        var machines = SectorMachines.ToList();
+        _slides = machines.Count > 0 && machines.All(m => _unticked.Contains(m.MachineId)) ? new List<SlideDescriptor>()
+            // A line whose machines are not connected yet: its own slide says so.
+            : machines.Count == 0 ? _all.Where(s => s is LineSlideDescriptor l && l.Line == _line).ToList()
             : _choice.Apply(Deck.Deck(_machines, Filter, _hasDocument, _narrowed), _all);
         _index = Math.Max(0, _slides.FindIndex(s => s.Key == key));
     }
@@ -566,10 +743,20 @@ else
             {
                 await InvokeAsync(async () =>
                 {
+                    // Nothing is read behind the lock; read at once after it.
+                    if (Session.Actor == null || Session.IsLocked)
+                        return;
+                    if (!_started)
+                    {
+                        if (Deck.Now >= _nextTry)
+                            await StartAsync();
+                        StateHasChanged();
+                        return;
+                    }
                     // Out of the way of the slide list; shown its full time once closed.
                     if (_picking)
                         _alertSince = Deck.Now;
-                    if (_alert != null && Deck.Now - _alertSince >= AlertShown)
+                    if (_alert != null && !AlertAsBand && Deck.Now - _alertSince >= AlertShown)
                         DismissAlert();
                     if (Tv)
                         ReadShift();
@@ -587,8 +774,18 @@ else
                         if (Tv)
                             await Session.KeepAwakeAsync();
                     }
+                    NextNotePage();
                     if (_slides.Count == 0 || _loading)
                     {
+                        StateHasChanged();
+                        return;
+                    }
+                    // Database down: the slide stays, with its time, and the
+                    // rotation goes on when the read works again.
+                    if (_downSince != null)
+                    {
+                        if (Deck.Now >= _nextTry)
+                            await ShowAsync(keepTimer: true);
                         StateHasChanged();
                         return;
                     }
@@ -614,18 +811,34 @@ else
                 });
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
         }
+        catch (Exception ex)
+        {
+            // Whatever failed in one second must not stop the rotation of a
+            // wall screen for good.
+            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), rotation : " + ex);
+            _ = TickAsync(stop);
+        }
     }
+
+    // What the figures on screen were read for (a failed read keeps them only
+    // while they still answer the filters chosen).
+    private string? _contentFor;
+    private string AskedFor => $"{_period}|{_from:O}|{_to:O}|{Filter.CacheKey}|{_synthesisPeriod}|{_narrowed}";
 
     private async Task ShowAsync(bool keepTimer = false)
     {
         if (_slides.Count == 0)
         {
             _content = null;
+            _lastData = null;
             return;
         }
+        if (Session.Actor == null || Session.IsLocked)
+            return;
+        var asked = AskedFor;
         var version = ++_version;
         _reading?.Cancel();
         _reading?.Dispose();
@@ -648,7 +861,7 @@ else
             List<(SpigaDashboards.App.Models.DashboardLine, IReadOnlyList<Machine>)> PlantLines(IEnumerable<string> names)
                 => names.Select(Deck.Line).OfType<SpigaDashboards.App.Models.DashboardLine>()
                     .Select(l => (l, (IReadOnlyList<Machine>)Of(l.MachineIds.Where(id => filter.MachineIds.Count == 0 || filter.MachineIds.Contains(id))))).ToList();
-            var ok = await Run(async () => content = await Task.Run(async () => slide switch
+            content = await Task.Run(async () => slide switch
             {
                 MachineSlideDescriptor ms when machines.FirstOrDefault(m => m.MachineId == ms.MachineId) is { } machine
                     => await Deck.MachineAsync(actor, machine, period, from, to, filter, cancel) with { Line = Deck.TagOf(machine.MachineId) },
@@ -661,9 +874,20 @@ else
                 PlantMonthSlideDescriptor pm => await Deck.PlantAsync(actor, PlantLines(pm.Lines), period, from, to, filter, cancel, cumulative: true, selection: narrowed),
                 DocumentSlideDescriptor => await Documents.CurrentAsync(cancel),
                 _ => (object?)null,
-            }, cancel));
-            if (version != _version || !ok)
+            }, cancel);
+            if (version != _version)
                 return;
+            _downSince = null;
+            _contentFor = asked;
+            _lastData = content switch
+            {
+                MachineSlide m => m.Header.LastData,
+                StatusSlide s => s.Counts.LastData,
+                LineSlide l => l.Counts.LastData,
+                PlantSlide p => p.Counts.LastData,
+                SynthesisSlide s => s.LastData,
+                _ => null,
+            };
             _content = content;
             _contentKey = slide.Key;
             // Its time starts now: a timer tick held up by the read comes at once.
@@ -674,13 +898,20 @@ else
         catch (OperationCanceledException)
         {
         }
+        catch (Exception) when (version != _version || Session.Actor == null)
+        {
+        }
+        catch (Exception ex) when (ex is RuleViolationException or AccessDeniedException)
+        {
+            Error = ex.Message;
+        }
         catch (Exception ex)
         {
-            if (version == _version)
-            {
-                SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web) : " + ex);
-                Error = "Diapositive indisponible : " + ex.Message;
-            }
+            Unreachable(ex);
+            if (_contentFor != asked)
+                _content = null;
+            else
+                _index = ShownIndex; // the title stays the one of the figures shown
         }
         finally
         {
@@ -708,6 +939,12 @@ else
         _index = ((_index + count) % _slides.Count + _slides.Count) % _slides.Count;
         return ShowAsync();
     }
+
+    private Task GoToAsync(ChangeEventArgs e) => OpenSlideAsync(e.Value as string ?? "");
+
+    // A slide by its key (« Aller à », a machine or a line clicked on a slide).
+    private Task OpenSlideAsync(string key)
+        => _slides.FindIndex(s => s.Key == key) is var i and >= 0 ? GoAsync(i) : Task.CompletedTask;
 
     private Task GoAsync(int index)
     {
@@ -792,8 +1029,7 @@ else
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Tableau de bord (web), choix des diapositives : " + ex);
-            _pickError = "Choix non enregistré : " + ex.Message;
+            _pickError = PlainError.Of(ex, "Choix non enregistré");
             return;
         }
         _picking = false;
@@ -836,6 +1072,9 @@ else
                 _alert = open;
                 _alertSince = _lastAlert = Deck.Now;
             }
+            // The band stays: its stops and durations follow.
+            else if (AlertAsBand && _alert != null)
+                _alert = open;
         }
         catch (Exception ex)
         {
@@ -844,6 +1083,21 @@ else
     }
 
     private void DismissAlert() => _alert = null;
+
+    private bool AlertAsBand => Deck.Settings.WebStopAlert == SpigaDashboards.App.Models.StopAlertDisplay.Band;
+
+    private void CloseBand()
+    {
+        DismissAlert();
+        _lastAlert = Deck.Now; // the reminder counts from here
+    }
+
+    // « Peseuse CC01, 12 min · Peseuse PC02, 1 h 05 · + 2 autres »: the longest first.
+    private const int BandStops = 3;
+
+    private string BandText(List<SpigaDashboards.App.Models.OngoingStop> stops)
+        => string.Join(" · ", stops.Take(BandStops).Select(s => $"{NameOf(s.MachineId)}, {s.DurationText}"))
+           + (stops.Count - BandStops is var more and > 0 ? $" · + {Spiga.Core.Plural.Of(more, "autre", "autres")}" : "");
 
     // The document of the screens (PDF, image or text, ScreenDocumentService)
     // adds the document slide to the deck. « Document »: imported from here
@@ -875,8 +1129,25 @@ else
     private void NoteTyped(ChangeEventArgs e)
     {
         _noteDraft = e.Value as string ?? "";
-        _noteEditing = true;
+        _noteEditing = _noteDraft != (_note ?? "");
+        Dirty = _noteEditing; // leaving the page asks first
         _noteStatus = "";
+    }
+
+    // Under the note being typed: what is left, and how a TV will show it.
+    private string NoteHint
+        => $"{_noteDraft.Length} / {ScreenNote.MaxLength}" + (ScreenNote.Pages(_noteDraft).Count is var n and > 1 ? $" · en {n} parties sur les écrans TV" : "");
+
+    // A note too long for the two lines of a TV is shown one part after the other.
+    private const int NotePageSeconds = 8;
+    private int _notePage, _noteTicks;
+
+    private void NextNotePage()
+    {
+        if (++_noteTicks < NotePageSeconds)
+            return;
+        _noteTicks = 0;
+        _notePage++;
     }
 
     private async Task SaveNoteAsync()
@@ -890,6 +1161,7 @@ else
             _note = text.Trim();
             _noteDraft = _note;
             _noteEditing = false;
+            Dirty = false;
             _noteStatus = "Enregistré.";
         }
     }
@@ -919,10 +1191,12 @@ else
     {
         if (!DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
             return Task.CompletedTask;
-        if (start)
-            _from = d.Date;
-        else
-            _to = d.Date;
+        // A year still being typed, a day to come: never searched.
+        if (d.Year < 2000)
+            return Task.CompletedTask;
+        var dates = new Period(PeriodKind.Custom, _from, _to);
+        dates = start ? dates.WithFrom(d, Deck.Now) : dates.WithTo(d, Deck.Now);
+        (_from, _to) = (dates.CustomFrom, dates.CustomTo);
         return ShowAsync();
     }
 
@@ -972,6 +1246,15 @@ else
     {
         _weight = double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : null;
         return ShowAsync();
+    }
+
+    // The button goes away with its filter: the keyboard goes on from the next
+    // one, or from the first filter when none is left.
+    private async Task RemoveFilterAsync(Func<Task> remove)
+    {
+        await remove();
+        StateHasChanged();
+        await FieldError.FocusAsync(JS, ActiveFilters.Any() ? ".dk-active button" : ".dk-active button, .filters button, main button");
     }
 
     private Task ResetAsync()

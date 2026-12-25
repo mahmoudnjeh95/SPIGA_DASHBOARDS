@@ -31,12 +31,15 @@ test.describe('access control', () => {
     await page.click('button:has-text("Nouvel utilisateur")');
     await page.fill('#u-login', OPERATOR.login.toUpperCase());
     await page.fill('#u-name', 'Doublon');
-    await page.selectOption('#a0-role', { label: 'Opérateur de saisie' });
-    await page.selectOption('#a0-team', { index: 1 });
-    await page.click('button[type=submit]:has-text("Créer le compte")');
+    await page.click('button[type=submit]:has-text("Continuer")');
     await expect(page.locator('.notice.error').first()).toContainText('déjà utilisé');
+    // Said beside the field too, and the step is not left.
+    await expect(page.locator('#u-login[aria-invalid=true]')).toBeFocused();
+    await expect(page.locator('#a0-role')).toHaveCount(0);
     // Leaving the page and coming back: the temporary password is gone.
+    // The refused account is still typed: the page asks first.
     await page.click('nav a.nav[href=""]');
+    await page.click('dialog[open] button:has-text("Quitter sans enregistrer")');
     await page.click('nav a.nav[href="admin/acces"]');
     await expect(page.locator('.notice.info .secret')).toHaveCount(0);
   });
@@ -49,9 +52,12 @@ test.describe('access control', () => {
     await page.click('button:has-text("Nouvel utilisateur")');
     await page.fill('#u-login', 'e2e.noteam');
     await page.fill('#u-name', 'Sans équipe');
+    await page.click('button[type=submit]:has-text("Continuer")');
     await page.selectOption('#a0-role', { label: 'Opérateur de saisie' });
-    await page.click('button[type=submit]:has-text("Créer le compte")');
+    await page.click('button[type=submit]:has-text("Continuer")');
     await expect(page.locator('.notice.error').first()).toContainText('équipe');
+    await expect(page.locator('#a0-team[aria-invalid=true]')).toBeVisible();
+    await expect(page.locator('button:has-text("Créer le compte")')).toHaveCount(0);
   });
 
   test('first sign-in forces a new password, with the policy checked', async ({ page }) => {
@@ -136,7 +142,8 @@ test.describe('access control', () => {
     await admin.locator('tr', { hasText: OPERATOR.login }).locator('button').first().click();
     await admin.locator('label.check:has-text("Compte actif") input').uncheck();
     await admin.click('button[type=submit]:has-text("Enregistrer")');
-    await expect(admin.locator('.notice').first()).toBeVisible();
+    await admin.click('dialog[open] button:has-text("Désactiver")');
+    await expect(admin.locator('.toast.ok')).toBeVisible();
 
     // Next navigation of the operator: signed out.
     await page.click('nav a.nav[href="production/dechets"]');

@@ -28,28 +28,34 @@ public sealed class AttentionRules
     public const int MaxCount = 60;
     public const int MaxWindowPostes = 60;
     public const int MaxWindowDays = 90;
+    public const int MaxTolerance = 480;
+
+    // 0 is accepted only where it means something: no minimum production, no
+    // tolerance, any gap under the target.
+    public static readonly RuleField OfflineField = new("Machine déconnectée, durée sans donnée", 1, MaxMinutes, "minutes");
+    public static readonly RuleField StopField = new("Machine à l'arrêt, durée de l'arrêt", 1, MaxMinutes, "minutes");
+    // Empty = the red band of the dashboard.
+    public static readonly RuleField TrsPointsField = new("TRS trop bas, points sous la cible", 0, 100, "points", Whole: false, Optional: true);
+    public static readonly RuleField TrsBagsField = new("TRS trop bas, production minimale", 0, 1_000_000, "sacs");
+    public static readonly RuleField TrsListedField = new("TRS trop bas, machines listées", 1, MaxListed, "machines");
+
+    public static RuleField ToleranceField(string rule) => new($"{rule}, tolérance", 0, MaxTolerance, "minutes");
+    public static RuleField CountField(string rule) => new($"{rule}, nombre de fois", 1, MaxCount);
+    public static RuleField WindowField(string rule, WindowUnit unit) => unit == WindowUnit.Postes
+        ? new($"{rule}, période", 1, MaxWindowPostes, "postes")
+        : new($"{rule}, période", 1, MaxWindowDays, "jours");
 
     // The first thing wrong, in words for the screen; null = valid.
     public string? Problem()
     {
         var m = Machines;
-        if (m.OfflineMinutes is < 0 or > MaxMinutes || m.StopMinutes is < 0 or > MaxMinutes)
-            return $"Les durées des machines se donnent en minutes, de 0 à {MaxMinutes}.";
-        if (m.TrsPointsBelowTarget is < 0 or > 100)
-            return "L'écart sous la cible TRS se donne en points, de 0 à 100 (vide = la bande rouge du tableau de bord).";
-        if (m.TrsMinBags is < 0 or > 1_000_000)
-            return "La production minimale pour juger le TRS se donne en sacs, de 0 à 1 000 000.";
-        if (m.TrsMaxListed is < 1 or > MaxListed)
-            return $"Le nombre de machines listées pour le TRS va de 1 à {MaxListed}.";
+        if ((OfflineField.Check(m.OfflineMinutes) ?? StopField.Check(m.StopMinutes) ?? TrsPointsField.Check(m.TrsPointsBelowTarget)
+             ?? TrsBagsField.Check(m.TrsMinBags) ?? TrsListedField.Check(m.TrsMaxListed)) is { } wrong)
+            return wrong;
         foreach (var (name, r) in Personnel.All())
         {
-            if (r.ToleranceMinutes is < 0 or > 480)
-                return $"{name} : la tolérance va de 0 à 480 minutes.";
-            if (r.Count < 1 || r.Count > MaxCount)
-                return $"{name} : le nombre de fois va de 1 à {MaxCount}.";
-            var max = r.Unit == WindowUnit.Postes ? MaxWindowPostes : MaxWindowDays;
-            if (r.Window < 1 || r.Window > max)
-                return $"{name} : la période va de 1 à {max} {(r.Unit == WindowUnit.Postes ? "postes" : "jours")}.";
+            if ((ToleranceField(name).Check(r.ToleranceMinutes) ?? CountField(name).Check(r.Count) ?? WindowField(name, r.Unit).Check(r.Window)) is { } bad)
+                return bad;
             if (r.Unit == WindowUnit.Postes && r.Count > r.Window)
                 return $"{name} : le nombre de fois ne peut dépasser le nombre de postes regardés.";
         }
@@ -111,9 +117,9 @@ public sealed class PersonnelRules
 
     public IEnumerable<(string Name, RepeatRule Rule)> All()
     {
-        yield return ("Retards", Lateness);
-        yield return ("Absences", Absence);
-        yield return ("Départs anticipés", EarlyLeave);
+        yield return ("Retards répétés", Lateness);
+        yield return ("Absences répétées", Absence);
+        yield return ("Départs avant la fin du poste", EarlyLeave);
     }
 
     // Days of sheets the analysis needs before the day it looks from: a

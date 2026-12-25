@@ -68,8 +68,11 @@ public sealed record OvertimeState(int MonthMinutes, int LimitMinutes, OvertimeD
         : Derogation != null ? "Dérogation ce mois"
         : "Autorisé";
 
-    public string Detail => Ban != null
-        ? "Interdit par " + Ban.CreatedBy + (Ban.Reason.Length > 0 ? $" : « {Ban.Reason} »" : "") + (Ban.ToDate is { } to ? $" (jusqu'au {to:dd/MM/yyyy})" : "")
+    public string Detail => DetailBy(login => login);
+
+    // name: how a login is shown (the name of the account).
+    public string DetailBy(Func<string, string> name) => Ban != null
+        ? "Interdit par " + name(Ban.CreatedBy) + (Ban.Reason.Length > 0 ? $" : « {Ban.Reason} »" : "") + (Ban.ToDate is { } to ? $" (jusqu'au {to:dd/MM/yyyy})" : "")
         : LimitReached ? $"Limite de {Overtime.Hours(LimitMinutes)} par mois atteinte ({Overtime.Hours(MonthMinutes)} ce mois) : interdit jusqu'au mois prochain."
         : HasLimit ? $"{Overtime.Hours(MonthMinutes)} sur {Overtime.Hours(LimitMinutes)} ce mois"
         : Derogation != null ? "Peut dépasser la limite ce mois" + (Derogation.Reason.Length > 0 ? $" : « {Derogation.Reason} »" : "")
@@ -84,12 +87,13 @@ public static class Overtime
 
     public static DateTime MonthEnd(DateTime date) => MonthStart(date).AddMonths(1).AddDays(-1);
 
-    // "19 h 30", "20 h", "45 min"
+    // "19 h 30", "20 h", "45 min", "17 305 h 45"
     public static string Hours(int minutes)
     {
         if (minutes < 60)
             return $"{minutes} min";
-        return minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60:00}";
+        var hours = (minutes / 60).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
+        return minutes % 60 == 0 ? $"{hours} h" : $"{hours} h {minutes % 60:00}";
     }
 
     public static bool Worked(AttendanceLine l)
@@ -213,6 +217,17 @@ public sealed class OvertimeBook
     }
 
     public int MonthMinutes(int employeeId) => MonthTotal(_sheets, employeeId);
+
+    // The part of each person's month that comes from sheets not validated
+    // yet: in the figures of the screen, not in the payroll file.
+    public IReadOnlyDictionary<int, int> UnvalidatedMinutes()
+    {
+        var validated = new OvertimeBook(Month, _sheets.Where(s => s.Status == SheetStatus.Validee).ToList(), _decisions, LimitMinutes, _plant).ByDay();
+        return ByDay()
+            .Select(p => (p.Key, Minutes: p.Value.Values.Sum() - (validated.GetValueOrDefault(p.Key)?.Values.Sum() ?? 0)))
+            .Where(p => p.Minutes > 0)
+            .ToDictionary(p => p.Key, p => p.Minutes);
+    }
 
     // Before `sheet` (without it): what the chef sees next to the name.
     public OvertimeState State(int employeeId, DateTime date, AttendanceSheet? sheet = null)

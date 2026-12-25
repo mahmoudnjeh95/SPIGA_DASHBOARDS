@@ -22,7 +22,7 @@ public static class DatabasePathResolver
         }
 
         throw new FileNotFoundException(
-            $"Could not locate {DbFileName}. Run database/generate_seed_data.py from the repo root, " +
+            $"Could not locate {DbFileName}. Run \"python database/seed.py\" from the repo root, " +
             "or place a copy next to the application executable.");
     }
 }

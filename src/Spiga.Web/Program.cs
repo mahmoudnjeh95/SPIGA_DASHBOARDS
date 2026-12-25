@@ -66,6 +66,8 @@ builder.Services.AddSingleton(backupMonitor);
 builder.Services.AddScoped<ISessionStore, Spiga.Web.BrowserSessionStore>();
 builder.Services.AddSpigaSuivi(appDb, production, productionSettings);
 builder.Services.AddSingleton<IDesktopBridge, NoDesktop>();
+// Settings saved by the desktop PCs reach the open screens by themselves.
+builder.Services.AddHostedService<Spiga.Web.SharedSettingsTimer>();
 
 var app = builder.Build();
 

@@ -6,7 +6,9 @@ namespace Spiga.Core.Staff;
 
 // One person's overtime over a month (the chef de production's screen).
 public sealed record OvertimeRow(
-    Employee Employee, EmployeePosting? Posting, int MonthMinutes, IReadOnlyDictionary<DateTime, int> Days, OvertimeState State);
+    Employee Employee, EmployeePosting? Posting, int MonthMinutes, IReadOnlyDictionary<DateTime, int> Days, OvertimeState State,
+    // Of MonthMinutes: from sheets not validated yet.
+    int UnvalidatedMinutes = 0);
 
 // The rules of the heures supplémentaires, kept by the chef de production
 // (right « Gérer les heures supplémentaires »): who may not do any, the
@@ -17,11 +19,28 @@ public sealed class OvertimeService(
     IAuditLog audit, TimeProvider clock, ClientInfo client)
 {
     public const int MaxLimitHours = 200;
+
+    // 0 = no limit: only when typed. An emptied field is refused, else it
+    // would take the limit away from everybody.
+    public static readonly RuleField LimitField = new("Limite d'heures sup. par personne et par mois", 0, MaxLimitHours, "heures (0 = sans limite)");
+
     private const int MaxReason = 200;
 
     private DateTime Now => clock.GetLocalNow().DateTime;
 
     public bool CanManage(Actor actor) => actor.Can(Perm.HeuresSup);
+
+    // Sees the hours and the decisions; changing anything is CanManage.
+    public static bool CanRead(Actor actor) => actor.Can(Perm.HeuresSup) || actor.Can(Perm.HeuresSupVoir);
+
+    private static void DemandRead(Actor actor)
+    {
+        if (!CanRead(actor))
+            actor.Demand(Perm.HeuresSupVoir);
+    }
+
+    private static bool ReadsTeam(Actor actor, string team)
+        => actor.AllowsTeam(Perm.HeuresSup, team) || actor.AllowsTeam(Perm.HeuresSupVoir, team);
 
     public async Task<OvertimeRule> RuleAsync() => await settings.GetAsync<OvertimeRule>(SettingKeys.OvertimeRule) ?? new OvertimeRule();
 
@@ -40,10 +59,11 @@ public sealed class OvertimeService(
 
     public async Task<(OvertimeBook Book, IReadOnlyList<OvertimeRow> Rows)> MonthAsync(Actor actor, DateTime month)
     {
-        actor.Demand(Perm.HeuresSup);
+        DemandRead(actor);
         month = Overtime.MonthStart(month);
         var book = await BookAsync(month);
         var byDay = book.ByDay();
+        var unvalidated = book.UnvalidatedMinutes();
         // Status as of today in the current month, else at the month's end.
         var today = Shifts.ProductionDate(Now);
         var at = today >= month && today <= Overtime.MonthEnd(month) ? today : Overtime.MonthEnd(month);
@@ -51,13 +71,13 @@ public sealed class OvertimeService(
         foreach (var e in await staff.ListEmployeesAsync())
         {
             var posting = e.PostingAt(at) ?? e.Current(at);
-            if (posting == null || !actor.AllowsTeam(Perm.HeuresSup, posting.Team))
+            if (posting == null || !ReadsTeam(actor, posting.Team))
                 continue;
             var days = byDay.GetValueOrDefault(e.Id) ?? new Dictionary<DateTime, int>();
             var state = book.State(e.Id, at);
             if (!e.IsActive && days.Count == 0 && state.Ban == null)
                 continue;
-            rows.Add(new OvertimeRow(e, posting, days.Values.Sum(), days, state));
+            rows.Add(new OvertimeRow(e, posting, days.Values.Sum(), days, state, unvalidated.GetValueOrDefault(e.Id)));
         }
         return (book, rows
             .OrderByDescending(r => r.MonthMinutes)
@@ -67,15 +87,16 @@ public sealed class OvertimeService(
 
     public async Task<IReadOnlyList<OvertimeDecision>> DecisionsAsync(Actor actor)
     {
-        actor.Demand(Perm.HeuresSup);
+        DemandRead(actor);
         return (await store.ListAsync()).OrderByDescending(d => d.CreatedAt).ToList();
     }
 
-    public async Task SetLimitAsync(Actor actor, int monthlyLimitHours)
+    public async Task SetLimitAsync(Actor actor, int? hours)
     {
         actor.Demand(Perm.HeuresSup);
-        if (monthlyLimitHours < 0 || monthlyLimitHours > MaxLimitHours)
-            throw new RuleViolationException($"La limite se donne en heures par mois, de 0 (sans limite) à {MaxLimitHours}.");
+        if (LimitField.Check(hours) is { } problem)
+            throw new RuleViolationException(problem);
+        var monthlyLimitHours = hours!.Value;
         var before = await RuleAsync();
         if (before.MonthlyLimitHours == monthlyLimitHours)
             return;
@@ -95,6 +116,9 @@ public sealed class OvertimeService(
         if (to is { } end && end.Date < start)
             throw new RuleViolationException("La fin de l'interdiction doit être après son début.");
         reason = Reason(reason);
+        // The chef de conditionnement reads it on his sheet.
+        if (reason.Length == 0)
+            throw new RuleViolationException("Une interdiction se donne avec un motif : indiquez-le.");
         var all = await store.ListAsync();
         if (all.Any(d => d.EmployeeId == e.Id && d.Kind == OvertimeDecisionKind.Interdiction && d.IsActive
                          && (d.ToDate == null || d.ToDate.Value.Date >= start) && (to == null || d.FromDate.Date <= to.Value.Date)))

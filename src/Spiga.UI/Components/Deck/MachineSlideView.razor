@@ -19,7 +19,7 @@
     <div class="dk-title">
         @if (Slide.Line is { } line)
         {
-            <span class="pre"><span class="dk-lbadge">@line.Label</span> @line.SectorLabel</span>
+            <span class="pre"><span class="dk-lbadge">@line.Label</span> @h.SectorLabel</span>
         }
         else
         {
@@ -30,7 +30,7 @@
             @if (Slide.Period == null)
             {
                 <b>Poste @m.Name</b> <span>@m.Hours · @m.Team</span>
-                <span class="chip @(m.Running ? "ok" : "")">@(m.Running ? "EN COURS" : "TERMINÉ")</span>
+                <span class="chip @(!m.Running ? "" : h.Offline ? "warn" : "ok")">@(!m.Running ? "TERMINÉ" : h.Offline ? "SANS DONNÉES" : "EN COURS")</span>
             }
             else
             {
@@ -95,7 +95,7 @@
 }
 
 <div class="row dk-kpis">
-    <KpiTile Label="TRS" Hint="@($"cible {m.TrsTarget:0} %")" Value="@(hidden ? "—" : Fmt.Pct(m.Kpis.TrsPercent))" Css="@Fmt.Css(m.TrsSeverity)"
+    <KpiTile Label="TRS" Hint="@Fmt.TargetHint(m.TrsTarget)" Value="@(hidden ? "—" : Fmt.Pct(m.Kpis.TrsPercent))" Css="@Fmt.Css(m.TrsSeverity)"
              Ring="@m.Kpis.TrsPercent" RingTarget="@m.TrsTarget" Trend="@m.TrsTrend" Flash="@_flash["trs"].Text" FlashGood="@_flash["trs"].Good">
         @* Disponibilité · Performance · Qualité under the TRS, each in its band's colour *@
         @if (hidden)
@@ -104,7 +104,7 @@
         }
         else
         {
-        <span title="Disponibilité">D <b class="@Fmt.Css(Bands.Availability(m.Kpis.AvailabilityPercent))">@Fmt.Pct(m.Kpis.AvailabilityPercent)</b></span>
+        <span title="Disponibilité">D <b class="@(PlantData.Availability(m.Kpis) is { } d ? Fmt.Css(Bands.Availability(d)) : "")">@Fmt.Pct(PlantData.Availability(m.Kpis))</b></span>
         <span title="Performance">· P <b class="@Fmt.Css(Bands.Performance(m.Kpis.PerformancePercent))">@Fmt.Pct(m.Kpis.PerformancePercent)</b></span>
         <span title="Qualité">· Q <b class="@Fmt.Css(Bands.Quality(m.Kpis.QualityPercent))">@Fmt.Pct(m.Kpis.QualityPercent)</b></span>
         }
@@ -116,7 +116,7 @@
              Trend="@(m.WeightOnTarget ? null : m.WeightTrend)" />
     <KpiTile Label="Écart de poids" Value="@(hidden ? "—" : Fmt.SignedPct(m.Kpis.WeightDeviationPercent))" Css="@Fmt.Css(m.WeightSeverity)" Sub="@(hidden ? "cible à vérifier" : m.Kpis.GiveawayLabel)"
              Flash="@_flash["deviation"].Text" FlashGood="@_flash["deviation"].Good" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(m.Kpis.ProductionKg)" />
+    <KpiTile Label="Production" Value="@Fmt.Mass(m.Kpis.ProductionKg)" />
 </div>
 
 @if (Slide.Period is { } p)
@@ -148,7 +148,7 @@
                                 <td class="r">@Fmt.Num(t.Kpis.SpeedBagsPerMinute, 1)</td>
                                 <td class="r">@KpiCalculator.FormatAverages(t.Kpis.Weights)</td>
                                 <td class="r"><span class="chip @Fmt.Css(t.WeightSeverity)">@Fmt.SignedPct(t.Kpis.WeightDeviationPercent)</span></td>
-                                <td class="r">@KpiCalculator.FormatMass(t.Kpis.ProductionKg)</td>
+                                <td class="r">@Fmt.Mass(t.Kpis.ProductionKg)</td>
                             </tr>
                         }
                     </tbody>
@@ -182,7 +182,7 @@ else if (m.Charts is { } c)
                                 <td class="r">@Fmt.Num(prev.Kpis.SpeedBagsPerMinute, 1)</td>
                                 <td class="r">@KpiCalculator.FormatAverages(prev.Kpis.Weights)</td>
                                 <td class="r"><span class="chip @Fmt.Css(prev.WeightSeverity)">@Fmt.SignedPct(prev.Kpis.WeightDeviationPercent)</span></td>
-                                <td class="r">@KpiCalculator.FormatMass(prev.Kpis.ProductionKg)</td>
+                                <td class="r">@Fmt.Mass(prev.Kpis.ProductionKg)</td>
                             </tr>
                         }
                     </tbody>
@@ -239,7 +239,7 @@ else if (m.Charts is { } c)
                         {
                             <tr>
                                 <td><b>@($"{w.TargetWeight:0} g")</b>@if (w.TargetPending) { <text> </text><span class="chip warn">à vérifier</span> }</td>
-                                <td class="r">@KpiCalculator.FormatMass(w.ProductionKg)</td>
+                                <td class="r">@Fmt.Mass(w.ProductionKg)</td>
                                 <td class="r">@(w.AvgWeight is { } a ? a.ToString("N1", Fmt.French) + " g" : Fmt.Missing)</td>
                                 <td class="r"><span class="chip @Fmt.Css(w.DeviationSeverity)">@Fmt.SignedGrams(w.DeviationGrams)</span> <small>@Fmt.SignedPct(w.DeviationPercent)</small></td>
                                 <td class="r">@w.GiveawayText</td>

@@ -1,3 +1,4 @@
+using Spiga.UI.Services;
 using System.Globalization;
 using System.IO;
 using ClosedXML.Excel;
@@ -39,6 +40,9 @@ public static class ExportService
 
     private sealed record ChartImage(string Title, byte[]? Png);
 
+    // " (cible 45 %)" after TRS, nothing without a target.
+    private static string Target(ProductionReport report) => Fmt.TargetHint(report.TrsTarget) is { } hint ? $" ({hint})" : "";
+
     // Same charts as the dashboard, drawn on white for paper / Excel.
     private static List<ChartImage> BuildCharts(ProductionReport report)
     {
@@ -47,7 +51,7 @@ public static class ExportService
         var by = "par " + PeriodRanges.GrainName(report.Grain);
         return new List<ChartImage>
         {
-            new($"TRS {by} (cible {report.TrsTarget:0} %)", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
+            new($"TRS {by}{Target(report)}", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
             new($"Production nette {by}, par poids", Render(DashboardCharts.ProductionByWeight(steps))),
             new($"Vitesse moyenne / max {by} (sacs/min)", Render(DashboardCharts.Speed(steps))),
             new($"Écart de poids {by} (% de la cible)", Render(DashboardCharts.Deviation(steps))),
@@ -177,7 +181,7 @@ public static class ExportService
         sheet.Cell(1, 1).Value = "SPIGA - Rapport de production";
         sheet.Cell(1, 1).Style.Font.Bold = true;
         sheet.Cell(1, 1).Style.Font.FontSize = 16;
-        sheet.Cell(2, 1).Value = "Période : " + report.PeriodText;
+        sheet.Cell(2, 1).Value = "Période : " + report.PeriodText + (report.DayRule.Length > 0 ? $" ({report.DayRule})" : "");
         sheet.Cell(3, 1).Value = "Filtres : " + (report.FilterLabel.Length == 0 ? "aucun" : report.FilterLabel);
         sheet.Cell(4, 1).Value = $"Généré le {report.GeneratedAt:dd/MM/yyyy HH:mm}";
 
@@ -215,8 +219,8 @@ public static class ExportService
     private static IEnumerable<(string Label, string Value)> KpiLines(ProductionReport report)
     {
         var k = report.Summary;
-        yield return ("TRS", Pct(k.TrsPercent) + $" (cible {report.TrsTarget:0} %)");
-        yield return ("Disponibilité", Pct(k.AvailabilityPercent));
+        yield return ("TRS", Pct(k.TrsPercent) + Target(report));
+        yield return ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null));
         yield return ("Performance", Pct(k.PerformancePercent));
         yield return ("Qualité (conformité)", Pct(k.QualityPercent));
         yield return ("Vitesse moyenne", Speed(k.SpeedBagsPerMinute) + " sacs/min");
@@ -312,8 +316,8 @@ public static class ExportService
         var k = report.Summary;
         var boxes = new (string, string)[]
         {
-            ("TRS (cible " + report.TrsTarget.ToString("0", Numbers) + " %)", Pct(k.TrsPercent)),
-            ("Disponibilité", Pct(k.AvailabilityPercent)),
+            ("TRS" + Target(report), Pct(k.TrsPercent)),
+            ("Disponibilité", Pct(report.HasData ? k.AvailabilityPercent : null)),
             ("Performance", Pct(k.PerformancePercent)),
             ("Qualité", Pct(k.QualityPercent)),
             ("Vitesse moy. / max", Speed(k.SpeedBagsPerMinute) + " / " + Speed(k.MaxSpeedBagsPerMinute)),
@@ -336,7 +340,7 @@ public static class ExportService
             new double[] { 85, 55, 50, 40, 50, 50, 50, 50, 50, 65, 70, 55, 60 },
             report.Machines.Select(m => new[]
             {
-                m.MachineName, Machine.SectorLabel(m.Sector), Pct(m.Kpis.TrsPercent), m.TrsTarget.ToString("0", Numbers) + " %", Pct(m.Kpis.AvailabilityPercent),
+                m.MachineName, Machine.SectorLabel(m.Sector), Pct(m.Kpis.TrsPercent), Fmt.TargetPct(m.TrsTarget), Pct(m.Kpis.AvailabilityPercent),
                 Pct(m.Kpis.PerformancePercent), Pct(m.Kpis.QualityPercent), Speed(m.Kpis.SpeedBagsPerMinute),
                 Speed(m.Kpis.MaxSpeedBagsPerMinute), N0(m.Kpis.TotalBags), KpiCalculator.FormatMass(m.Kpis.ProductionKg),
                 Grams(m.Kpis.WeightDeviationGrams), m.Kpis.GiveawayKg is { } kg ? KpiCalculator.FormatMass(kg, signed: true) : "—",
@@ -409,7 +413,7 @@ public static class ExportService
             page.Height = XUnit.FromPoint(PageHeight);
             _gfx = XGraphics.FromPdfPage(page);
             _gfx.DrawString("SPIGA - Rapport de production", TitleFont, XBrushes.Black, new XRect(Margin, 18, 500, 20), XStringFormats.TopLeft);
-            var subtitle = $"Période {_report.PeriodText}  -  Filtres : {(_report.FilterLabel.Length == 0 ? "aucun" : _report.FilterLabel)}"
+            var subtitle = $"Période {_report.PeriodText}{(_report.DayRule.Length > 0 ? $" ({_report.DayRule})" : "")}  -  Filtres : {(_report.FilterLabel.Length == 0 ? "aucun" : _report.FilterLabel)}"
                            + $"  -  Généré le {_report.GeneratedAt:dd/MM/yyyy HH:mm}";
             _gfx.DrawString(subtitle, SubtitleFont, XBrushes.DimGray, new XRect(Margin, 38, PageWidth - 2 * Margin, 12), XStringFormats.TopLeft);
             _gfx.DrawLine(XPens.LightGray, Margin, 54, PageWidth - Margin, 54);

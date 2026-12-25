@@ -96,10 +96,10 @@ public static class ModuleCatalog
 
         new NavItem("arrets", "Arrêts", "Maintenance", Modules.Maintenance, "maintenance/arrets", true),
         new NavItem("qualification", "Qualification des arrêts", "Maintenance", Modules.Maintenance, "maintenance/qualification-arrets", true,
-            Permission: "maintenance:saisir"),
+            Permission: Perm.QualifierArrets),
         new NavItem("statistiques-arrets", "Statistiques des arrêts", "Maintenance", Modules.Maintenance, "maintenance/statistiques-arrets", true),
         new NavItem("planification", "Planification des arrêts", "Maintenance", Modules.Maintenance, "maintenance/planification", true,
-            Permission: "maintenance:saisir"),
+            Permission: Perm.PlanifierArrets),
         new NavItem("maintenance", "Indicateurs", "Maintenance", Modules.Maintenance, "module/maintenance", false,
             "Préventif réalisé, ordres de travail clôturés, arrêts dus à la maintenance, pannes répétitives, grandes réparations.",
             "Mois, machine", "Nouveau (cahier des charges 4.7), GMAO"),
@@ -109,7 +109,7 @@ public static class ModuleCatalog
 
         new NavItem("pointage", "Pointage", "Équipes", Modules.Pointage, "saisie/pointage", true),
         new NavItem("heures-sup", "Heures supplémentaires", "Équipes", Modules.Pointage, "equipes/heures-sup", true,
-            Permission: Perm.HeuresSup),
+            Permission: Perm.HeuresSup, OrPermission: Perm.HeuresSupVoir),
         new NavItem("absences", "Absences et retards", "Équipes", Modules.Rh, "rh/absences", true),
         new NavItem("calendrier", "Calendrier des présences", "Équipes", Modules.RhNominatif, "rh/calendrier", true),
         new NavItem("polyvalence", "Polyvalence et performance", "Équipes", Modules.RhNominatif, "rh/polyvalence", true,

@@ -321,8 +321,8 @@ public class WebMigrationTests
         var foreign = postes.First(p => rota.GetTeamForShift(p.Day, p.Shift) != TestApp.DefaultTeam);
         await Assert.ThrowsAsync<RuleViolationException>(() => service.DeclareAsync(chef, author, machines,
             new ManualStop("CC01", foreign.Day, TimeSpan.FromHours(foreign.Hour), TimeSpan.FromHours(foreign.Hour + 1)), new QualForm("ELEC")));
-        var q = await service.DeclareAsync(chef, author, machines,
-            new ManualStop("CC01", own.Day, TimeSpan.FromHours(own.Hour), TimeSpan.FromHours(own.Hour + 1)), new QualForm("ELEC"));
+        var q = Assert.Single(await service.DeclareAsync(chef, author, machines,
+            new ManualStop("CC01", own.Day, TimeSpan.FromHours(own.Hour), TimeSpan.FromHours(own.Hour + 1)), new QualForm("ELEC")));
         Assert.Equal((true, TestApp.DefaultTeam), (q.IsManual, q.Team));
 
         var board = await service.LoadAsync(chef, author, new QualFilter(7));

@@ -75,16 +75,20 @@ export async function createUser(page: Page, login: string, name: string, roleNa
   await page.click('button:has-text("Nouvel utilisateur")');
   await page.fill('#u-login', login);
   await page.fill('#u-name', name);
+  await page.click('button[type=submit]:has-text("Continuer")');
   await page.selectOption('#a0-role', { label: roleName });
   // 'first': the first team of the plant (team-bound roles need one).
   if (team === 'first')
     await page.selectOption('#a0-team', { index: 1 });
   else if (team)
     await page.selectOption('#a0-team', { label: team });
+  await page.click('button[type=submit]:has-text("Continuer")');
   await page.click('button[type=submit]:has-text("Créer le compte")');
   const secret = page.locator('.notice.info .secret');
   await expect(secret).toBeVisible();
-  return (await secret.innerText()).trim();
+  const password = (await secret.innerText()).trim();
+  await page.click('button:has-text("C\'est noté")');
+  return password;
 }
 
 // Sign-out from the shell (account menu) or from a gate card.

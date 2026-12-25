@@ -83,6 +83,7 @@ public sealed partial class DashboardDeckService(
         {
             BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), now),
             TargetCheck = (await TargetChecksAsync(repository)).GetValueOrDefault(machine.MachineId),
+            LastData = LastDataOf(status),
         };
         var trsBand = settings.TrsBandFor(machine.MachineId);
         var weightBand = settings.WeightBandFor(machine.MachineId);
@@ -153,7 +154,7 @@ public sealed partial class DashboardDeckService(
             .OrderByDescending(t => t.Kpis.TrsPercent ?? -1).ThenByDescending(t => t.Kpis.TotalBags)
             .ToList();
         var grain = PeriodRanges.GrainFor(from, to);
-        var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now));
+        var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now, PeriodRanges.DayStartHour));
         var figures = new PosteFigures(label, "", "", false, kpis, trsBand.Target, KpiCalculator.TrsSeverity(kpis.TrsPercent, trsBand),
             KpiCalculator.WeightDeviationSeverity(kpis.WeightDeviationPercent, weightBand), null, null, null);
         return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots, web: true), filter.Describe(), figures,
@@ -216,6 +217,8 @@ public sealed partial class DashboardDeckService(
         }
     }
 
+    private static DateTime? LastDataOf(MachineStatusSnapshot? status) => status is { Timestamp.Year: > 1 } s ? s.Timestamp : null;
+
     private ProductionRepository Repository(Actor actor) => ScopedData.For(actor, Permission, production, appDb, settings).Production;
 }
 
@@ -237,16 +240,21 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     // qualified "Planifié" (Pas de production prévue, Maintenance
     // préventive...), even with the machine switched off: neither "à
     // l'arrêt" nor "sans données".
-    public bool Scheduled => Slot != null || Stop?.Kind is OngoingStopKind.Planned or OngoingStopKind.Maintenance;
+    // A machine that produces in its slot is running, as everywhere else.
+    public bool Scheduled => Slot != null && !Running || Stop?.Kind is OngoingStopKind.Planned or OngoingStopKind.Maintenance;
     public bool Maintenance => Slot == SlotKind.Maintenance || Slot == null && Stop?.IsMaintenance == true;
     // A stop known (panne, repair, cause to give): stopped, even switched
     // off. "Sans données" only for a machine off with nothing known.
-    public bool Stopped => !Running && !Scheduled && !OnBreak && (Connected || Stop != null);
-    public bool Offline => !Connected && !Scheduled && Stop == null;
+    // The same four states as MachineStatus (Vue d'ensemble, Conditionnement).
+    public bool Stopped => !Running && !Scheduled && !OnBreak && !Offline;
+    public bool Offline => !Scheduled && (!Connected && Stop == null || Stop is { IsSilent: true });
+
+    // Its last snapshot, whatever the period shown.
+    public DateTime? LastData { get; init; }
 
     public string State => Scheduled || OnBreak ? "is-planned" : Offline ? "is-off" : Running ? "is-run" : "is-stop";
     public string StateText => Scheduled ? Maintenance ? "Maintenance" : "Arrêt planifié"
-        : Offline ? "Pas de données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}"
+        : Offline ? "Sans données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}"
         : Stop?.Kind == OngoingStopKind.Panne ? "En panne" : "À l'arrêt";
 }
 

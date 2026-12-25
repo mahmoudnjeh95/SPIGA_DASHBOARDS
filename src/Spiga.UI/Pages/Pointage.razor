@@ -1,8 +1,11 @@
 @page "/saisie/pointage"
 @inherits SpigaPage
+@implements IDisposable
+@inject PeopleNames People
 @inject AttendanceService Attendance
 @inject StaffService Staff
 @inject PlantData Plant
+@inject IJSRuntime JS
 
 @* The chef de conditionnement's pointage: his team's sheet of a poste of
    yesterday or today. Each row comes with the poste's hours: one tap on ✓
@@ -35,7 +38,7 @@
         {
             <div class="f">
                 <label for="pt-date">Autre date</label>
-                <input id="pt-date" type="date" value="@_date.ToString("yyyy-MM-dd")" max="@Attendance.Today.ToString("yyyy-MM-dd")" @onchange="OnDate" />
+                <input id="pt-date" @key="_dateKey" type="date" value="@_date.ToString("yyyy-MM-dd")" max="@Attendance.Today.ToString("yyyy-MM-dd")" @onchange="OnDate" />
             </div>
         }
         <div class="f">
@@ -50,16 +53,6 @@
             </div>
         </div>
     </div>
-
-    @if (_switchTo is { } sw)
-    {
-        <div class="notice warn" role="alert">
-            Vous avez des changements non enregistrés sur cette feuille.
-            <button type="button" class="bar small acc" @onclick="SaveThenSwitchAsync">Enregistrer puis changer</button>
-            <button type="button" class="bar small" @onclick="() => SwitchAsync(sw.Date, sw.Shift)">Abandonner les changements</button>
-            <button type="button" class="link" @onclick="() => _switchTo = null">Rester ici</button>
-        </div>
-    }
 
     @if (_missing.Count > 0)
     {
@@ -78,7 +71,18 @@
         </div>
     }
 
-    <Flash Error="@Error" Info="@Info" />
+    @if (_outOfReach.Count > 0)
+    {
+        <div class="notice warn" role="status">
+            <span>
+                <b>À faire valider par votre responsable :</b>
+                @string.Join(", ", _outOfReach.Select(m => $"{Shifts.Label(m.ShiftId)} {m.Date:dd/MM} · {m.Team}{(m.Status == SheetStatus.Brouillon ? " (commencé)" : " (non pointé)")}")).
+                Vous ne pouvez plus ouvrir ces feuilles ; tant qu'elles ne sont pas validées, elles manquent dans les absences et la paie.
+            </span>
+        </div>
+    }
+
+    <Flash Error="@Error" />
 
     @if (_shift == 0)
     {
@@ -109,12 +113,17 @@
                     Absent: s.Lines.Count(l => l.Status == LineStatus.Absent), Exceptions: s.Lines.Count(l => IsException(s, l)));
                 <div class="pt-tools">
                     <div class="segs" role="group" aria-label="Afficher">
-                        <button type="button" class="seg @(_show == 0 ? "on" : "")" @onclick="() => _show = 0">Tous (@counts.All)</button>
+                        <button type="button" class="seg @(_show == 0 ? "on" : "")" @ref="_showAll" @onclick="() => _show = 0">Tous (@counts.All)</button>
                         <button type="button" class="seg @(_show == 1 ? "on" : "")" @onclick="() => _show = 1">À confirmer (@counts.Pending)</button>
                         <button type="button" class="seg @(_show == 2 ? "on" : "")" @onclick="() => _show = 2">Absents (@counts.Absent)</button>
                         <button type="button" class="seg @(_show == 3 ? "on" : "")" @onclick="() => _show = 3"
                                 title="Absents, retards, départs, heures sup., renforts, remplacements">Exceptions (@counts.Exceptions)</button>
                     </div>
+                    @if (editable && s.Lines.Where(l => l.Status == LineStatus.AConfirmer && Touch(l)).ToList() is { Count: > 0 } allPending)
+                    {
+                        <button type="button" class="pt-ok pt-all" title="Toute la feuille, aux heures du poste : corrigez ensuite les absents et les retards"
+                                @onclick="() => ConfirmGroup(allPending)">✓ Tous présents (@allPending.Count)</button>
+                    }
                     <span class="sp"></span>
                     @if (s.IsNew)
                     {
@@ -128,7 +137,7 @@
                     {
                         <span class="chip ok">Validée par @s.ValidatedBy, @Fmt.Date(s.ValidatedAt)</span>
                     }
-                    @if (_dirty)
+                    @if (Dirty)
                     {
                         <span class="chip bad">Changements non enregistrés</span>
                     }
@@ -146,7 +155,7 @@
                                     continue;
                                 var pending = group.Where(l => l.Status == LineStatus.AConfirmer).ToList();
                                 var mine = pending.Where(Touch).ToList();
-                                <tr class="pt-group">
+                                <tr class="pt-group" @key="title">
                                     <td colspan="4">
                                         <b>@title</b>
                                         <small>@Plural.Of(group.Count, "personne")@(pending.Count > 0 ? $" · {pending.Count} à confirmer" : "")</small>
@@ -161,7 +170,8 @@
                                 {
                                     var rowProblems = problems.Where(p => p.EmployeeId == l.EmployeeId).ToList();
                                     var rowEditable = editable && Touch(l);
-                                    <tr class="pt-@(l.Status.ToString().ToLowerInvariant()) @(rowProblems.Count > 0 ? "pt-bad" : "")">
+                                    @* Keyed: a row keeps its own buttons when others go (FocusRow). *@
+                                    <tr @key="l" class="pt-@(l.Status.ToString().ToLowerInvariant()) @(rowProblems.Count > 0 ? "pt-bad" : "")">
                                         <td>
                                             @l.FullName
                                             @if (l.IsRenfort)
@@ -178,7 +188,7 @@
                                             }
                                             @if (StateOf(l.EmployeeId) is { Restricted: true } ot)
                                             {
-                                                <small class="pt-ot-ban" title="@ot.Detail"><span class="chip bad">⛔ @ot.Label</span> @ot.Detail</small>
+                                                <small class="pt-ot-ban" title="@ot.DetailBy(People.Of)"><span class="chip bad">⛔ @ot.Label</span> @ot.DetailBy(People.Of)</small>
                                             }
                                             else if (StateOf(l.EmployeeId) is { HasLimit: true, MonthMinutes: > 0 } otl)
                                             {
@@ -202,7 +212,7 @@
                                                 <span class="chip acc">⇄ Permuté · @gone.PosteOf(l.EmployeeId).Team</span>
                                                 @if (editable)
                                                 {
-                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(gone)">Annuler la permutation</button>
+                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(gone, l.EmployeeId)">Annuler la permutation</button>
                                                 }
                                             }
                                             else if (l.Status == LineStatus.Ailleurs)
@@ -211,7 +221,7 @@
                                             }
                                             else if (rowEditable)
                                             {
-                                                <button type="button" class="pt-ok @(l.Status == LineStatus.Present ? "on" : "")" title="Présent aux heures indiquées"
+                                                <button type="button" class="pt-ok @(l.Status == LineStatus.Present ? "on" : "")" title="Présent aux heures indiquées" @ref="_presentButtons[l.EmployeeId]"
                                                         @onclick="() => SetPresent(l)">✓ Présent</button>
                                                 <select class="pt-abs @(l.Status == LineStatus.Absent ? "on" : "")" aria-label="Absence de @l.FullName"
                                                         value="@(l.Status == LineStatus.Absent ? l.Absence?.ToString() : "")" @onchange="e => SetAbsent(l, e.Value?.ToString())">
@@ -223,16 +233,16 @@
                                                 </select>
                                                 @if (l.IsRenfort && SwapOf(l) is { } came)
                                                 {
-                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(came)">Annuler la permutation</button>
+                                                    <button type="button" class="link danger" @onclick="() => CancelSwapAsync(came, l.EmployeeId)">Annuler la permutation</button>
                                                 }
                                                 else if (l.IsRenfort)
                                                 {
-                                                    <button type="button" class="link danger" @onclick="() => Remove(l)">Retirer</button>
+                                                    <button type="button" class="link danger" @onclick="() => RemoveAsync(l)">Retirer</button>
                                                 }
                                                 else if (l.PermutationId == null && !_correcting)
                                                 {
                                                     <button type="button" class="link" title="Échanger son poste du jour avec une personne d'une autre équipe"
-                                                            @onclick="() => OpenPermuteAsync(l)">Permuter…</button>
+                                                            @ref="_permButtons[l.EmployeeId]" @onclick="e => OpenPermuteAsync(l, e)">Permuter…</button>
                                                 }
                                             }
                                             else
@@ -276,24 +286,28 @@
                                         else
                                         {
                                             <td class="nowrap">
+                                                @if (l.Status == LineStatus.Absent && s.Lines.FirstOrDefault(x => x.ReplacesEmployeeId == l.EmployeeId) is { } cover)
+                                                {
+                                                    <small class="pt-cover">Remplacé par <b>@cover.FullName</b> dès @cover.ActingFrom?.ToString("HH:mm")</small>
+                                                }
                                                 @if (l.Status is LineStatus.Present or LineStatus.AConfirmer)
                                                 {
                                                     @if (rowEditable && _editTimes == l.EmployeeId)
                                                     {
-                                                        <div class="pt-times">
+                                                        <div class="pt-times" tabindex="-1" @ref="_timesBox">
                                                             @{ var (earliest, latest) = Window(s, l); }
                                                             <TimePicker Label="Entrée" Value="l.EntryAt" ValueChanged="t => SetEntry(l, t)"
                                                                         Min="earliest" Max="latest" />
                                                             <b>→</b>
                                                             <TimePicker Label="Sortie" Value="l.ExitAt" ValueChanged="t => SetExit(l, t)"
                                                                         Min="earliest" Max="latest" />
-                                                            <button type="button" class="bar small" @onclick="() => _editTimes = null">OK</button>
+                                                            <button type="button" class="bar small" @onclick="() => CloseTimes(l)">OK</button>
                                                         </div>
                                                     }
                                                     else if (rowEditable)
                                                     {
                                                         <button type="button" class="pt-hours @(l.EntryAt != s.Start || l.ExitAt != s.End ? "chg" : "")"
-                                                                title="Changer l'heure d'entrée ou de sortie" @onclick="() => _editTimes = l.EmployeeId">
+                                                                title="Changer l'heure d'entrée ou de sortie" @ref="_hoursButtons[l.EmployeeId]" @onclick="e => OpenTimes(l, e)">
                                                             @l.EntryAt?.ToString("HH:mm") – @l.ExitAt?.ToString("HH:mm") <span aria-hidden="true">✎</span>
                                                         </button>
                                                     }
@@ -309,9 +323,9 @@
                                                     {
                                                         <small class="warn-t">parti @Hours((s.End - l.ExitAt.Value).TotalMinutes) avant la fin</small>
                                                     }
-                                                    else if (l.ExitAt > s.End)
+                                                    @if (OutsideMinutes(s, l) is > 0 and var extra)
                                                     {
-                                                        <small>@Hours((l.ExitAt.Value - s.End).TotalMinutes) en heures sup.</small>
+                                                        <small>@Hours(extra) en heures sup.</small>
                                                     }
                                                 }
                                             </td>
@@ -323,7 +337,7 @@
                                                         ⚠ @StaffFunctions.Short(l.Function) sur @PostName(l) : personne à ce poste
                                                         @if (editable && AssignCandidates(l).Any())
                                                         {
-                                                            <button type="button" class="bar small" @onclick="() => OpenAssign(l)">Affecter…</button>
+                                                            <button type="button" class="bar small" @ref="_assignButtons[l.EmployeeId]" @onclick="e => OpenAssign(l, e)">Affecter…</button>
                                                         }
                                                     </div>
                                                 }
@@ -356,10 +370,10 @@
                 <div class="pt-add">
                     @* The other teams side by side, one column each: a plain select
                        can only stack them. *@
-                    <div class="f pt-pick">
+                    <div class="f pt-pick" @onkeydown="@(e => { if (e.Key == "Escape") ClosePick(); })">
                         <label for="pt-renfort">Ajouter un renfort (autre équipe)</label>
-                        <button type="button" id="pt-renfort" class="pt-pick-btn @(_pickOpen ? "open" : "")" aria-expanded="@(_pickOpen ? "true" : "false")"
-                                @onclick="() => { _pickOpen = !_pickOpen; _pickFilter = string.Empty; }">
+                        <button type="button" id="pt-renfort" class="pt-pick-btn @(_pickOpen ? "open" : "")" aria-expanded="@(_pickOpen ? "true" : "false")" @ref="_pickButton"
+                                @onclick="TogglePick">
                             <span>@(_candidates.FirstOrDefault(c => c.Employee.Id == _renfort) is { Employee: not null } sel
                                     ? $"{sel.Employee.FullName} · {sel.Posting.Team}"
                                     : "Choisir une personne…")</span>
@@ -367,9 +381,9 @@
                         </button>
                         @if (_pickOpen)
                         {
-                            <div class="pt-pick-shade" @onclick="() => _pickOpen = false"></div>
-                            <div class="pt-pick-panel" role="dialog" aria-label="Choisir un renfort">
-                                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom"
+                            <div class="pt-pick-shade" @onclick="ClosePick"></div>
+                            <div class="pt-pick-panel" role="dialog" aria-label="Choisir un renfort" tabindex="-1" @ref="_pickPanel">
+                                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom" @ref="_pickFind"
                                        @bind="_pickFilter" @bind:event="oninput" />
                                 <div class="pt-pick-cols">
                                     @foreach (var team in _candidates.GroupBy(c => c.Posting.Team).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
@@ -384,7 +398,7 @@
                                                 var id = c.Employee.Id;
                                                 <button type="button" class="pt-pick-item @(id == _renfort ? "on" : "")" disabled="@(refusal != null)"
                                                         title="@($"{team.Key} · {StaffFunctions.Label(c.Posting.Function)}{(refusal != null ? " — " + refusal : "")}")"
-                                                        @onclick="() => { _renfort = id; _pickOpen = false; }">
+                                                        @onclick="() => { _renfort = id; ClosePick(); }">
                                                     <b>@c.Employee.FullName</b>
                                                     <small>@StaffFunctions.Label(c.Posting.Function)@(refusal != null ? " — " + RefusalShort(c.Employee.Id) : "")</small>
                                                 </button>
@@ -406,12 +420,12 @@
             @if (editable || CanCorrectNow)
             {
                 var blocking = AttendanceService.Problems(s, validating: true).Concat(overtimeProblems).ToList();
-                <div class="savebar pt-save">
+                <div class="savebar pt-save" tabindex="-1" @ref="_saveBar">
                     @if (_correcting)
                     {
                         <div class="f" style="flex:1 1 320px">
                             <label for="pt-reason">Motif de la correction (obligatoire)</label>
-                            <input id="pt-reason" maxlength="300" placeholder="ex. retard oublié, mauvaise heure de sortie" @bind="_reason" @bind:event="oninput" />
+                            <input id="pt-reason" maxlength="300" placeholder="ex. retard oublié, mauvaise heure de sortie" @bind="_reason" @bind:event="oninput" @bind:after="() => Dirty = true" />
                         </div>
                     }
                     @if (editable && blocking.Count > 0)
@@ -429,6 +443,24 @@
                         </div>
                     }
                     <span class="sp"></span>
+                    @if (editable && !_correcting && (_autoProblem != null || _autoAt != null))
+                    {
+                        <div class="pt-todo" role="status">
+                            @if (_autoProblem != null)
+                            {
+                                <b class="bad-t">@(_autoStopped ? "Vos derniers changements ne sont pas enregistrés." : "Pas encore enregistrée automatiquement.")</b>
+                                <small>@_autoProblem</small>
+                                @if (_autoStopped)
+                                {
+                                    <button type="button" class="link" @onclick="AskReloadAsync">Recharger la feuille (ils seront perdus)</button>
+                                }
+                            }
+                            else
+                            {
+                                <small>Brouillon enregistré automatiquement à @_autoAt!.Value.ToString("HH:mm")</small>
+                            }
+                        </div>
+                    }
                     @if (!editable)
                     {
                         <button type="button" class="bar" @onclick="StartCorrection">Corriger ce pointage</button>
@@ -449,14 +481,15 @@
                                 <span class="warn-t">@Plural.Of(uncovered.Count, "poste") sans personne.</span>
                             }
                         </div>
-                        <button type="button" class="bar" @onclick="() => _confirm = false">Retour</button>
+                        <button type="button" class="bar" @ref="_backButton" @onclick="CloseConfirm">Retour</button>
                         <button type="button" class="bar acc" @onclick="() => SaveAsync(true)">Confirmer</button>
                     }
                     else
                     {
-                        <button type="button" class="bar" disabled="@(!_dirty && !s.IsNew)" @onclick="() => SaveAsync(false)"
+                        @* Not greyed when the draft has just saved itself: the focus may be on it. *@
+                        <button type="button" class="bar" disabled="@(!Dirty && !s.IsNew && _autoAt == null)" @onclick="() => SaveAsync(false)"
                                 title="Garde la feuille en brouillon : vous la terminerez plus tard">Enregistrer</button>
-                        <button type="button" class="bar acc" disabled="@(blocking.Count > 0 || !Attendance.CanValidateNow(s))" @onclick="() => _confirm = true">Valider le pointage</button>
+                        <button type="button" class="bar acc" disabled="@(blocking.Count > 0 || !Attendance.CanValidateNow(s))" @ref="_validateButton" @onclick="OpenConfirm">Valider le pointage</button>
                     }
                 </div>
             }
@@ -489,14 +522,12 @@
     private DateTime _date;
     private int _shift;
     private AttendanceSheet? _sheet;
-    private bool _dirty;
     private bool _confirm;
     private bool _correcting;
     private string _reason = "";
     private int _renfort;
     private bool _pickOpen;
     private string _pickFilter = string.Empty;
-    private (DateTime Date, int? Shift)? _switchTo;
     private IReadOnlyList<(Employee Employee, EmployeePosting Posting)> _candidates = Array.Empty<(Employee, EmployeePosting)>();
     private IReadOnlyList<AttendanceRevision> _history = Array.Empty<AttendanceRevision>();
     // Overtime: bans, the monthly limit, the hours already made (without
@@ -508,6 +539,8 @@
     private IReadOnlyDictionary<int, AttendanceSheet> _accidents = new Dictionary<int, AttendanceSheet>();
     private IReadOnlyList<(AttendanceSheet Sheet, AttendanceLine Line)> _away = Array.Empty<(AttendanceSheet, AttendanceLine)>();
     private IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)> _missing = Array.Empty<(DateTime, int, string, SheetStatus?)>();
+    // Older postes of his team never validated, that he can no longer open.
+    private IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)> _outOfReach = Array.Empty<(DateTime, int, string, SheetStatus?)>();
     private Dictionary<int, ProductionLine> _lines = new();
     // Which rows this account changes (its plateformes); the others are read only.
     private AttendanceService.RowRule? _rows;
@@ -522,6 +555,15 @@
     private int? _permFor;
     private string? _permRefusal;
     private string _permFilter = string.Empty;
+    private bool _permAll;
+
+    // "autre fonction (Conducteur)" and "autre fonction (Nettoyage)" are one reason.
+    private static string ReasonGroup(string refusal)
+        => refusal.StartsWith("autre fonction") ? "d'une autre fonction"
+            : refusal.StartsWith("déjà permuté") ? "déjà permutées"
+            : refusal.StartsWith("la feuille de son poste") ? "dont la feuille est validée"
+            : refusal.StartsWith("déjà pointé présent") ? "déjà pointées à leur poste"
+            : "déjà pointées à ces heures";
     private IReadOnlyList<AttendanceService.PermutationCandidate> _permCandidates = Array.Empty<AttendanceService.PermutationCandidate>();
     private IReadOnlyList<AttendancePermutation> _swaps = Array.Empty<AttendancePermutation>();
 
@@ -546,7 +588,9 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Session.Changed += OnSessionChanged;
         _date = Attendance.Today;
+        await People.LoadAsync();
         await StartAsync();
     }
 
@@ -554,6 +598,194 @@
     {
         if (!_started)
             await StartAsync();
+    }
+
+    // The account was read again (every minute): its team may be renamed.
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Session.Actor == null || Session.IsLocked)
+            return;
+        if (FollowTeamName() && !Dirty && !_correcting)
+            await LoadAsync();
+        // Unlocked: what the lock held back.
+        if (Dirty)
+            PlanAutoSave();
+        StateHasChanged();
+    });
+
+    // Left without saving, or the browser closed: nothing more is written.
+    public void Dispose()
+    {
+        _gone = true;
+        _autoTimer?.Cancel();
+        Session.Changed -= OnSessionChanged;
+    }
+
+    // ---------- the draft saves itself ----------
+
+    // Once the typing pauses (DraftPace), into the draft only: « Valider »
+    // stays the chef's. Nothing is reloaded nor moved: he goes on typing
+    // meanwhile. Refused because someone else changed or validated the
+    // sheet: it stops, says who, and leaves what was typed on screen.
+    private CancellationTokenSource? _autoTimer;
+    private Task _auto = Task.CompletedTask;
+    private DateTime? _autoAt, _autoTry, _firstChange;
+    private string? _autoProblem;
+    private bool _autoStopped, _saving, _gone;
+    // One more at each change: tells whether the sheet changed during a save.
+    private int _edits;
+
+    private void PlanAutoSave()
+    {
+        _autoTimer?.Cancel();
+        if (_gone || _autoStopped || _correcting || _sheet is not { Status: SheetStatus.Brouillon })
+            return;
+        _autoTimer = new CancellationTokenSource();
+        _ = AutoSaveLaterAsync(DraftPace.Wait(Now, _firstChange ??= Now, _autoTry), _autoTimer.Token);
+    }
+
+    private async Task AutoSaveLaterAsync(TimeSpan wait, CancellationToken cancel)
+    {
+        try
+        {
+            await Task.Delay(wait, cancel);
+            // A question is open (« Quitter sans enregistrer ? »): nothing is
+            // saved behind it, however long it stays.
+            while (Feedback.Asked != null)
+                await Task.Delay(DraftPace.Least, cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        await _auto;
+        if (cancel.IsCancellationRequested || !Dirty)
+            return;
+
+        // Locked: nothing is written; planned again when unlocked.
+        if (_saving || _correcting || _autoStopped || Session.IsLocked || Session.Actor is not { } actor || _sheet is not { } sheet)
+            return;
+        await (_auto = AutoSaveAsync(actor, sheet));
+    }
+
+    // The page still answers. Closed or reloaded, its server side lives on
+    // for some minutes: saving from there would overtake the same person's
+    // new page. A connection lost for a while answers again later.
+    private async Task<bool> PageAnswersAsync()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await JS.InvokeAsync<double>("Date.now", limit.Token);
+            return true;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private async Task AutoSaveAsync(Actor actor, AttendanceSheet sheet)
+    {
+        if (!await PageAnswersAsync())
+        {
+            _autoTry = Now;
+            PlanAutoSave();
+            return;
+        }
+        // Left, locked or changed hands while waiting for the answer.
+        if (_gone || !Dirty || Session.IsLocked || Session.Actor?.User.Id != actor.User.Id || !ReferenceEquals(sheet, _sheet))
+            return;
+        FollowTeamName();
+        var sent = sheet.Clone();
+        var edits = _edits;
+        AttendanceService.AutoSave result;
+        try
+        {
+            result = await Attendance.AutoSaveAsync(actor, sent);
+            if (result.Trouble is { } trouble)
+                SpigaDashboards.App.Services.AppLogger.Log($"Pointage enregistré automatiquement, journal non écrit : {trouble}");
+        }
+        catch (Exception ex)
+        {
+            SpigaDashboards.App.Services.AppLogger.Log($"Pointage, enregistrement automatique : {ex}");
+            result = new(null, PlainError.IsDatabase(ex) ? "La base de données ne répond pas. Nouvel essai dans une minute." : "Nouvel essai dans une minute. " + PlainError.Log);
+            _retry = true;
+        }
+        // Another sheet is open, or none.
+        if (_gone || !ReferenceEquals(sheet, _sheet))
+            return;
+        _autoTry = Now;
+        if (result.By != null)
+            await People.LoadAsync();
+        _autoProblem = result.Saved != null ? null : result.By is { } by ? People.Of(by) + result.Problem[by.Length..] : result.Problem;
+        _autoStopped = result.Stop;
+        if (result.Saved is { } saved)
+        {
+            sheet.Adopt(saved, sent);
+            _autoAt = Now;
+            _firstChange = null;
+            if (_edits == edits)
+                Dirty = false;
+            try
+            {
+                var history = await Attendance.HistoryAsync(actor, sheet);
+                var away = await Attendance.AwayAsync(actor, sheet.Team, sheet.ProductionDate.AddDays(-1), sheet.ProductionDate.AddDays(1));
+                if (_gone || !ReferenceEquals(sheet, _sheet))
+                    return;
+                (_history, _away) = (history, away);
+            }
+            catch (Exception ex)
+            {
+                // Saved all the same: only the history shown is late.
+                SpigaDashboards.App.Services.AppLogger.Log($"Pointage, historique après enregistrement automatique : {ex.Message}");
+            }
+        }
+        // Changed during the save, or the database was away. A refusal of the
+        // rules waits for the next change.
+        if (Dirty && (_retry || _edits != edits))
+            PlanAutoSave();
+        _retry = false;
+        StateHasChanged();
+    }
+
+    private bool _retry;
+
+    private void ForgetAutoSave()
+    {
+        _autoTimer?.Cancel();
+        _autoAt = _autoTry = _firstChange = null;
+        _autoProblem = null;
+        _autoStopped = false;
+    }
+
+    // Overtaken: nothing can be saved over the other version. Said as it is,
+    // nobody is leaving the page.
+    private async Task AskReloadAsync()
+    {
+        if (await ConfirmAsync("Votre feuille ne peut pas être enregistrée",
+                $"{_autoProblem} Rechargez-la pour voir la version enregistrée : vos derniers changements seront perdus, notez-les avant.",
+                yes: "Recharger la feuille"))
+        {
+            Dirty = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (await ConfirmLeaveAsync())
+            await LoadAsync();
+    }
+
+    // The team of the open sheet was renamed in Paramètres meanwhile: the
+    // sheet follows, with what is typed in it.
+    private bool FollowTeamName()
+    {
+        if (_sheet == null || Plant.Teams.Contains(_sheet.Team, StringComparer.OrdinalIgnoreCase))
+            return false;
+        _sheet.Team = Plant.TeamOnShift(_sheet.ProductionDate, _sheet.ShiftId);
+        return true;
     }
 
     private async Task StartAsync()
@@ -580,25 +812,23 @@
             yield return (_date.ToString("dd/MM/yyyy"), _date);
     }
 
-    private void AskSwitch(DateTime date, int? shift)
-    {
-        if (_dirty)
-            _switchTo = (date, shift);
-        else
-            _ = SwitchAsync(date, shift);
-    }
+    // The date field is drawn again when the user stays: it goes back to the
+    // day of the sheet shown.
+    private int _dateKey;
 
-    private async Task SaveThenSwitchAsync()
+    private async Task AskSwitch(DateTime date, int? shift)
     {
-        var target = _switchTo;
-        _switchTo = null;
-        if (await SaveAsync(false) && target is { } t)
-            await SwitchAsync(t.Date, t.Shift);
+        // Being saved right now: nothing to lose in a moment.
+        await _auto;
+        // The same question as every other way out of the sheet.
+        if (await ConfirmLeaveAsync())
+            await SwitchAsync(date, shift);
+        else
+            _dateKey++;
     }
 
     private async Task SwitchAsync(DateTime date, int? shift)
     {
-        _switchTo = null;
         _date = date.Date;
         var postes = Attendance.PostesOn(Actor, _date);
         _shift = shift is { } s && postes.Any(p => p.ShiftId == s) ? s : postes.Count > 0 ? postes[^1].ShiftId : 0;
@@ -609,22 +839,23 @@
     private async Task OnDate(ChangeEventArgs e)
     {
         if (DateTime.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d))
-            AskSwitch(d, _shift);
-        await Task.CompletedTask;
+            await AskSwitch(d, _shift);
     }
 
     private async Task LoadAsync()
     {
+        ForgetAutoSave();
         _sheet = null;
-        _dirty = _confirm = _correcting = false;
+        Dirty = _confirm = _correcting = false;
         _reason = "";
         _assignFor = null;
         _editTimes = null;
         _permFor = null;
         _swaps = Array.Empty<AttendancePermutation>();
-        await Run(async () =>
+        await Load(async () =>
         {
             _missing = await Attendance.MissingAsync(Actor, Attendance.ReminderFrom(Actor));
+            _outOfReach = await Attendance.OutOfReachAsync(Actor);
             _away = Array.Empty<(AttendanceSheet, AttendanceLine)>();
             if (_shift == 0)
                 return;
@@ -646,23 +877,166 @@
     private AttendancePermutation? SwapOf(AttendanceLine l)
         => l.PermutationId is { } id ? _swaps.FirstOrDefault(p => p.Id == id) : null;
 
-    private async Task OpenPermuteAsync(AttendanceLine l)
+    private async Task OpenPermuteAsync(AttendanceLine l, MouseEventArgs e)
     {
         if (_permFor == l.EmployeeId)
         {
-            _permFor = null;
+            ClosePermute();
             return;
         }
         _permFor = l.EmployeeId;
         _permFilter = string.Empty;
+        _permAll = false;
         _permRefusal = null;
         _permCandidates = Array.Empty<AttendanceService.PermutationCandidate>();
-        if (_dirty)
-        {
+        if (Dirty)
             _permRefusal = "Enregistrez d'abord la feuille : la permutation est enregistrée tout de suite et recharge la feuille.";
+        else
+            await Run(async () => (_permRefusal, _permCandidates) = await Attendance.PermutationCandidatesAsync(Actor, _sheet!, l.EmployeeId));
+        // Once read: a refusal takes the place of the search field.
+        if (_permFor == l.EmployeeId)
+            FocusInto(e, () => _permPanel, () => _permRefusal == null ? _permFind : _permClose);
+    }
+
+    private void ClosePermute()
+    {
+        if (_permFor is not { } id)
+            return;
+        _permFor = null;
+        FocusRow(_permButtons, id);
+    }
+
+    // Échap: a name being searched is not lost without a word.
+    private async Task PermKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape")
+            return;
+        if (_permRefusal == null && _permFilter.Trim().Length > 0
+            && !await ConfirmAsync("Fermer la permutation ?", $"La recherche « {_permFilter.Trim()} » sera effacée. Rien n'a été permuté.", yes: "Fermer", danger: false))
+            return;
+        ClosePermute();
+    }
+
+    // ---------- where the keyboard goes ----------
+
+    // What opens in the sheet replaces or adds elements around the one that
+    // had the focus: it is sent into what opened, then back to the button of
+    // the row. Done once the page shows the change.
+    private readonly Dictionary<int, ElementReference> _hoursButtons = new(), _permButtons = new(), _presentButtons = new(), _assignButtons = new();
+    private ElementReference _assignPanel, _validateButton, _backButton, _timesBox, _permPanel, _permFind, _permClose, _pickButton, _pickPanel, _pickFind, _saveBar, _showAll;
+    private Func<Task>? _focusNext;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        if (_focusNext is not { } focus)
+            return;
+        _focusNext = null;
+        await focus();
+    }
+
+    // From the keyboard (a click without a pointer has no count): its first
+    // field. From the mouse or a finger: the panel itself, enough for Échap
+    // and Tab, without bringing up the keyboard of a tablet.
+    private void FocusInto(MouseEventArgs e, Func<ElementReference> box, Func<ElementReference>? field = null)
+        => _focusNext = async () =>
+        {
+            if (e.Detail > 0)
+                await FocusAsync(box(), stay: true);
+            else if (field != null)
+                await FocusAsync(field());
+            else
+                await JS.InvokeVoidAsync("spigaShell.reveal", box());
+        };
+
+    // The button that opened it; else another one of the row, else the
+    // nearest row still shown (place: where the row was, when it leaves the
+    // sheet).
+    private void FocusRow(Dictionary<int, ElementReference> buttons, int employeeId, int place = 0)
+        => _focusNext = async () =>
+        {
+            if (_sheet is not { } s)
+                return;
+            var rows = RowOrder(s);
+            var at = rows.Contains(employeeId) ? rows.IndexOf(employeeId) : place;
+            foreach (var id in rows.Select((id, i) => (id, Far: Math.Abs(i - at))).OrderBy(x => x.Far).Select(x => x.id).Prepend(employeeId))
+                foreach (var kind in new[] { buttons, _hoursButtons, _permButtons, _presentButtons }.Distinct())
+                    if (kind.TryGetValue(id, out var button))
+                    {
+                        if (await FocusAsync(button))
+                            return;
+                        // Gone from the page: its row is not shown, or without it.
+                        kind.Remove(id);
+                    }
+            await FocusAsync(_showAll);
+        };
+
+    // The people of the sheet, as listed on screen.
+    private static List<int> RowOrder(AttendanceSheet s) => Groups(s).SelectMany(g => g.Lines).Select(l => l.EmployeeId).ToList();
+
+    // « Valider » asks in the bar itself: the safe answer first.
+    private void OpenConfirm(MouseEventArgs e)
+    {
+        _confirm = true;
+        FocusInto(e, () => _saveBar, () => _backButton);
+    }
+
+    private void CloseConfirm()
+    {
+        _confirm = false;
+        _focusNext = () => FocusAsync(_validateButton);
+    }
+
+    // False: the element is no longer in the page.
+    private static async Task<bool> FocusAsync(ElementReference element, bool stay = false)
+    {
+        if (element.Context == null)
+            return false;
+        try
+        {
+            await element.FocusAsync(preventScroll: stay);
+            return true;
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException)
+        {
+            return true;
+        }
+    }
+
+    private void OpenTimes(AttendanceLine l, MouseEventArgs e)
+    {
+        _editTimes = l.EmployeeId;
+        FocusInto(e, () => _timesBox);
+    }
+
+    private void CloseTimes(AttendanceLine l)
+    {
+        _editTimes = null;
+        FocusRow(_hoursButtons, l.EmployeeId);
+    }
+
+    private void TogglePick(MouseEventArgs e)
+    {
+        if (_pickOpen)
+        {
+            ClosePick();
             return;
         }
-        await Run(async () => (_permRefusal, _permCandidates) = await Attendance.PermutationCandidatesAsync(Actor, _sheet!, l.EmployeeId));
+        _pickOpen = true;
+        _pickFilter = string.Empty;
+        FocusInto(e, () => _pickPanel, () => _pickFind);
+    }
+
+    private void ClosePick()
+    {
+        if (!_pickOpen)
+            return;
+        _pickOpen = false;
+        _focusNext = () => FocusAsync(_pickButton);
     }
 
     private async Task PermuteAsync(AttendanceLine l, AttendanceService.PermutationCandidate c)
@@ -672,32 +1046,49 @@
             return;
         var message = $"Permutation enregistrée : {done!.Describe()}. {c.Employee.FullName} est ajouté en renfort, à confirmer.";
         await LoadAsync();
-        Info = message;
+        FocusRow(_permButtons, l.EmployeeId);
+        Done(message, () => CancelSwapNowAsync(done, l.EmployeeId));
     }
 
-    private async Task CancelSwapAsync(AttendancePermutation p)
+    private async Task CancelSwapAsync(AttendancePermutation p, int employeeId)
     {
-        if (_dirty)
+        if (Dirty)
+        {
+            Error = "Enregistrez d'abord la feuille : l'annulation de la permutation recharge la feuille.";
+            return;
+        }
+        if (!await ConfirmAsync($"Annuler la permutation de {p.NameA} et {p.NameB} ?",
+                "Chacun revient sur son poste, à confirmer. Les deux feuilles changent tout de suite.", yes: "Supprimer la permutation"))
+            return;
+        await CancelSwapNowAsync(p, employeeId);
+    }
+
+    private async Task CancelSwapNowAsync(AttendancePermutation p, int employeeId)
+    {
+        // Typed since the permutation: the cancellation would reload over it.
+        if (Dirty)
         {
             Error = "Enregistrez d'abord la feuille : l'annulation de la permutation recharge la feuille.";
             return;
         }
         if (!await Run(() => Attendance.CancelPermutationAsync(Actor, p.Id)))
             return;
+        var place = _sheet == null ? 0 : Math.Max(0, RowOrder(_sheet).IndexOf(employeeId));
         await LoadAsync();
+        FocusRow(_permButtons, employeeId, place);
         Info = $"Permutation annulée : {p.NameA} et {p.NameB} reviennent sur leur poste, à confirmer.";
     }
 
     private RenderFragment PermutePanel(AttendanceLine l) => __builder =>
     {
-        <div class="pt-pick-panel pt-perm">
+        <div class="pt-pick-panel pt-perm" tabindex="-1" @ref="_permPanel" @onkeydown="PermKeyAsync">
             <div class="pt-perm-head">
                 <b>Permuter @l.FullName avec…</b>
                 <small>
                     une personne d'une autre équipe qui travaille un autre poste le @_sheet!.ProductionDate.ToString("dd/MM") :
                     chacun fait le poste de l'autre. Enregistrée tout de suite, sur les deux feuilles.
                 </small>
-                <button type="button" class="link" @onclick="() => _permFor = null">Fermer</button>
+                <button type="button" class="link" @ref="_permClose" @onclick="ClosePermute">Fermer</button>
             </div>
             @if (_permRefusal != null)
             {
@@ -705,12 +1096,21 @@
             }
             else
             {
-                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom"
+                var refused = _permCandidates.Where(c => c.Refusal != null).ToList();
+                @if (refused.Count > 0)
+                {
+                    <p class="pt-perm-sum">
+                        <b>@Plural.Of(_permCandidates.Count - refused.Count, "personne possible", "personnes possibles").</b>
+                        Impossibles : @string.Join(", ", refused.GroupBy(c => ReasonGroup(c.Refusal!)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}")).
+                        <button type="button" class="link" @onclick="() => _permAll = !_permAll">@(_permAll ? "Masquer les impossibles" : $"Voir aussi les {refused.Count} impossibles")</button>
+                    </p>
+                }
+                <input class="input pt-pick-find" placeholder="Rechercher un nom…" aria-label="Rechercher un nom" @ref="_permFind"
                        @bind="_permFilter" @bind:event="oninput" />
                 <div class="pt-pick-cols">
                     @foreach (var team in _permCandidates.GroupBy(c => c.Posting.Team).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
                     {
-                        var people = team.Where(c => _permFilter.Length == 0 || c.Employee.FullName.Contains(_permFilter, StringComparison.CurrentCultureIgnoreCase))
+                        var people = team.Where(c => _permAll || c.Refusal == null).Where(c => _permFilter.Length == 0 || c.Employee.FullName.Contains(_permFilter, StringComparison.CurrentCultureIgnoreCase))
                                          .OrderBy(c => c.Refusal != null).ThenBy(c => (int)c.Posting.Function)
                                          .ThenBy(c => c.Employee.FullName, StringComparer.CurrentCultureIgnoreCase).ToList();
                         <section class="pt-pick-col">
@@ -762,7 +1162,8 @@
 
     private bool Visible(AttendanceSheet s, AttendanceLine l, IReadOnlyList<(int EmployeeId, string Message)> problems) => _show switch
     {
-        1 => l.Status == LineStatus.AConfirmer || problems.Any(p => p.EmployeeId == l.EmployeeId),
+        // Choosing an hour confirms the person: his row stays until « OK ».
+        1 => l.Status == LineStatus.AConfirmer || _editTimes == l.EmployeeId || problems.Any(p => p.EmployeeId == l.EmployeeId),
         2 => l.Status == LineStatus.Absent,
         3 => IsException(s, l) || _editTimes == l.EmployeeId || _assignFor == l.EmployeeId,
         _ => true,
@@ -772,12 +1173,26 @@
     {
         foreach (var l in lines)
             SetPresent(l);
+        var sheet = _sheet;
+        // Only the rows still as this button left them: what was typed since stays.
+        Done($"{Plural.Of(lines.Count, "personne")} : présent aux heures du poste.", () =>
+        {
+            if (ReferenceEquals(sheet, _sheet))
+                foreach (var l in lines.Where(l => l.Status == LineStatus.Present && !l.IsActing && l.EntryAt == sheet!.Start && l.ExitAt == sheet.End))
+                {
+                    l.Status = LineStatus.AConfirmer;
+                    Changed();
+                }
+            return Task.CompletedTask;
+        });
     }
 
     private void Changed()
     {
-        _dirty = true;
+        Dirty = true;
         _confirm = false;
+        _edits++;
+        PlanAutoSave();
     }
 
     private void SetPresent(AttendanceLine l)
@@ -834,13 +1249,30 @@
         Changed();
     }
 
-    private void Remove(AttendanceLine l)
+    private async Task RemoveAsync(AttendanceLine l)
     {
-        _sheet!.Lines.Remove(l);
-        foreach (var x in _sheet.Lines.Where(x => x.ReplacesEmployeeId == l.EmployeeId).ToList())
-            ClearActing(x);
+        var sheet = _sheet!;
+        var covers = sheet.Lines.Where(x => x.ReplacesEmployeeId == l.EmployeeId)
+            .Select(x => (Line: x, x.ActingFunction, x.ActingMachineId, x.ActingLineId, x.ActingFrom)).ToList();
+        sheet.Lines.Remove(l);
+        foreach (var c in covers)
+            ClearActing(c.Line);
         Changed();
-        _ = RefreshCandidatesAsync();
+        await Run(RefreshCandidatesAsync);
+        Done($"{l.FullName} est retiré de la feuille.", async () =>
+        {
+            if (!ReferenceEquals(sheet, _sheet) || sheet.Lines.Any(x => x.EmployeeId == l.EmployeeId))
+                return;
+            sheet.Lines = AttendanceService.Order(sheet.Lines.Append(l));
+            foreach (var c in covers.Where(c => !c.Line.IsActing && c.Line.Status == LineStatus.Present))
+            {
+                c.Line.ReplacesEmployeeId = l.EmployeeId;
+                (c.Line.ActingFunction, c.Line.ActingMachineId) = (c.ActingFunction, c.ActingMachineId);
+                (c.Line.ActingLineId, c.Line.ActingFrom) = (c.ActingLineId, c.ActingFrom);
+            }
+            Changed();
+            await Run(RefreshCandidatesAsync);
+        });
     }
 
     private static void ClearActing(AttendanceLine l)
@@ -927,8 +1359,9 @@
     private IEnumerable<AttendanceLine> AssignCandidates(AttendanceLine target)
         => _sheet!.Lines.Where(x => x.EmployeeId != target.EmployeeId && x.Status is LineStatus.Present or LineStatus.AConfirmer && !x.IsActing && Touch(x));
 
-    private void OpenAssign(AttendanceLine target)
+    private void OpenAssign(AttendanceLine target, MouseEventArgs e)
     {
+        FocusInto(e, () => _assignPanel);
         _assignFor = target.EmployeeId;
         _assignWho = 0;
         _assignFrom = null;
@@ -954,8 +1387,14 @@
         who.ActingMachineId = target.MachineId;
         who.ActingLineId = target.LineId;
         who.ActingFrom = _assignFrom;
-        _assignFor = null;
+        CloseAssign(target);
         Changed();
+    }
+
+    private void CloseAssign(AttendanceLine target)
+    {
+        _assignFor = null;
+        FocusRow(_assignButtons, target.EmployeeId);
     }
 
     private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
@@ -963,7 +1402,7 @@
     private RenderFragment AssignPanel(AttendanceLine target) => __builder =>
     {
         var who = _sheet!.Lines.FirstOrDefault(x => x.EmployeeId == _assignWho);
-        <div class="pt-assign">
+        <div class="pt-assign" tabindex="-1" @ref="_assignPanel">
             <b>Qui prend le poste @StaffFunctions.Short(target.Function) sur @PostName(target) ?</b>
             <select aria-label="Personne affectée" value="@_assignWho" @onchange="e => PickAssignee(e.Value?.ToString())">
                 <option value="0">Choisir une personne présente…</option>
@@ -991,7 +1430,7 @@
             }
             <span>
                 <button type="button" class="bar small acc" disabled="@(who == null)" @onclick="() => ConfirmAssign(target)">Affecter</button>
-                <button type="button" class="link" @onclick="() => _assignFor = null">Annuler</button>
+                <button type="button" class="link" @onclick="() => CloseAssign(target)">Annuler</button>
             </span>
         </div>
     };
@@ -1061,6 +1500,9 @@
         => l.IsActing ? $"{StaffFunctions.Short(l.ActingFunction!.Value)} {Plant.NameOf(l.ActingMachineId)}".Trim()
             : l.MachineId is { } machine ? Plant.NameOf(machine) : StaffFunctions.Short(l.Function);
 
+    // Before the poste starts and after it ends.
+    private static int OutsideMinutes(AttendanceSheet s, AttendanceLine l) => Overtime.Split(s, l).Outside;
+
     private static string Hours(double minutes)
         => minutes >= 60 ? $"{(int)(minutes / 60)} h{(minutes % 60 == 0 ? "" : ((int)(minutes % 60)).ToString("00"))}" : $"{(int)minutes} min";
 
@@ -1072,25 +1514,60 @@
         _reason = "";
     }
 
-    private async Task CancelCorrectionAsync() => await LoadAsync();
+    private async Task CancelCorrectionAsync()
+    {
+        if (await ConfirmLeaveAsync())
+            await LoadAsync();
+    }
 
     private async Task<bool> SaveAsync(bool validate)
     {
-        if (_sheet == null)
+        if (_sheet == null || _saving)
             return false;
-        _confirm = false;
-        var ok = await Run(async () =>
+        // Overtaken: this save would only load the other version over what is
+        // typed. Asked first.
+        if (_autoStopped)
         {
-            await Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null);
+            await AskReloadAsync();
+            return false;
+        }
+        var asked = _confirm;
+        _confirm = false;
+        // One save at a time: this one waits for the draft's own, which
+        // gives the sheet its new version.
+        _saving = true;
+        _autoTimer?.Cancel();
+        bool ok;
+        try
+        {
+            await _auto;
+            // Overtaken while waiting: same question as above.
+            if (_autoStopped)
+            {
+                await AskReloadAsync();
+                return false;
+            }
+            FollowTeamName();
+            ok = await Run(() => Attendance.SaveAsync(Actor, _sheet, validate, _correcting ? _reason : null),
+                validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
+        }
+        finally
+        {
+            _saving = false;
+        }
+        if (ok)
+        {
+            // Saved: what follows is only a read, its failure is not the save's.
+            Dirty = false;
             await LoadAsync();
-        }, validate ? "Pointage validé." : _correcting ? "Correction enregistrée." : "Feuille enregistrée (brouillon).");
-        if (!ok && Error != null && Error.Contains("entre-temps"))
+        }
+        else if (Error != null && Error.Contains("entre-temps"))
         {
             var message = Error;
             await LoadAsync();
             Error = message;
         }
-        else if (!ok)
+        else
         {
             // The rules may have changed since the sheet opened (a ban, a
             // lower limit): reload them so the refused rows show in red.
@@ -1103,9 +1580,22 @@
                 Refusals();
             });
             Error = message;
+            if (Dirty)
+                PlanAutoSave();
             if (_book != null && _book.Problems(_sheet).Count > 0)
                 _show = 1;
+            // Refused: « Confirmer » is gone all the same.
+            if (asked)
+                _focusNext = () => FocusAsync(_saveBar, stay: true);
+            return ok;
         }
+        // The sheet was drawn again, and « Enregistrer » is greyed: the bar
+        // it is in, or the list when a validated sheet has none.
+        _focusNext = async () =>
+        {
+            if (!await FocusAsync(_saveBar, stay: true))
+                await FocusAsync(_showAll, stay: true);
+        };
         return ok;
     }
 }

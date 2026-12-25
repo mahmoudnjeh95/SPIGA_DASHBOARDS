@@ -19,18 +19,14 @@
         </p>
     </div>
     <div class="dk-head-tools dk-live">
-        <span class="chip ok">@Slide.Running en marche</span>
-        @if (Slide.Stopped > 0)
-        {
-            <span class="chip bad">@Slide.Stopped à l'arrêt</span>
-        }
+        <StateChips Counts="Slide.Counts" />
     </div>
 </section>
 
 <div class="row dk-kpis">
-    <KpiTile Label="TRS de la ligne" Hint="@($"cible {Slide.TrsTarget:0} %")" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)"
+    <KpiTile Label="TRS de la ligne" Hint="@Fmt.TargetHint(Slide.TrsTarget)" Value="@Fmt.Pct(Slide.Overall.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.Overall.TrsSeverity)"
              Sub="@Dpq(Slide.Overall)" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Overall.ProductionKg)" />
+    <KpiTile Label="Production" Value="@Fmt.Mass(Slide.Overall.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Overall.Kpis.WeightDeviationPercent)" Css="@Fmt.Css(Slide.WeightSeverity)"
              Sub="@Slide.Overall.Kpis.GiveawayLabel" />
     <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(Slide.Overall.Kpis.SpeedBagsPerMinute, 1)" />
@@ -46,6 +42,7 @@
             <div class="dk-minfo">
                 <div class="dk-mhead">
                     <b>@t.Name</b>
+                    <TargetFlag Check="t.TargetCheck" Kpis="t.Figures?.Kpis" />
                     <span class="chip @(t.StateText.StartsWith("Pause") ? "" : StateCss(t.State))">@(t.Planned ? "En préparation" : t.Stop is { } s ? $"{t.StateText} · {s.DurationText}" : t.StateText)</span>
                 </div>
                 @if (t.Planned)
@@ -56,13 +53,13 @@
                 {
                     <div class="dk-mstats">
                         <div>
-                            <span>TRS <i>cible @($"{t.TrsTarget:0}") %</i></span>
+                            <span>TRS <i>cible @Fmt.TargetPct(t.TrsTarget)</i></span>
                             <strong class="@Fmt.Css(f.TrsSeverity)">@Fmt.Pct(f.Kpis.TrsPercent)</strong>
                             <small>@Dpq(f)</small>
                         </div>
                         <div>
                             <span>Production</span>
-                            <strong>@(f.HasProduction ? KpiCalculator.FormatMass(f.ProductionKg) : "—")</strong>
+                            <strong>@(f.HasProduction ? Fmt.Mass(f.ProductionKg) : "—")</strong>
                         </div>
                         <div>
                             <span>Vitesse <i>sacs/min</i></span>
@@ -76,15 +73,23 @@
                         </div>
                     </div>
                 }
+                @if (!t.Planned && t.State == "is-off" && t.Stop == null && t.LastData is { } last)
+                {
+                    <p class="nd">Dernière donnée @Fmt.Ago(last, DateTime.Now)</p>
+                }
                 @if (t.Stop is { } stop)
                 {
-                    @if (stop.IsUnqualified)
+                    @if (stop.IsSilent)
+                    {
+                        <p class="nd">Sans données @stop.SinceText</p>
+                    }
+                    else if (stop.IsUnqualified)
                     {
                         <p class="dk-mstop">⚠ Cause à définir · à l'arrêt depuis @stop.DurationText</p>
                     }
                     else
                     {
-                        <span class="dk-cause" style="background:@(stop.IsMaintenance ? "#FAB219" : stop.TickerColor);color:@(stop.IsMaintenance ? "#1A1406" : "#FFFFFF")">
+                        <span class="dk-cause" style="background:@(stop.IsMaintenance ? "#FAB219" : $"color-mix(in srgb, {stop.TickerColor} 80%, #000)");color:@(stop.IsMaintenance ? "#1A1406" : "#FFFFFF")">
                             @stop.ShortCause · depuis @stop.DurationText
                         </span>
                     }
@@ -145,7 +150,7 @@
     };
 
     private static string Dpq(PackCell c)
-        => $"D {Fmt.Pct(c.Kpis.AvailabilityPercent, 0)} · P {Fmt.Pct(c.Kpis.PerformancePercent, 0)} · Q {Fmt.Pct(c.Kpis.QualityPercent, 0)}";
+        => $"D {Fmt.Pct(PlantData.Availability(c.Kpis), 0)} · P {Fmt.Pct(c.Kpis.PerformancePercent, 0)} · Q {Fmt.Pct(c.Kpis.QualityPercent, 0)}";
 
     // Production, then the TRS of that machine / team.
     private static RenderFragment Cell(PackCell cell) => __builder =>
@@ -156,7 +161,7 @@
         }
         else
         {
-            @KpiCalculator.FormatMass(cell.ProductionKg)
+            @Fmt.Mass(cell.ProductionKg)
             <small class="dk-dpq">
                 @if (cell.Kpis.TrsPercent is not null)
                 {

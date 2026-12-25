@@ -9,13 +9,20 @@
 @inject UiState Ui
 @inject BackupMonitor Backups
 @inject TargetCheckService Targets
+@inject UnsavedChanges Unsaved
+@inject IJSRuntime JS
 
-<ActivityZone Class="@(RailOnly ? "app rail-only" : Ui.RailMini ? "app rail-mini" : "app")">
-    <aside class="rail">
+<div class="@(RailOnly ? "app rail-only" : Ui.RailMini ? "app rail-mini" : "app")">
+    <a class="skip" href="@CurrentPath#contenu" data-sp-skip>Aller au contenu</a>
+    @* Up to 1023 px the rail is a drawer, opened by the button of the top bar
+       (spiga.js, spigaShell: no round trip to the server). *@
+    <div class="rail-shade" data-sp-menu="close"></div>
+    <aside class="rail" id="menu">
+        <button type="button" class="icon-btn rail-close" data-sp-menu="close" aria-label="Fermer le menu">@Icons.Svg("close")</button>
         <Brand />
         @if (!RailOnly)
         {
-            <button type="button" class="rail-toggle" @onclick="() => Ui.RailMini = !Ui.RailMini"
+            <button type="button" class="rail-toggle" @onclick="FoldRailAsync"
                     title="@(Ui.RailMini ? "Agrandir le menu" : "Réduire le menu")" aria-label="@(Ui.RailMini ? "Agrandir le menu" : "Réduire le menu")">
                 @(Ui.RailMini ? "»" : "«")
             </button>
@@ -23,13 +30,16 @@
         <nav class="navwrap" aria-label="Modules">
             @foreach (var group in VisibleGroups())
             {
+                var folded = group.Key != null && Ui.FoldedGroups.Contains(group.Key);
                 @if (group.Key != null)
                 {
-                    <div class="grp">@group.Key</div>
+                    <button type="button" class="grp" aria-expanded="@(folded ? "false" : "true")" title="@(folded ? "Déplier" : "Replier")"
+                            @onclick="() => FoldGroupAsync(group.Key)"><span>@group.Key</span>@Icons.Svg("more")</button>
                 }
-                @foreach (var item in group)
+                @* Folded: the screen being shown stays in sight. *@
+                @foreach (var item in group.Where(n => !folded || IsCurrent(n)))
                 {
-                    <NavLink class="nav" ActiveClass="active" href="@item.Route" title="@item.Label" Match="@(item.Route == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                    <NavLink class="@(IsCurrent(item) ? "nav active" : "nav")" ActiveClass="active" href="@item.Route" title="@item.Label" Match="@(item.Route == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
                         <span class="nav-ic">@Icons.Svg(item.Key)</span>
                         <span>@item.Label</span>
                         @if (!item.Ready)
@@ -58,23 +68,35 @@
                 <small class="me-shift"><span class="dot"></span>@_shift</small>
                 <span class="me-links">
                     <a class="link" href="compte">Mon compte</a>
-                    <button type="button" class="link" @onclick="Session.SignOutAsync">Se déconnecter</button>
+                    <button type="button" class="link" @onclick="SignOutAsync">Se déconnecter</button>
+                </span>
+            }
+            else
+            {
+                @* The drawer replaces these buttons of the top bar on a small
+                   screen. Their words are drawn by CSS (data-label): the page
+                   holds each of them once as text. *@
+                <span class="me-acts">
+                    <button type="button" class="icon-btn" aria-label="@ThemeLabel" data-label="@ThemeLabel" @onclick="Session.ToggleThemeAsync">@Icons.Svg(ThemeIcon)</button>
+                    <a class="icon-btn" href="compte" aria-label="Mon compte" data-label="Mon compte">@Icons.Svg("user")</a>
+                    <button type="button" class="icon-btn" aria-label="Se déconnecter" data-label="Se déconnecter" @onclick="SignOutAsync">@Icons.Svg("logout")</button>
                 </span>
             }
         </div>
     </aside>
     <div class="main">
         <header class="ctx">
-            <span class="crumb">@((MarkupString)Crumb())</span>
-            <span class="pill @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges" title="Équipe en poste selon le roulement"><span class="dot"></span>@_shift</span>
+            <button type="button" class="icon-btn ctx-menu" data-sp-menu="open" aria-controls="menu" aria-expanded="false" aria-label="Ouvrir le menu">@Icons.Svg("menu")</button>
+            <span class="crumb">@if (Path().Count > 1) { <span class="crumb-path">@string.Join(" › ", Path().SkipLast(1)) › </span> }<b>@Path()[^1]</b></span>
+            <span class="pill @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges" title="@($"Équipe en poste selon le roulement : {_shift}")"><span class="dot"></span><span class="pill-t">@_shift</span></span>
             <span class="sp"></span>
             @if (Session.Actor?.IsAdministrator == true && _backupAlerts.Count > 0)
             {
                 @* Administrators only: a late or missing database backup. *@
                 <span class="notif">
-                    <button type="button" class="bar warn" @onclick="() => _backupOpen = !_backupOpen" aria-expanded="@(_backupOpen ? "true" : "false")"
+                    <button type="button" class="bar warn" @onclick="() => _backupOpen = !_backupOpen" aria-expanded="@(_backupOpen ? "true" : "false")" aria-label="Sauvegardes à vérifier (@_backupAlerts.Count)"
                             title="Une sauvegarde de base de données est en retard ou introuvable">
-                        @Icons.Svg("backup")Sauvegardes (@_backupAlerts.Count)
+                        @Icons.Svg("backup")<span class="tc-long">Sauvegardes (@_backupAlerts.Count)</span><b class="tc-short">@_backupAlerts.Count</b>
                     </button>
                     @if (_backupOpen)
                     {
@@ -99,15 +121,15 @@
             {
                 <button type="button" class="bar acc" @onclick="() => Desktop.OpenTvScreen()">@Icons.Svg("tv")Écran TV</button>
             }
-            <button type="button" class="bar" @onclick="Session.ToggleThemeAsync">@Icons.Svg(Session.Theme == "dark" ? "sun" : "moon")@(Session.Theme == "dark" ? "Mode clair" : "Mode sombre")</button>
-            <a class="bar" href="compte">@Icons.Svg("user")Mon compte</a>
-            <button type="button" class="bar" @onclick="Session.SignOutAsync">@Icons.Svg("logout")Se déconnecter</button>
+            <button type="button" class="bar ctx-act" title="@ThemeLabel" @onclick="Session.ToggleThemeAsync">@Icons.Svg(ThemeIcon)<span class="ctx-lbl">@ThemeLabel</span></button>
+            <a class="bar ctx-act" href="compte" title="Mon compte">@Icons.Svg("user")<span class="ctx-lbl">Mon compte</span></a>
+            <button type="button" class="bar ctx-act" title="Se déconnecter" @onclick="SignOutAsync">@Icons.Svg("logout")<span class="ctx-lbl">Se déconnecter</span></button>
         </header>
-        <main class="view">
-            @Body
+        <main class="view" id="contenu" tabindex="-1">
+            <PageBoundary>@Body</PageBoundary>
         </main>
     </div>
-</ActivityZone>
+</div>
 
 @code {
     private string _shift = "";
@@ -206,11 +228,83 @@
 
     private bool RailOnly => CurrentNative != null;
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         Desktop.ApplyTheme(Session.Theme == "dark");
-        var page = CurrentNative;
+        // Under the inactivity lock the shell stays, the Windows page must not.
+        var page = Session.IsLocked ? null : CurrentNative;
         Desktop.ShowNative(page, page is { } p && Session.Actor is { } actor ? NativePages.Access(actor, p) : NativeAccess.None);
+        if (firstRender)
+            await ReadMenuAsync();
+        // Another screen: from its top, its entry in sight in the menu, the
+        // drawer closed, its name on the browser's tab.
+        var path = CurrentPath;
+        if (path == _arrivedAt)
+            return;
+        var first = _arrivedAt == null;
+        _arrivedAt = path;
+        await Js("spigaShell.arrived", Path()[^1], first);
+    }
+
+    private string? _arrivedAt;
+
+    private async Task Js(string fn, params object?[] args)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync(fn, args);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
+    }
+
+    // ---------- the menu as the user left it (this browser, this account) ----------
+
+    private const string MiniMark = "*";
+    private string MenuKey => $"spiga.menu.{Session.Actor?.User.Id}";
+
+    private async Task ReadMenuAsync()
+    {
+        try
+        {
+            var kept = await JS.InvokeAsync<string?>("spigaShell.recall", MenuKey);
+            if (string.IsNullOrEmpty(kept))
+                return;
+            var parts = kept.Split('|');
+            Ui.RailMini = parts.Contains(MiniMark);
+            Ui.FoldedGroups.Clear();
+            Ui.FoldedGroups.UnionWith(parts.Where(g => g != MiniMark && ModuleCatalog.Navigation.Any(n => n.Group == g)));
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
+    }
+
+    private Task KeepMenuAsync()
+        => Js("spigaShell.keep", MenuKey, string.Join("|", Ui.FoldedGroups.Concat(Ui.RailMini ? new[] { MiniMark } : Array.Empty<string>())));
+
+    private Task FoldRailAsync()
+    {
+        Ui.RailMini = !Ui.RailMini;
+        return KeepMenuAsync();
+    }
+
+    private Task FoldGroupAsync(string group)
+    {
+        if (!Ui.FoldedGroups.Remove(group))
+            Ui.FoldedGroups.Add(group);
+        return KeepMenuAsync();
+    }
+
+    private string ThemeIcon => Session.Theme == "dark" ? "sun" : "moon";
+    private string ThemeLabel => Session.Theme == "dark" ? "Mode clair" : "Mode sombre";
+
+    private async Task SignOutAsync()
+    {
+        if (await Unsaved.ConfirmLeaveAsync())
+            await Session.SignOutAsync();
     }
 
     private void OnNavigateRequested(NativePage page)
@@ -234,21 +328,52 @@
 
     private int UpcomingCount() => Allowed().Count(n => !n.Ready);
 
-    private string Crumb()
+    // Pages without an entry of their own in the menu: under which entry
+    // they belong, and their name.
+    private static readonly Dictionary<string, (string Parent, string Name)> Inner = new()
     {
-        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
+        ["production/cibles"] = ("", "Cibles à vérifier"),
+        ["production/historique"] = ("production/tableau-de-bord", "Historique"),
+        // Former address of the tab, still in some favourites.
+        ["saisie/a-valider"] = ("production/dechets", "Saisies à valider"),
+        ["saisie/pointage/feuille"] = ("saisie/pointage", "Feuille papier"),
+    };
+
+    // The entry of the page shown is marked in the menu, also from a page
+    // inside it (Historique: Tableau de bord).
+    private bool IsCurrent(NavItem item)
+    {
+        var path = CurrentPath;
+        return item.Route == path || item.Route.Length > 0
+            && (path.StartsWith(item.Route + "/") || Inner.TryGetValue(path, out var inner) && inner.Parent == item.Route);
+    }
+
+    // Where we are: « Usine › Production › Conditionnement ».
+    private IReadOnlyList<string> Path()
+    {
+        var path = CurrentPath;
+        var steps = new List<string> { "Usine" };
         if (path == "compte")
-            return "Usine › <b>Mon compte</b>";
-        if (path == "production/cibles")
-            return "Usine › Production › <b>Cibles à vérifier</b>";
+        {
+            steps.Add("Mon compte");
+            return steps;
+        }
         // A tab of a screen (production/dechets/produit) belongs to its menu entry.
-        var item = ModuleCatalog.Navigation.FirstOrDefault(n => n.Route == path)
-                   ?? ModuleCatalog.Navigation.Where(n => n.Route.Length > 0 && path.StartsWith(n.Route + "/"))
-                                              .MaxBy(n => n.Route.Length);
-        if (item == null)
-            return "Usine";
-        var label = System.Net.WebUtility.HtmlEncode(item.Label);
-        return item.Group == null ? $"Usine › <b>{label}</b>" : $"Usine › {System.Net.WebUtility.HtmlEncode(item.Group)} › <b>{label}</b>";
+        var item = ModuleCatalog.Navigation.Where(IsCurrent).MaxBy(n => n.Route.Length);
+        if (item?.Group != null)
+            steps.Add(item.Group);
+        if (item != null)
+            steps.Add(item.Label);
+        if (Inner.TryGetValue(path, out var inner))
+        {
+            if (inner.Parent.Length == 0)
+                steps.Add("Production");
+            steps.Add(inner.Name);
+        }
+        // An address of no screen: said in the crumb and in the browser tab.
+        if (steps.Count == 1 && path.Length > 0)
+            steps.Add("Page introuvable");
+        return steps;
     }
 
     private void UpdateShift()
@@ -287,6 +412,8 @@
 
     private void OnSessionChanged() => _ = InvokeAsync(async () =>
     {
+        // The user's own team may have another name.
+        UpdateShiftLabel();
         StateHasChanged();
         await RefreshBackupAlertsAsync();
         await RefreshTargetsAsync();

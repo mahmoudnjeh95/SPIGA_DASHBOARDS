@@ -1,3 +1,4 @@
+using Spiga.UI.Services;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.Measure;
@@ -427,7 +428,7 @@ public static class DashboardCharts
     }
 
     // TRS per step as columns, with the machine's target as a line.
-    public static ChartParts Trs(IReadOnlyList<Step> steps, double target)
+    public static ChartParts Trs(IReadOnlyList<Step> steps, double? target)
     {
         // No time step (no production in the period): nothing to draw.
         if (steps.Count == 0)
@@ -451,10 +452,10 @@ public static class DashboardCharts
                 DataLabelsFormatter = p => p.Coordinate.PrimaryValue > 0 ? $"{p.Coordinate.PrimaryValue:0}" : "",
                 MaxBarWidth = 36,
             },
-            new LineSeries<double>
+            new LineSeries<double?>
             {
                 Values = steps.Select(_ => target).ToArray(),
-                Name = $"Cible {target:0} %",
+                Name = target == null ? "Cible" : $"Cible {Fmt.TargetPct(target)}",
                 Stroke = new SolidColorPaint(Green, 2),
                 Fill = null,
                 GeometrySize = 0,
@@ -649,7 +650,7 @@ public static class DashboardCharts
             series.Add(new LineSeries<double>
             {
                 Values = labels.Select(_ => t).ToArray(),
-                Name = $"Cible {t:0} %",
+                Name = $"Cible {Fmt.TargetPct(t)}",
                 Stroke = new SolidColorPaint(Green, 2),
                 Fill = null,
                 GeometrySize = 0,

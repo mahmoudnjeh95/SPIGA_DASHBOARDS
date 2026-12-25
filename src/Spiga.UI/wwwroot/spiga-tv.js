@@ -229,7 +229,13 @@ window.spigaTvFit = (function () {
     function fit() {
         var v = view();
         light(v);
-        if (!v) return;
+        if (!v) {
+            // The kiosk went to Historique or Arrêts: at the screen's own size.
+            var plain = document.querySelector(".tv-view");
+            if (plain && plain.style.zoom) { plain.style.zoom = ""; plain.style.width = ""; plain.style.height = ""; }
+            shown = null;
+            return;
+        }
         var z = Math.min(window.innerWidth / W, window.innerHeight / H);
         v.style.zoom = z.toFixed(4);
         v.style.width = (window.innerWidth / z) + "px";
@@ -371,9 +377,12 @@ window.spigaTvKeys = (function () {
         if (!document.querySelector(".tv-view.tv-fit")) return;
         var a = document.activeElement;
         if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return;
-        if (document.querySelector(".sp-pick, .emp-box, .chart-modal")) return;
+        if (document.querySelector(".sp-pick, .emp-box, .chart-modal, dialog[open]")) return;
         var action = KEYS[e.key] || CODES[e.keyCode];
         if (!action) return;
+        // The kiosk has buttons and links: Enter and Space press the one
+        // reached with the Tab key.
+        if (action === "pause" && a && a.matches(".kiosk button, .kiosk a") && a.matches(":focus-visible")) return;
         e.preventDefault();
         e.stopPropagation();
         if (a && a !== document.body && a.blur) a.blur();

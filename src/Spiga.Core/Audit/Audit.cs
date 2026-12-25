@@ -14,7 +14,7 @@ public sealed class AuditEntry
     public string Workstation { get; set; } = "";
 }
 
-public sealed record AuditQuery(DateTime From, DateTime To, string? UserLogin = null, string? Module = null, int Limit = 500);
+public sealed record AuditQuery(DateTime From, DateTime To, string? UserLogin = null, string? Module = null, int Limit = 500, string? Target = null);
 
 public interface IAuditLog
 {
@@ -46,6 +46,7 @@ public static class AuditActions
     // Written by the dashboard (SpigaDashboards.Production, AuditRows).
     public const string NoteUpdated = "Note du tableau de bord modifiée";
     public const string MachineRenamed = "Machine renommée";
+    public const string SettingChanged = "Paramètre modifié";
     public const string TargetChosen = "Cible choisie";
     public const string TargetChoiceCancelled = "Choix de cible annulé";
     public const string TargetAdded = "Cible ajoutée aux cadences";
@@ -66,6 +67,7 @@ public static class AuditActions
     public const string LineSaved = "Ligne enregistrée";
     public const string LineDeleted = "Ligne supprimée";
     public const string SheetSaved = "Pointage enregistré";
+    public const string SheetAutoSaved = "Pointage enregistré automatiquement";
     public const string SheetValidated = "Pointage validé";
     public const string SheetCorrected = "Pointage validé corrigé";
     public const string SheetTransfer = "Pointage : transfert de poste";
@@ -76,6 +78,9 @@ public static class AuditActions
     public const string OvertimeDerogationLifted = "Dérogation d'heures sup. levée";
     public const string AttentionRulesChanged = "Règles « À traiter » modifiées";
     public const string PermutationRuleChanged = "Règle de permutation modifiée";
+    public const string PromotionRuleChanged = "Règle de la note de présence modifiée";
+    public const string AbsenceRateRuleChanged = "Règle du taux d'absence modifiée";
+    public const string WasteRuleChanged = "Règles de saisie des déchets modifiées";
     public const string Permuted = "Pointage : permutation";
     public const string PermutationCancelled = "Pointage : permutation annulée";
 }

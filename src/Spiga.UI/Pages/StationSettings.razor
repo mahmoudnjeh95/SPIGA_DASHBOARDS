@@ -3,6 +3,7 @@
 @inject StationSettingsEditor Editor
 @inject ClientInfo Client
 @inject PlantData Plant
+@inject IJSRuntime JS
 
 @* Paramètres: was the WPF Paramètres page of the desktop application
    (SettingsView) until the web migration. The shared part works in both
@@ -24,13 +25,10 @@ else
             <p>Cadences, pauses, équipes, TRS cibles, couleurs et diapositives : communs à tous les postes et au site web.
                 @(Station == null ? "Les réglages propres à un poste (connexion, document, alerte) se font dans l'application installée." : "Le reste ne concerne que ce poste.")</p>
         </div>
+        <HistoryLink Module="@Modules.Parametres" />
     </div>
 
-    <Flash Error="@Error" Info="@Info" />
-    @if (_sharedMessage != null)
-    {
-        <div class="notice warn" role="alert">@_sharedMessage</div>
-    }
+    <Flash Error="@Error" />
 
     @if (!_loaded)
     {
@@ -39,18 +37,25 @@ else
     else
     {
         <div class="tabrow" role="tablist">
+            @{ Editor.Recheck(); }
             @foreach (var tab in Tabs)
             {
                 var problem = Editor.Problems.ContainsKey(tab);
                 <button type="button" role="tab" class="tab @(_tab == tab ? "on" : "")" aria-selected="@(_tab == tab)" @onclick="() => _tab = tab">
                     @TabLabel(tab)@if (problem) { <span class="badge" title="@Editor.Problems[tab]">!</span> }
+                    else if (Editor.IsChanged(tab)) { <span class="tab-dot" role="img" aria-label="modifié" title="Modifications non enregistrées"></span> }
                 </button>
             }
         </div>
 
         @if (Editor.Problems.TryGetValue(_tab, out var message))
         {
-            <div class="notice error" role="alert">@message</div>
+            <div class="notice error" role="alert">@(Editor.ErrorsOf(_tab) is { Count: > 1 } all ? FieldError.Summary(all) : message)</div>
+        }
+
+        @if (Editor.Problems.Keys.Where(t => t != _tab).ToList() is { Count: > 0 } others)
+        {
+            <p class="notice warn" role="status">À corriger aussi dans @(others.Count == 1 ? "l'onglet" : "les onglets") : @string.Join(", ", others.Select(TabLabel)).</p>
         }
 
         <section class="card settings">
@@ -86,13 +91,92 @@ else
         <div class="savebar">
             <span class="nd savebar-note">Les cadences, pauses, seuil d'arrêt, équipes, TRS cibles, limites d'écart de poids, couleurs, barre des arrêts,
                 lignes et rotation des diapositives sont communs à tous les postes (enregistrés dans la base de données).</span>
-            <button type="button" class="bar" @onclick="ReloadAsync" disabled="@_saving">Annuler les modifications</button>
-            <button type="button" class="bar acc" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Enregistrement…" : "Enregistrer")</button>
+            <button type="button" class="bar" @onclick="GiveUpAsync" disabled="@(_saving || !Editor.HasChanges)">Annuler les modifications</button>
+            <button type="button" class="bar acc" @onclick="AskAndSaveAsync" disabled="@_saving">@(_saving ? "Enregistrement…" : "Enregistrer")</button>
         </div>
     }
+
+    @* Someone saved since this page was opened: nothing was saved, what is typed is still there. *@
+    <Dialog Open="_conflict != null" Title="Paramètres modifiés entre-temps" Alert="true" CloseOnBackdrop="false" OnClose="() => _conflict = null">
+        <ChildContent>
+            @if (_conflict is { } c)
+            {
+                <p><b>@c.Who</b> a enregistré les paramètres@(c.Latest.UpdatedAt is { } at ? $" le {at:dd/MM à HH:mm}" : "") pendant que vous les modifiiez.
+                    Rien de ce que vous avez saisi n'est enregistré, ni perdu.</p>
+                @ChangeTable("Ses changements", c.Theirs, null)
+                @ChangeTable("Les vôtres", c.Mine, c.Both.Select(b => b.Key).ToHashSet())
+                @if (c.Both.Count > 0)
+                {
+                    <p class="notice warn">Vous avez tous les deux changé : @string.Join(", ", c.Both.Select(b => b.Label)). « Garder mes changements » remet votre valeur dans le formulaire@(c.Both.Any(b => b.Key == "rotation") && (Editor.RotationMoved || Editor.RotationCancelled) ? ", sauf la correction de la rotation : elle est à refaire" : "").</p>
+                }
+            }
+        </ChildContent>
+        <Actions>
+            <button type="button" class="bar" @onclick="ReloadLatestAsync">Abandonner les miens</button>
+            <button type="button" class="bar acc" @onclick="ReapplyAsync">Garder mes changements et vérifier</button>
+        </Actions>
+    </Dialog>
+
+    @* What a renamed team or a new rotation carries, before saving it. *@
+    <Dialog Open="_review" Title="Avant d'enregistrer" CloseOnBackdrop="false" OnClose="() => _review = false">
+        <ChildContent>
+            @foreach (var r in _renames)
+            {
+                <h3 class="pe-sub">« @r.Rename.From » devient « @r.Rename.To »</h3>
+                <p>Suivent le nouveau nom : @RenamePreview.List(r.Moves).</p>
+                @if (r.AlreadyThere.Count > 0)
+                {
+                    <p class="notice warn">« @r.Rename.To » a déjà des données (@RenamePreview.List(r.AlreadyThere)) : les deux seront réunies et ne pourront plus être séparées.</p>
+                }
+            }
+            @if (_renames.Count > 0)
+            {
+                <p class="nd">Tout est renommé en une fois. Le journal d'audit et les historiques gardent le nom de l'époque.</p>
+            }
+            @if (Editor.RotationChanged)
+            {
+                var next = Editor.NewRotation();
+                var (changed, goesOn) = Editor.DaysChanged();
+                @foreach (var title in RotationTitles())
+                {
+                    <h3 class="pe-sub">@title</h3>
+                }
+                <p><b>@DaysText(changed, goesOn)</b> @RotationEffect(changed)</p>
+                <div class="scroll">
+                    <table class="t">
+                        <thead><tr><th>Jour</th><th>Matin</th><th>Après-midi</th><th>Nuit</th></tr></thead>
+                        <tbody>
+                            @foreach (var day in changed.Take(1).Select(d => d.AddDays(-1)).Concat(changed.Take(ShownDays)))
+                            {
+                                <tr>
+                                    <td class="nowrap">@day.ToString("ddd dd/MM", Fmt.French)</td>
+                                    @for (var shift = 1; shift <= 3; shift++)
+                                    {
+                                        var (old, now) = (Editor.SavedRotation.TeamOn(day, shift), next.TeamOn(day, shift));
+                                        <td>@(now.Length > 0 ? now : "—")@if (old != now && RenamedTo(old) != now) { <small>au lieu de @(old.Length > 0 ? old : "aucune")</small> }</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (goesOn || changed.Count > ShownDays)
+                {
+                    <p class="nd">@(goesOn ? "Et ainsi de suite les jours suivants." : $"Et {Plural.Of(changed.Count - ShownDays, "autre jour", "autres jours")}, jusqu'au {changed[^1]:dd/MM/yyyy}.")</p>
+                }
+            }
+        </ChildContent>
+        <Actions>
+            <button type="button" class="bar" autofocus @onclick="() => _review = false">Revenir</button>
+            <button type="button" class="bar acc" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Enregistrement…" : "Enregistrer")</button>
+        </Actions>
+    </Dialog>
 }
 
 @code {
+    private SettingsConflict? _conflict;
+    private bool _review;
+    private IReadOnlyList<RenamePreview> _renames = Array.Empty<RenamePreview>();
     private bool _loaded;
     private bool _saving;
     private SettingsTab _tab = SettingsTab.Machines;
@@ -100,7 +184,6 @@ else
 
     // État des machines stays the first slide of the web deck (WebDeck.Arrange).
     private static bool Pinned(SlideRow row) => row.Key == StatusSlideDescriptor.SlideKey;
-    private string? _sharedMessage;
     private string? _testMessage;
     private bool? _testOk;
     private bool _testing;
@@ -113,7 +196,7 @@ else
     {
         SettingsTab.Connexion => "Connexion",
         SettingsTab.Machines => "Machines",
-        SettingsTab.Lignes => "Lignes",
+        SettingsTab.Lignes => "Lignes du tableau de bord",
         SettingsTab.Affichage => "Affichage",
         SettingsTab.Cadences => "Cadences",
         SettingsTab.Pauses => "Pauses & arrêts",
@@ -127,50 +210,162 @@ else
             await ReloadAsync();
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_loaded && Dirty != Editor.HasChanges)
+            Dirty = Editor.HasChanges;
+        if (_focusError)
+        {
+            _focusError = false;
+            await FieldError.FocusFirstAsync(JS);
+        }
+    }
+
+    private bool _focusError;
+
+    // A field refused by the editor: outlined, and the reason under it.
+    private IReadOnlyDictionary<string, object>? Bad(object row, string field) => FieldError.Mark(Editor.ErrorOf(row, field));
+
+    private RenderFragment Why(object row, string field) => @<FieldError Text="@Editor.ErrorOf(row, field)" />;
+
     private async Task ReloadAsync()
     {
-        Error = Info = _sharedMessage = _testMessage = null;
-        try
-        {
-            await Editor.LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            Error = "Paramètres non lus : " + ex.Message;
-        }
-        _loaded = true;
+        _testMessage = null;
+        if (await Load(Editor.LoadAsync))
+            _loaded = true;
+        else
+            return;
         StateHasChanged();
         await Editor.LoadTargetsAsync();
     }
 
-    private async Task SaveAsync()
+    private async Task GiveUpAsync()
     {
-        Error = Info = _sharedMessage = null;
-        if (Editor.Validate() is { } bad)
+        if (await ConfirmAsync("Annuler les modifications ?", "Ce que vous avez saisi et pas enregistré est perdu.", yes: "Annuler les modifications"))
+            await ReloadAsync();
+    }
+
+    private Task RefreshMachinesAsync() => Run(Editor.LoadMachinesAsync);
+
+    private async Task AskAndSaveAsync()
+    {
+        Error = Info = null;
+        if (!Editor.HasChanges)
         {
-            _tab = bad;
+            Info = "Rien à enregistrer : aucune valeur n'a changé.";
             return;
         }
+        if (Editor.Validate() is { } bad)
+        {
+            // Said over the tab and under each field; the first one is opened.
+            _tab = bad;
+            _focusError = true;
+            return;
+        }
+        if (!await Run(async () => _renames = await Editor.RenamesAsync()))
+            return;
+        if (_renames.Count > 0 || Editor.RotationChanged)
+            _review = true;
+        else
+            await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+            return;
         _saving = true;
         try
         {
-            var message = await Editor.SaveAsync(new SpigaDashboards.App.Data.ChangeAuthor(Actor.Login, Actor.DisplayName, Client.Workstation));
+            var saved = new StationSave(false, "");
+            if (!await Run(async () => saved = await Editor.SaveAsync(new SpigaDashboards.App.Data.ChangeAuthor(Actor.Login, Actor.DisplayName, Client.Workstation))))
+                return;
+            _conflict = saved.Conflict;
+            if (saved.Message.Length > 0)
+                Error = saved.Message;
+            if (!saved.Ok)
+                return;
             // Renamed machines: every screen shows the new names at once.
             Plant.ForgetMachines();
-            if (message.Length > 0)
-                _sharedMessage = message;
-            else
-                Info = "Paramètres enregistrés et appliqués.";
-        }
-        catch (Exception ex)
-        {
-            SpigaDashboards.App.Services.AppLogger.Log("Paramètres non enregistrés : " + ex);
-            Error = "Paramètres non enregistrés : " + ex.Message;
+            // The user's own account may be in a renamed team.
+            if (_renames.Count > 0)
+                await Session.RefreshAsync();
+            Info = "Paramètres enregistrés et appliqués.";
         }
         finally
         {
-            _saving = false;
+            _saving = _review = false;
         }
+    }
+
+    private async Task ReloadLatestAsync()
+    {
+        _conflict = null;
+        await ReloadAsync();
+    }
+
+    private async Task ReapplyAsync()
+    {
+        var conflict = _conflict!;
+        _conflict = null;
+        if (await Run(() => Editor.ReapplyAsync(conflict)))
+            Info = Editor.RotationNotice == null ? "Vos changements sont remis sur les derniers paramètres : vérifiez, puis enregistrez."
+                : Editor.HasChanges ? "Vos autres changements sont remis sur les derniers paramètres, sauf la rotation : vérifiez, puis enregistrez."
+                : "Les derniers paramètres sont affichés. Votre correction de la rotation n'est pas remise : il n'y a rien à enregistrer.";
+    }
+
+    private RenderFragment ChangeTable(string title, IReadOnlyList<SharedChange> changes, HashSet<string>? both) => __builder =>
+    {
+        <h3 class="pe-sub">@title <small>@changes.Count</small></h3>
+        <div class="scroll" style="max-height:32vh">
+            <table class="t">
+                <thead><tr><th>Réglage</th><th>Avant</th><th>Après</th></tr></thead>
+                <tbody>
+                    @foreach (var c in changes)
+                    {
+                        <tr><td>@c.Label @if (both?.Contains(c.Key) == true) { <span class="chip warn">changé aussi par l'autre</span> }</td><td class="wrap">@c.Before</td><td class="wrap">@c.After</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    };
+
+    private string RenamedTo(string team) => _renames.FirstOrDefault(r => r.Rename.From == team)?.Rename.To ?? team;
+
+    private const int ShownDays = 8;
+
+    private IEnumerable<string> RotationTitles()
+    {
+        string Day(DateTime d) => d.ToString("dddd dd/MM/yyyy", Fmt.French);
+        var saved = Editor.SavedRotation.LastStart();
+        if (Editor.RotationCancelled)
+            yield return $"Rotation prévue le {Day(saved!.Value)} annulée : celle d'avant continue";
+        if (Editor.RotationMoved)
+            yield return $"La rotation du {saved:dd/MM/yyyy} commence le {Day(Editor.SavedFrom!.Value)}, poste du Matin";
+        if (Editor.PlanningChanged)
+        {
+            yield return $"Nouvelle rotation à partir du {Day(Editor.RotationFrom)}, poste du Matin";
+            if (!Editor.RotationCancelled && Editor.SavedFrom is { } other && other.Date >= Editor.RotationFrom.Date)
+                yield return $"Elle remplace celle du {other:dd/MM/yyyy}";
+        }
+    }
+
+    private static string DaysText(IReadOnlyList<DateTime> days, bool goesOn)
+        => days.Count == 0 ? "Aucun jour ne change d'équipe."
+            : goesOn ? $"Des jours changent d'équipe à partir du {days[0]:dd/MM/yyyy}."
+            : days.Count == 1 ? $"Un jour change d'équipe : le {days[0]:dd/MM/yyyy}."
+            : $"{days.Count} jours changent d'équipe, du {days[0]:dd/MM/yyyy} au {days[^1]:dd/MM/yyyy}.";
+
+    private string RotationEffect(IReadOnlyList<DateTime> changed)
+    {
+        if (changed.Count == 0)
+            return "";
+        var today = Shifts.ProductionDate(Now);
+        return "Les autres jours gardent leur rotation."
+               + (changed[0] <= today
+                   ? " Attention, certains de ces jours sont déjà commencés ou passés : pour eux, les arrêts, la production et le TRS changent d'équipe sur tous les écrans. "
+                     + "Les pointages et les déchets déjà saisis gardent l'équipe sous laquelle ils l'ont été."
+                   : " Pointage, arrêts, production et déchets suivent les équipes ci-dessous.");
     }
 
     private async Task TestAsync()
@@ -247,16 +442,33 @@ else
         <p class="nd">Appliquée à l'enregistrement : le tableau de bord et l'écran TV se reconnectent.</p>
     };
 
+    private string _bulkSector = "";
+    private string _bulkTrs = "";
+
     private RenderFragment MachinesTab() => __builder =>
     {
         <div class="card-head">
             <h2>Machines : nom affiché@(Station != null ? ", visibilité" : ""), TRS cible et écart de poids</h2>
-            <button type="button" class="bar small" @onclick="Editor.LoadMachinesAsync">Actualiser la liste</button>
+            <button type="button" class="bar small" @onclick="RefreshMachinesAsync">Actualiser la liste</button>
         </div>
         <p class="nd">TRS cible (%) : objectif de chaque machine, le TRS est vert quand il l'atteint. Vide = 85 %. Tolérance (%) : orange entre la cible
             moins la tolérance et la cible, rouge en dessous (ex. cible 50, tolérance 5 : orange de 45 à 50 %, rouge sous 45 %). Vide = règle de l'onglet Couleurs.</p>
         <p class="nd">Écart de poids, en % du poids cible. Au-dessus de la cible : vert jusqu'à la 1re limite, orange jusqu'à la 2e, rouge au-delà.
             En dessous (sous-dosage) : de même, avec des limites plus serrées.</p>
+        <div class="form">
+            <div class="f">
+                <label for="se-bulk-sector">Même cible pour</label>
+                <select id="se-bulk-sector" @bind="_bulkSector">
+                    <option value="">Toutes les machines</option>
+                    @foreach (var sector in Editor.Machines.Select(m => m.Sector).Distinct())
+                    {
+                        <option value="@sector">@Machine.SectorLabel(sector)</option>
+                    }
+                </select>
+            </div>
+            <div class="f"><label for="se-bulk-trs">TRS cible (%)</label><input id="se-bulk-trs" size="6" inputmode="decimal" @bind="_bulkTrs" @bind:event="oninput" /></div>
+            <button type="button" class="bar small" disabled="@string.IsNullOrWhiteSpace(_bulkTrs)" @onclick="() => { Editor.SetTargets(_bulkSector, _bulkTrs); _bulkTrs = string.Empty; }">Remplir la colonne</button>
+        </div>
         <div class="scroll">
             <table class="t settings-t">
                 <thead>
@@ -278,13 +490,13 @@ else
                                 <td><label class="check"><input type="checkbox" @bind="m.Visible" aria-label="Afficher @m.MachineId" /></label></td>
                             }
                             <td><span class="machine-id">@m.MachineId</span><small>@Machine.SectorLabel(m.Sector)</small></td>
-                            <td><input class="input" @bind="m.Name" aria-label="Nom affiché de @m.MachineId" /></td>
-                            <td><input class="input num-in" inputmode="decimal" placeholder="85" @bind="m.TrsTarget" aria-label="TRS cible de @m.MachineId" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.TrsTolerance" aria-label="Tolérance TRS de @m.MachineId" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverGood" aria-label="Au-dessus, vert jusqu'à" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverWarning" aria-label="Au-dessus, orange jusqu'à" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderWarning" aria-label="En dessous, vert jusqu'à" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderBad" aria-label="En dessous, orange jusqu'à" /></td>
+                            <td><input class="input" @bind="m.Name" aria-label="Nom affiché de @m.MachineId" @attributes="Bad(m, nameof(m.Name))" />@Why(m, nameof(m.Name))</td>
+                            <td><input class="input num-in" inputmode="decimal" placeholder="85" @bind="m.TrsTarget" aria-label="TRS cible de @m.MachineId" @attributes="Bad(m, nameof(m.TrsTarget))" />@Why(m, nameof(m.TrsTarget))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.TrsTolerance" aria-label="Tolérance TRS de @m.MachineId" @attributes="Bad(m, nameof(m.TrsTolerance))" />@Why(m, nameof(m.TrsTolerance))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverGood" aria-label="Au-dessus, vert jusqu'à" @attributes="Bad(m, nameof(m.OverGood))" />@Why(m, nameof(m.OverGood))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.OverWarning" aria-label="Au-dessus, orange jusqu'à" @attributes="Bad(m, nameof(m.OverWarning))" />@Why(m, nameof(m.OverWarning))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderWarning" aria-label="En dessous, vert jusqu'à" @attributes="Bad(m, nameof(m.UnderWarning))" />@Why(m, nameof(m.UnderWarning))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="m.UnderBad" aria-label="En dessous, orange jusqu'à" @attributes="Bad(m, nameof(m.UnderBad))" />@Why(m, nameof(m.UnderBad))</td>
                         </tr>
                     }
                 </tbody>
@@ -294,6 +506,7 @@ else
 
     private RenderFragment SlideTable(List<SlideRow> slides) => __builder =>
     {
+        @Why(slides, "")
         <div class="scroll">
             <table class="t settings-t">
                 <thead><tr><th>#</th><th>Affichée</th><th>Diapositive</th><th>Durée (s)</th><th></th></tr></thead>
@@ -306,7 +519,7 @@ else
                             <td class="n">@(i + 1)</td>
                             <td><label class="check"><input type="checkbox" @bind="row.Enabled" aria-label="Afficher @row.Label" /></label></td>
                             <td>@row.Label@(Pinned(row) ? " (toujours en premier)" : "")</td>
-                            <td><input class="input num-in" inputmode="numeric" placeholder="@Editor.SlideDurationSeconds" @bind="row.Duration" aria-label="Durée de @row.Label" /></td>
+                            <td><input class="input num-in" inputmode="numeric" placeholder="@Editor.SlideDurationSeconds" @bind="row.Duration" aria-label="Durée de @row.Label" @attributes="Bad(row, nameof(row.Duration))" />@Why(row, nameof(row.Duration))</td>
                             <td class="r">
                                 <span class="actions">
                                     <button type="button" class="link" title="Monter (passe plus tôt)" disabled="@(index == 0 || Pinned(row) || Pinned(slides[index - 1]))" @onclick="() => StationSettingsEditor.MoveSlide(slides, row, -1)">▲</button>
@@ -324,11 +537,11 @@ else
     // the Machines tab, in display order) and machines not connected yet.
     private RenderFragment LignesTab() => __builder =>
     {
-        <h2>Lignes de production (tableau de bord web)</h2>
+        <h2>Lignes du tableau de bord web</h2>
         <p class="nd">Le tableau de bord web et l'écran TV sont organisés par ligne : chaque ligne a sa vue d'ensemble, sa synthèse et sa couleur. Les machines
             se donnent par leur code (onglet Machines), séparées par des virgules, dans l'ordre d'affichage. Une machine pas encore raccordée se met dans
             « En préparation » (son nom) : elle s'affiche grisée, sans compter dans les totaux. Le TRS d'une ligne cumule le temps utile et le temps requis
-            de ses machines.</p>
+            de ses machines. Les lignes données aux chefs d'équipe pour le pointage sont une autre liste : Personnel et lignes.</p>
         <div class="scroll">
             <table class="t settings-t">
                 <thead><tr><th></th><th>Ligne</th><th>Secteur</th><th>Machines (codes)</th><th>En préparation (noms)</th><th></th></tr></thead>
@@ -339,18 +552,29 @@ else
                         var index = i;
                         <tr>
                             <td><i class="dk-lc" style="--lc:@WebDeck.ColorAt(index)" title="Couleur de la ligne" aria-hidden="true"></i></td>
-                            <td><input class="input" style="width:7em" maxlength="20" @bind="row.Name" aria-label="Nom de la ligne" placeholder="ex. CC1" /></td>
+                            <td><input class="input" style="width:7em" maxlength="20" @bind="row.Name" aria-label="Nom de la ligne" placeholder="ex. CC1" @attributes="Bad(row, nameof(row.Name))" />@Why(row, nameof(row.Name))</td>
                             <td>
-                                <select @bind="row.Sector" aria-label="Secteur de la ligne @row.Name">
+                                <select class="input" @bind="row.Sector" aria-label="Secteur de la ligne @row.Name" @attributes="Bad(row, nameof(row.Sector))">
                                     @foreach (var s in SpigaDashboards.App.ViewModels.Slides.SlideDeck.SectorOrder)
                                     {
                                         <option value="@s">@SpigaDashboards.App.Models.Machine.SectorLabel(s)</option>
                                     }
                                 </select>
+                                @Why(row, nameof(row.Sector))
                             </td>
                             <td>
-                                <input class="input" style="min-width:16em" @bind="row.Machines" aria-label="Machines de la ligne @row.Name" placeholder="ex. CC03, CC04" />
+                                <input class="input" style="min-width:16em" @bind="row.Machines" aria-label="Machines de la ligne @row.Name" placeholder="ex. CC03, CC04" @attributes="Bad(row, nameof(row.Machines))" />@Why(row, nameof(row.Machines))
                                 <small class="nd" style="display:block">@Editor.LinePreview(row)</small>
+                                @if (Editor.FreeMachines is { Count: > 0 } free)
+                                {
+                                    <select class="input" @key="row.Machines" aria-label="Ajouter une machine à la ligne @row.Name" @onchange="e => Editor.AddToLine(row, e.Value?.ToString())">
+                                        <option value="">+ Ajouter une machine…</option>
+                                        @foreach (var m in free)
+                                        {
+                                            <option value="@m.MachineId">@m.MachineId · @m.Label</option>
+                                        }
+                                    </select>
+                                }
                             </td>
                             <td><input class="input" style="min-width:10em" @bind="row.Planned" aria-label="Machines en préparation de la ligne @row.Name" placeholder="aucune" /></td>
                             <td class="r">
@@ -368,7 +592,7 @@ else
         <div class="form"><button type="button" class="bar small" @onclick="Editor.AddLine">Ajouter une ligne</button></div>
         @if (Editor.Machines.Count > 0)
         {
-            var free = Editor.Machines.Where(m => Editor.Lines.All(l => !WebDeck.Split(l.Machines).Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))).ToList();
+            var free = Editor.FreeMachines;
             @if (free.Count > 0)
             {
                 <p class="nd">Machines dans aucune ligne (affichées après les lignes, sans vue d'ensemble) :
@@ -383,19 +607,35 @@ else
         <div class="form">
             <div class="f">
                 <label for="se-slide">Durée par défaut d'une diapositive (s)</label>
-                <input id="se-slide" type="number" min="1" max="3600" @bind="Editor.SlideDurationSeconds" />
+                <input id="se-slide" type="number" min="1" max="3600" @bind="Editor.SlideDurationSeconds" @attributes="Bad(Editor, nameof(Editor.SlideDurationSeconds))" />@Why(Editor, nameof(Editor.SlideDurationSeconds))
             </div>
             @if (Station != null)
             {
                 <div class="f">
                     <label for="se-refresh">Actualisation des données (min, ce poste)</label>
-                    <input id="se-refresh" type="number" min="1" max="60" @bind="Editor.DataRefreshMinutes" />
+                    <input id="se-refresh" type="number" min="1" max="60" @bind="Editor.DataRefreshMinutes" @attributes="Bad(Editor, nameof(Editor.DataRefreshMinutes))" />@Why(Editor, nameof(Editor.DataRefreshMinutes))
                 </div>
             }
         </div>
 
         <h3 class="pe-sub">Alerte des arrêts (tableau de bord web et écran TV)</h3>
-        <label class="check"><input type="checkbox" @bind="Editor.ShowWebStopAlerts" /> Afficher l'alerte des arrêts sans cause (fenêtre rouge) sur tous les écrans web</label>
+        <div class="form">
+            <div class="f">
+                <label for="se-alert">Arrêts sans cause, sur tous les écrans web</label>
+                <select id="se-alert" @bind="Editor.WebStopAlert">
+                    @foreach (var display in StopAlertDisplays.All)
+                    {
+                        <option value="@display">@StopAlertDisplays.Label(display)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <p class="nd">@(Editor.WebStopAlert switch
+        {
+            StopAlertDisplay.Band => "Une ligne au-dessus de la diapositive, qui reste entière. Elle reste tant qu'un arrêt n'a pas de cause.",
+            StopAlertDisplay.Hidden => "Rien n'est affiché. Les arrêts à qualifier restent visibles dans Maintenance.",
+            _ => "Fenêtre rouge en bas à droite, sur une partie de la diapositive. Elle se ferme seule après 20 s et revient pour un nouvel arrêt, ou toutes les 30 min.",
+        })</p>
 
         <h3 class="pe-sub">Diapositives : ordre, affichage et durée</h3>
         <div class="segs" role="group" aria-label="Rotation" style="margin-bottom:8px">
@@ -407,7 +647,7 @@ else
             <p class="nd">Réglages par défaut de tous les comptes et écrans. Chacun peut les arranger pour lui seul avec « Mes diapositives » (tableau de bord,
                 écran TV), chaque écran sans connexion avec « Diapositives » : machines affichées (TRS, synthèses, vue et cumul ne comptent alors que celles-ci),
                 diapositives, ordre, durées et bandeau des arrêts. Un administrateur règle l'écran d'un compte dans Accès (« Écran du compte »).
-                Ce choix personnel n'est pas changé par cette page ; cadences, TRS cibles, pauses, équipes et lignes restent communs à tous. Organisé par ligne (onglet Lignes) : la vue d'ensemble de chaque ligne puis ses machines, la synthèse
+                Ce choix personnel n'est pas changé par cette page ; cadences, TRS cibles, pauses, équipes et lignes restent communs à tous. Organisé par ligne (onglet Lignes du tableau de bord) : la vue d'ensemble de chaque ligne puis ses machines, la synthèse
                 de chaque ligne et la vue usine. Décocher une diapositive la retire de la rotation, les flèches changent sa place, durée vide = durée par
                 défaut ci-dessus. Une ligne modifiée apparaît ici une fois enregistrée.</p>
             @SlideTable(Editor.WebSlides)
@@ -467,9 +707,9 @@ else
                                     }
                                 </select>
                             </td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="row.Weight" aria-label="Poids" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="row.Rate" aria-label="Cadence" /></td>
-                            <td><input class="input num-in" inputmode="decimal" @bind="row.Tare" aria-label="Sachet vide" /></td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="row.Weight" aria-label="Poids" @attributes="Bad(row, nameof(row.Weight))" />@Why(row, nameof(row.Weight))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="row.Rate" aria-label="Cadence" @attributes="Bad(row, nameof(row.Rate))" />@Why(row, nameof(row.Rate))</td>
+                            <td><input class="input num-in" inputmode="decimal" @bind="row.Tare" aria-label="Sachet vide" @attributes="Bad(row, nameof(row.Tare))" />@Why(row, nameof(row.Tare))</td>
                             <td class="r">
                                 <span class="actions">
                                     <button type="button" class="link" title="Copier cette ligne (pour une autre machine)" @onclick="() => Editor.DuplicateRate(row)">Dupliquer</button>
@@ -523,8 +763,8 @@ else
                 @foreach (var row in Editor.Breaks)
                 {
                     <tr>
-                        <td><input class="input num-in" placeholder="10:00" @bind="row.Start" aria-label="Début de la pause" /></td>
-                        <td><input class="input num-in" inputmode="numeric" @bind="row.Duration" aria-label="Durée de la pause" /></td>
+                        <td><input class="input num-in" placeholder="10:00" @bind="row.Start" aria-label="Début de la pause" @attributes="Bad(row, nameof(row.Start))" />@Why(row, nameof(row.Start))</td>
+                        <td><input class="input num-in" inputmode="numeric" @bind="row.Duration" aria-label="Durée de la pause" @attributes="Bad(row, nameof(row.Duration))" />@Why(row, nameof(row.Duration))</td>
                         <td class="r"><button type="button" class="link danger" @onclick="() => Editor.Breaks.Remove(row)">Supprimer</button></td>
                     </tr>
                 }
@@ -534,7 +774,7 @@ else
         <div class="form">
             <div class="f">
                 <label for="se-threshold">Seuil d'arrêt (min)</label>
-                <input id="se-threshold" inputmode="numeric" @bind="Editor.StopThreshold" />
+                <input id="se-threshold" inputmode="numeric" @bind="Editor.StopThreshold" @attributes="Bad(Editor, nameof(Editor.StopThreshold))" />@Why(Editor, nameof(Editor.StopThreshold))
             </div>
         </div>
         <p class="nd">Tout arrêt du compteur au moins égal à cette durée, hors pauses, apparaît dans les arrêts et sur la fiche à imprimer.</p>
@@ -550,14 +790,51 @@ else
                 var index = i;
                 <div class="f">
                     <label for="se-team@(index)">Équipe @(index + 1)</label>
-                    <input id="se-team@(index)" value="@Editor.TeamNames[index]" @onchange="e => Editor.TeamNames[index] = e.Value as string ?? string.Empty" />
+                    <input id="se-team@(index)" value="@Editor.TeamNames[index]" @onchange="e => Editor.TeamNames[index] = e.Value as string ?? string.Empty" @attributes="Bad(Editor.TeamNames, index.ToString(CultureInfo.InvariantCulture))" />
+                    @Why(Editor.TeamNames, index.ToString(CultureInfo.InvariantCulture))
                 </div>
             }
             <div class="f">
                 <label for="se-rot">Jour 1 du cycle</label>
                 <input id="se-rot" type="date" @bind="Editor.RotationStart" />
             </div>
+            @if (Editor.PlanningChanged)
+            {
+                <div class="f">
+                    <label for="se-rot-from">Nouveau planning à partir du</label>
+                    <input id="se-rot-from" type="date" @bind="Editor.RotationFrom" @attributes="Bad(Editor, nameof(Editor.RotationFrom))" />@Why(Editor, nameof(Editor.RotationFrom))
+                    <small>les jours d'avant gardent leur rotation</small>
+                </div>
+            }
         </div>
+        <p class="nd">Renommer une équipe renomme aussi ses comptes, son personnel, ses pointages et ses déchets : le détail est montré avant d'enregistrer.</p>
+        @if (Editor.RotationNotice is { } notice)
+        {
+            <p class="notice warn" role="status">@notice</p>
+        }
+        @if (Editor.SavedRotation.Earlier is { Count: > 0 } earlier && Editor.SavedRotation.LastStart() is { } last)
+        {
+            <div class="form">
+                @if (Editor.RotationCancelled)
+                {
+                    <p class="notice warn" role="status">La rotation prévue le @last.ToString("dd/MM/yyyy") sera annulée à l'enregistrement ; le planning ci-dessous est celui d'avant.</p>
+                    <button type="button" class="bar small" @onclick="Editor.KeepRotation">Garder cette rotation</button>
+                }
+                else
+                {
+                    <div class="f">
+                        <label for="se-rot-start">La dernière rotation commence le</label>
+                        <input id="se-rot-start" type="date" @bind="Editor.SavedFrom" @attributes="Bad(Editor, nameof(Editor.SavedFrom))" />@Why(Editor, nameof(Editor.SavedFrom))
+                    </div>
+                    @if (Editor.CanCancelRotation)
+                    {
+                        <button type="button" class="bar small" @onclick="Editor.CancelRotation">Annuler cette rotation</button>
+                    }
+                }
+            </div>
+            <p class="nd">Dernière rotation : @SpigaDashboards.App.Models.SharedSettingsChanges.Since(last). Une date fausse se corrige ici. Rotations précédentes gardées :
+                @string.Join(" · ", earlier.OrderByDescending(e => e.Until).Select(e => $"jusqu'au {e.Until.AddDays(-1):dd/MM/yyyy}")).</p>
+        }
         <h3 class="pe-sub">Planning du cycle : équipe par jour et par poste</h3>
         <table class="t settings-t" style="max-width:720px">
             <thead><tr><th>Jour</th><th>Matin (06-14)</th><th>Après-midi (14-22)</th><th>Nuit (22-06)</th></tr></thead>
@@ -573,6 +850,10 @@ else
                 }
             </tbody>
         </table>
+        @if (Editor.Roster.Count > 0)
+        {
+            @Why(Editor.Roster[^1], "")
+        }
         <div class="form">
             <button type="button" class="bar small" @onclick="Editor.AddRosterDay">+ Jour</button>
             <button type="button" class="bar small" disabled="@(Editor.Roster.Count <= 1)" @onclick="Editor.RemoveRosterDay">− Jour</button>
@@ -601,29 +882,29 @@ else
                 <tr>
                     <td>TRS <small>machines sans tolérance</small></td>
                     <td class="n">≥ cible de la machine</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.TrsWarning" aria-label="TRS, orange à partir de" /> % de la cible</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.TrsWarning" aria-label="TRS, orange à partir de" @attributes="Bad(c, nameof(c.TrsWarning))" /> % de la cible@(Why(c, nameof(c.TrsWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
                 <tr>
                     <td>Disponibilité</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityGood" aria-label="Disponibilité, vert" /> %</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityWarning" aria-label="Disponibilité, orange" /> %</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityGood" aria-label="Disponibilité, vert" @attributes="Bad(c, nameof(c.AvailabilityGood))" /> %@(Why(c, nameof(c.AvailabilityGood)))</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.AvailabilityWarning" aria-label="Disponibilité, orange" @attributes="Bad(c, nameof(c.AvailabilityWarning))" /> %@(Why(c, nameof(c.AvailabilityWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
                 <tr>
                     <td>Performance</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceGood" aria-label="Performance, vert" /> %</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceWarning" aria-label="Performance, orange" /> %</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceGood" aria-label="Performance, vert" @attributes="Bad(c, nameof(c.PerformanceGood))" /> %@(Why(c, nameof(c.PerformanceGood)))</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.PerformanceWarning" aria-label="Performance, orange" @attributes="Bad(c, nameof(c.PerformanceWarning))" /> %@(Why(c, nameof(c.PerformanceWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
                 <tr>
                     <td>Performance <small>orange aussi au-dessus de</small></td>
-                    <td class="n" colspan="3"><input class="input num-in" @bind="c.PerformanceHigh" aria-label="Performance, orange au-dessus de" /> % (cadence nominale probablement trop basse)</td>
+                    <td class="n" colspan="3"><input class="input num-in" @bind="c.PerformanceHigh" aria-label="Performance, orange au-dessus de" @attributes="Bad(c, nameof(c.PerformanceHigh))" /> % (cadence nominale probablement trop basse)@(Why(c, nameof(c.PerformanceHigh)))</td>
                 </tr>
                 <tr>
                     <td>Conformité (Qualité)</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.QualityGood" aria-label="Conformité, vert" /> %</td>
-                    <td class="n">≥ <input class="input num-in" @bind="c.QualityWarning" aria-label="Conformité, orange" /> %</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.QualityGood" aria-label="Conformité, vert" @attributes="Bad(c, nameof(c.QualityGood))" /> %@(Why(c, nameof(c.QualityGood)))</td>
+                    <td class="n">≥ <input class="input num-in" @bind="c.QualityWarning" aria-label="Conformité, orange" @attributes="Bad(c, nameof(c.QualityWarning))" /> %@(Why(c, nameof(c.QualityWarning)))</td>
                     <td class="n">en dessous</td>
                 </tr>
             </tbody>
@@ -637,12 +918,12 @@ else
         <div class="form">
             <div class="f">
                 <label for="se-speed">Vitesse (pixels / s, @StopTickerSettings.MinSpeed à @StopTickerSettings.MaxSpeed)</label>
-                <input id="se-speed" inputmode="numeric" @bind="t.Speed" @bind:event="oninput" />
+                <input id="se-speed" inputmode="numeric" @bind="t.Speed" @bind:event="oninput" @attributes="Bad(t, nameof(t.Speed))" />@Why(t, nameof(t.Speed))
             </div>
-            @ColorField("se-panne", "Panne / cause à définir", t.Panne, v => t.Panne = v)
-            @ColorField("se-other", "Autre cause", t.Other, v => t.Other = v)
-            @ColorField("se-planned", "Arrêt planifié / maintenance", t.Planned, v => t.Planned = v)
-            @ColorField("se-text", "Texte", t.Text, v => t.Text = v)
+            @ColorField("se-panne", "Panne / cause à définir", t.Panne, v => t.Panne = v, nameof(t.Panne))
+            @ColorField("se-other", "Autre cause", t.Other, v => t.Other = v, nameof(t.Other))
+            @ColorField("se-planned", "Arrêt planifié / maintenance", t.Planned, v => t.Planned = v, nameof(t.Planned))
+            @ColorField("se-text", "Texte", t.Text, v => t.Text = v, nameof(t.Text))
         </div>
         var speed = int.TryParse(t.Speed, out var s) ? Math.Clamp(s, StopTickerSettings.MinSpeed, StopTickerSettings.MaxSpeed) : 120;
         var ink = StationSettingsEditor.CssColor(t.Text) ?? "#fff";
@@ -653,15 +934,17 @@ else
         <div class="form"><button type="button" class="bar small" title="Vitesse et couleurs d'origine (appliquées à l'enregistrement)" @onclick="() => Editor.ResetTicker()">Valeurs par défaut</button></div>
     };
 
-    private RenderFragment ColorField(string id, string label, string value, Action<string> set) => __builder =>
+    private RenderFragment ColorField(string id, string label, string value, Action<string> set, string field) => __builder =>
     {
         var css = StationSettingsEditor.CssColor(value);
         <div class="f">
             <label for="@id">@label</label>
             <span class="color-in">
+                <input type="color" class="color-pick" aria-label="@label : choisir la couleur" value="@(value.StartsWith('#') && css != null ? css : "#000000")" @oninput="e => set((e.Value as string ?? string.Empty).ToUpperInvariant())" />
                 <i style="background:@(css ?? "transparent")" class="@(css == null ? "bad" : "")"></i>
-                <input id="@id" class="@(css == null ? "invalid" : "")" value="@value" @oninput="e => set(e.Value as string ?? string.Empty)" />
+                <input id="@id" class="@(css == null ? "invalid" : "")" @attributes="Bad(Editor.Ticker, field)" value="@value" @oninput="e => set(e.Value as string ?? string.Empty)" />
             </span>
+            @Why(Editor.Ticker, field)
         </div>
     };
 }

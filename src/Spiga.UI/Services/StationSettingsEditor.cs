@@ -20,8 +20,14 @@ public sealed class StationSettingsEditor(
 {
     public static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
-    // Shared part as it was when the form was filled (SharedSettingsSync.PushAsync).
-    private string _sharedAtOpen = "";
+    // The shared part and its version when this form was filled: a save is
+    // refused if anyone saved since (SharedSettingsSync.SaveAsync).
+    private SharedCopy _opened = new(new SharedSettings(), 0);
+    // The form as it was filled, read back: what differs from it is what the
+    // user changed, and only that is saved (a value the form rounds, or a
+    // machine it does not list, is left alone).
+    private SharedSettings _formAtOpen = new();
+    private readonly Dictionary<SettingsTab, string> _typedAtOpen = new();
     private List<Machine> _activeMachines = new();
 
     public IStationHost? Station => desktop.Station;
@@ -42,13 +48,38 @@ public sealed class StationSettingsEditor(
     public string StopThreshold { get; set; } = "";
     public string[] TeamNames { get; } = new string[4];
     public DateTime RotationStart { get; set; }
+    // The production day a changed rotation starts on: the days before keep
+    // the one they were worked with.
+    public DateTime RotationFrom { get; set; }
+    // The day the rotation saved last starts on, to be corrected; null = the
+    // only one known (nothing to correct).
+    public DateTime? SavedFrom
+    {
+        get => _savedFrom;
+        set
+        {
+            if (value == null)
+                return;
+            if (RotationFrom == _savedFrom)
+                RotationFrom = value.Value;
+            _savedFrom = value;
+        }
+    }
+    private DateTime? _savedFrom;
+    // The rotation saved last, not started yet, is taken back.
+    public bool RotationCancelled { get; private set; }
+    public bool CanCancelRotation => !RotationCancelled && SavedRotation.LastStart() > Today;
+    // The user's own change of the rotation could not be put back on what
+    // somebody else saved: said on the tab.
+    public string? RotationNotice { get; private set; }
+    public TeamRotationSettings SavedRotation => _opened.Settings.TeamRotation;
     public List<RosterDay> Roster { get; } = new();
     // Rotation of the kiosk application (by sector) and of the web dashboard
     // and TV screen (by line): two decks, two orders.
     public List<SlideRow> Slides { get; } = new();
     public List<SlideRow> WebSlides { get; } = new();
     public int SlideDurationSeconds { get; set; }
-    public bool ShowWebStopAlerts { get; set; }
+    public StopAlertDisplay WebStopAlert { get; set; }
 
     // Paramètres > Lignes (web dashboard).
     public List<LineRow> Lines { get; } = new();
@@ -69,6 +100,28 @@ public sealed class StationSettingsEditor(
     // What is wrong, per tab (shown on that tab).
     public Dictionary<SettingsTab, string> Problems { get; } = new();
 
+    // Every field refused by the last Validate(): the row it is in (the
+    // editor itself for a single setting) and the name of its property.
+    private Dictionary<(object Row, string Field), (SettingsTab Tab, string Message)> FieldErrors { get; } = new(new ByReference());
+
+    public string? ErrorOf(object row, string field) => FieldErrors.TryGetValue((row, field), out var e) ? e.Message : null;
+
+    // What is marked follows what is typed: a field corrected is no longer red.
+    public void Recheck()
+    {
+        if (FieldErrors.Count > 0)
+            Validate();
+    }
+
+    public IReadOnlyList<string> ErrorsOf(SettingsTab tab) => FieldErrors.Values.Where(e => e.Tab == tab).Select(e => e.Message).Distinct().ToList();
+
+    // Two equal rows are still two rows.
+    private sealed class ByReference : IEqualityComparer<(object Row, string Field)>
+    {
+        public bool Equals((object Row, string Field) a, (object Row, string Field) b) => ReferenceEquals(a.Row, b.Row) && a.Field == b.Field;
+        public int GetHashCode((object Row, string Field) key) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Row), key.Field);
+    }
+
     // Machines of the database, by id: the cadence table names them.
     public IEnumerable<(string Id, string Label)> MachineChoices
         => Machines.Select(m => (m.MachineId, m.Label))
@@ -79,9 +132,7 @@ public sealed class StationSettingsEditor(
     public async Task LoadAsync()
     {
         // Edit the shared settings as the other PCs last saved them.
-        await shared.PullAsync();
-        _sharedAtOpen = SharedSettings.Serialize(settings);
-        Problems.Clear();
+        var opened = await shared.OpenAsync();
 
         Provider = settings.Provider;
         Host = settings.SqlServer.Host;
@@ -89,21 +140,100 @@ public sealed class StationSettingsEditor(
         AuthMode = settings.SqlServer.AuthMode;
         Username = settings.SqlServer.Username;
         Password = "";
-
-        SlideDurationSeconds = settings.SlideDurationSeconds;
         ShowStopAlerts = settings.ShowStopAlerts;
-        ShowWebStopAlerts = settings.ShowWebStopAlerts;
         ResetStopAlertPosition = false;
         DataRefreshMinutes = settings.DataRefreshIntervalMinutes;
         PdfDocumentPath = settings.PdfDocumentPath;
+        await OpenAsync(opened);
+    }
 
+    // The form on these settings: what is typed is compared with them.
+    private async Task OpenAsync(SharedCopy opened)
+    {
+        _opened = opened;
+        Problems.Clear();
+        List<Machine>? machines = null;
+        try
+        {
+            machines = await repository.GetMachinesAsync();
+            if (machines.Count == 0)
+                Problems[SettingsTab.Machines] = "Aucune machine trouvée.";
+        }
+        catch (Exception ex)
+        {
+            Problems[SettingsTab.Machines] = PlainError.Of(ex, "Liste des machines non lue");
+        }
+        Machines.Clear();
+        _activeMachines = machines?.Where(m => m.IsActive).ToList() ?? new();
+        foreach (var machine in machines ?? new())
+            Machines.Add(new MachineSettingsRow
+            {
+                MachineId = machine.MachineId, OriginalName = machine.MachineName, Name = machine.MachineName, Sector = machine.Sector,
+                Visible = !settings.HiddenMachineIds.Contains(machine.MachineId),
+            });
+        RotationNotice = null;
+        ResetRotation();
+        Fill(opened.Settings);
+        MarkSaved();
+    }
+
+    private static DateTime Today => TeamScheduleService.GetShiftDate(DateTime.Now, KpiCalculator.CurrentShiftId(DateTime.Now));
+
+    private void ResetRotation()
+    {
+        RotationCancelled = false;
+        _savedFrom = SavedRotation.LastStart();
+        // A rotation to come: changing the planning changes that one.
+        RotationFrom = _savedFrom > Today ? _savedFrom.Value : Today.AddDays(1);
+    }
+
+    // The planning of the rotation before comes back in the form.
+    public void CancelRotation()
+    {
+        if (!CanCancelRotation)
+            return;
+        ResetRotation();
+        RotationCancelled = true;
+        RotationFrom = Today.AddDays(1);
+        LoadRotation(BaseRotation());
+    }
+
+    public void KeepRotation()
+    {
+        ResetRotation();
+        LoadRotation(SavedRotation);
+    }
+
+    private void LoadRotation(TeamRotationSettings r)
+    {
+        RotationStart = r.RotationStartDate;
+        LoadRoster(r.Pattern);
+    }
+
+    private void MarkSaved()
+    {
+        var problems = Problems.ToDictionary(p => p.Key, p => p.Value);
+        _formAtOpen = Read();
+        foreach (var tab in Enum.GetValues<SettingsTab>())
+            _typedAtOpen[tab] = Typed(tab);
+        // Reading the form back is no check: nothing was typed yet.
+        Problems.Clear();
+        FieldErrors.Clear();
+        foreach (var (tab, text) in problems)
+            Problems[tab] = text;
+    }
+
+    // Every field of the shared part, from these settings.
+    private void Fill(SharedSettings s)
+    {
+        SlideDurationSeconds = s.SlideDurationSeconds ?? settings.SlideDurationSeconds;
+        WebStopAlert = s.WebStopAlertOver(settings.WebStopAlert);
         for (var i = 0; i < 4; i++)
-            TeamNames[i] = settings.TeamRotation.TeamNames.ElementAtOrDefault(i) ?? "";
-        RotationStart = settings.TeamRotation.RotationStartDate;
-        LoadRoster(settings.TeamRotation.Pattern);
+            TeamNames[i] = s.TeamRotation.TeamNames.ElementAtOrDefault(i) ?? "";
+        LoadRotation(s.TeamRotation);
 
         Rates.Clear();
-        foreach (var entry in settings.NominalRates.OrderBy(r => r.MachineId).ThenBy(r => r.WeightGrams))
+        foreach (var entry in s.NominalRates.OrderBy(r => r.MachineId).ThenBy(r => r.WeightGrams))
             Rates.Add(new RateRow
             {
                 MachineId = entry.MachineId ?? "",
@@ -113,57 +243,83 @@ public sealed class StationSettingsEditor(
             });
 
         Breaks.Clear();
-        foreach (var b in settings.PlannedBreaks.OrderBy(b => b.Start))
+        foreach (var b in s.PlannedBreaks.OrderBy(b => b.Start))
             Breaks.Add(new BreakRow { Start = FormatTime(b.Start), Duration = b.DurationMinutes.ToString(CultureInfo.InvariantCulture) });
-        StopThreshold = settings.StopThresholdMinutes.ToString(CultureInfo.InvariantCulture);
+        StopThreshold = s.StopThresholdMinutes.ToString(CultureInfo.InvariantCulture);
 
-        ResetColors(settings.Colors);
-        ResetTicker(settings.StopTicker);
+        ResetColors(s.Colors);
+        ResetTicker(s.StopTicker);
         Lines.Clear();
-        Lines.AddRange(settings.DashboardLines.Select(LineRow.Of));
-        await LoadMachinesAsync();
+        Lines.AddRange((s.DashboardLines ?? new()).Select(LineRow.Of));
+        foreach (var row in Machines)
+            FillMachine(row, s);
+        LoadSlides(s.Slides ?? new());
+        LoadWebSlides(s.WebSlides ?? new(), s.DashboardLines ?? new());
     }
 
-    // "Actualiser la liste" keeps the slide edits not saved yet.
+    private static void FillMachine(MachineSettingsRow row, SharedSettings s)
+    {
+        var band = s.MachineWeightBands?.GetValueOrDefault(row.MachineId) ?? WeightBand.Default;
+        row.TrsTarget = s.MachineTrsTargets.TryGetValue(row.MachineId, out var target) ? Format(target) : "";
+        row.TrsTolerance = s.MachineTrsTolerances?.TryGetValue(row.MachineId, out var tolerance) == true ? Format(tolerance) : "";
+        row.OverGood = Format(band.OverGood);
+        row.OverWarning = Format(band.OverWarning);
+        row.UnderWarning = Format(band.UnderWarning);
+        row.UnderBad = Format(band.UnderBad);
+    }
+
+    // "Actualiser la liste": the machines added to the database since, and
+    // the names others gave. What is typed stays.
     public async Task LoadMachinesAsync()
     {
-        Machines.Clear();
-        Problems.Remove(SettingsTab.Machines);
-        try
+        var typed = Changes();
+        var names = Renamed().ToDictionary(m => m.MachineId, m => m.Name);
+        var hidden = Machines.Where(m => !m.Visible).Select(m => m.MachineId).ToHashSet();
+        var rotation = TypedRotation();
+        if (Validate() != null)
+            throw new InvalidOperationException("corrigez d'abord les valeurs signalées, pour ne pas les perdre.");
+        await OpenAsync(_opened);
+        Retype(typed, names, rotation);
+        foreach (var m in Machines)
+            m.Visible = Station == null ? m.Visible : !hidden.Contains(m.MachineId);
+    }
+
+    // The user's changes put back on top of the settings just opened.
+    private void Retype(IReadOnlyList<SharedChange> changes, IReadOnlyDictionary<string, string> names, RotationTyped rotation)
+    {
+        var merged = _opened.Settings.Clone();
+        foreach (var change in changes)
+            change.Apply(merged);
+        Fill(merged);
+        PutBack(rotation);
+        foreach (var m in Machines)
+            if (names.TryGetValue(m.MachineId, out var name))
+                m.Name = name;
+    }
+
+    // What is typed about the rotation, on top of the one it was typed for.
+    private sealed record RotationTyped(string Saved, DateTime From, DateTime? SavedFrom, bool Moved, bool Cancelled);
+
+    private RotationTyped TypedRotation() => new(Identity(SavedRotation), RotationFrom, SavedFrom, RotationMoved, RotationCancelled);
+
+    private static string Identity(TeamRotationSettings r)
+        => System.Text.Json.JsonSerializer.Serialize(new { r.RotationStartDate, r.Pattern, Earlier = r.Earlier ?? new() });
+
+    private void PutBack(RotationTyped typed)
+    {
+        if (typed.Saved == Identity(SavedRotation))
         {
-            var machines = await repository.GetMachinesAsync();
-            foreach (var machine in machines)
-            {
-                var band = settings.WeightBandFor(machine.MachineId);
-                Machines.Add(new MachineSettingsRow
-                {
-                    MachineId = machine.MachineId,
-                    OriginalName = machine.MachineName,
-                    Name = machine.MachineName,
-                    Sector = machine.Sector,
-                    Visible = !settings.HiddenMachineIds.Contains(machine.MachineId),
-                    TrsTarget = settings.MachineTrsTargets.TryGetValue(machine.MachineId, out var target) ? Format(target) : "",
-                    TrsTolerance = settings.MachineTrsTolerances.TryGetValue(machine.MachineId, out var tolerance) ? Format(tolerance) : "",
-                    OverGood = Format(band.OverGood),
-                    OverWarning = Format(band.OverWarning),
-                    UnderWarning = Format(band.UnderWarning),
-                    UnderBad = Format(band.UnderBad),
-                });
-            }
-            if (machines.Count == 0)
-                Problems[SettingsTab.Machines] = "Aucune machine trouvée.";
-            _activeMachines = machines.Where(m => m.IsActive).ToList();
-            LoadSlides(Slides.Count == 0 ? settings.Slides : CurrentSlides(Slides));
-            LoadWebSlides(WebSlides.Count == 0 ? settings.WebSlides : CurrentSlides(WebSlides));
+            _savedFrom = typed.SavedFrom;
+            RotationCancelled = typed.Cancelled;
         }
-        catch (Exception ex)
+        else if (typed.Moved || typed.Cancelled)
         {
-            Problems[SettingsTab.Machines] = $"Impossible de charger la liste des machines : {ex.Message}";
-            if (Slides.Count == 0)
-                LoadSlides(settings.Slides);
-            if (WebSlides.Count == 0)
-                LoadWebSlides(settings.WebSlides);
+            // It was about a rotation that is no longer the saved one.
+            KeepRotation();
+            RotationNotice = "La rotation a été changée par quelqu'un d'autre : votre correction de la rotation n'est pas remise. Vérifiez la rotation ci-dessous.";
+            return;
         }
+        RotationFrom = typed.From;
     }
 
     public async Task LoadTargetsAsync()
@@ -190,13 +346,6 @@ public sealed class StationSettingsEditor(
         }
         Targets = targets;
     }
-
-    private static List<SlideSetting> CurrentSlides(List<SlideRow> rows) => rows.Select(r => new SlideSetting
-    {
-        Key = r.Key,
-        Enabled = r.Enabled,
-        DurationSeconds = int.TryParse(r.Duration.Trim(), out var seconds) ? seconds : null,
-    }).ToList();
 
     // ---- table rows ----
 
@@ -253,19 +402,19 @@ public sealed class StationSettingsEditor(
 
     // The web deck as the lines last saved make it (lines edited in the
     // Lignes tab show here once saved).
-    private void LoadWebSlides(IReadOnlyList<SlideSetting> saved)
+    private void LoadWebSlides(IReadOnlyList<SlideSetting> saved, List<DashboardLine> lines)
     {
         WebSlides.Clear();
         var names = _activeMachines.ToDictionary(m => m.MachineId, m => m.MachineName);
         // The document slide always listed: its place can be set before a PDF is imported.
-        var catalog = WebDeck.Default(_activeMachines, _activeMachines, settings.DashboardLines, document: true);
+        var catalog = WebDeck.Default(_activeMachines, _activeMachines, lines, document: true);
         foreach (var slide in WebDeck.Arrange(catalog, saved))
         {
             var setting = saved.FirstOrDefault(s => s.Key == slide.Key);
             WebSlides.Add(new SlideRow
             {
                 Key = slide.Key,
-                Label = WebDeck.Label(slide, id => names.GetValueOrDefault(id, id), settings.DashboardLines),
+                Label = WebDeck.Label(slide, id => names.GetValueOrDefault(id, id), lines),
                 Enabled = setting?.Enabled ?? true,
                 Duration = setting?.DurationSeconds?.ToString(CultureInfo.InvariantCulture) ?? "",
             });
@@ -284,9 +433,27 @@ public sealed class StationSettingsEditor(
 
     public void ResetSlides() => LoadSlides(Array.Empty<SlideSetting>());
 
-    public void ResetWebSlides() => LoadWebSlides(Array.Empty<SlideSetting>());
+    public void ResetWebSlides() => LoadWebSlides(Array.Empty<SlideSetting>(), _opened.Settings.DashboardLines ?? new());
 
     public void AddLine() => Lines.Add(new LineRow { Sector = SlideDeck.SectorOrder[0] });
+
+    // In no line of the dashboard yet.
+    public IReadOnlyList<MachineSettingsRow> FreeMachines
+        => Machines.Where(m => Lines.All(l => !WebDeck.Split(l.Machines).Contains(m.MachineId, StringComparer.OrdinalIgnoreCase))).ToList();
+
+    public void AddToLine(LineRow row, string? machineId)
+    {
+        if (!string.IsNullOrEmpty(machineId))
+            row.Machines = string.Join(", ", WebDeck.Split(row.Machines).Append(machineId));
+    }
+
+    // The same target typed for a whole sector ("" = every machine); saved
+    // with the rest of the form.
+    public void SetTargets(string sector, string target)
+    {
+        foreach (var m in Machines.Where(m => sector.Length == 0 || m.Sector == sector))
+            m.TrsTarget = target.Trim();
+    }
 
     public void MoveLine(LineRow row, int offset)
     {
@@ -347,330 +514,552 @@ public sealed class StationSettingsEditor(
         }) ?? Task.FromResult((false, "Propre au poste : réglé dans l'application installée."));
 
     // Every cell checked; the first tab with a problem, or null.
+    // Every tab and every field is read (& and not &&): all that is refused
+    // is marked at once.
     public SettingsTab? Validate()
     {
         Problems.Clear();
+        FieldErrors.Clear();
         var bad = new List<SettingsTab>();
         void Check(SettingsTab tab, bool ok)
         {
             if (!ok)
                 bad.Add(tab);
         }
-        Check(SettingsTab.Machines, ParseTrsTargets() != null && ParseTrsTolerances() != null && ParseWeightBands() != null);
+        Check(SettingsTab.Machines, CheckNames() & ParseTrsTargets() != null & ParseTrsTolerances() != null & ParseWeightBands() != null);
         Check(SettingsTab.Lignes, Machines.Count == 0 || ParseLines() != null);
-        Check(SettingsTab.Affichage, ParseSlides() != null && ParseWebSlides() != null && ParseDisplay());
+        Check(SettingsTab.Affichage, ParseSlides() != null & ParseWebSlides() != null & ParseDisplay());
         Check(SettingsTab.Cadences, ParseRates() != null);
-        Check(SettingsTab.Pauses, ParseBreaks() != null && ParseStopThreshold() != null);
-        Check(SettingsTab.Couleurs, ParseColors() != null && ParseTicker() != null);
+        Check(SettingsTab.Pauses, ParseBreaks() != null & ParseStopThreshold() != null);
+        Check(SettingsTab.Equipes, CheckTeams());
+        Check(SettingsTab.Couleurs, ParseColors() != null & ParseTicker() != null);
         return bad.Count == 0 ? null : bad.Min();
     }
 
-    // Applies the form (Validate first). Returns the message to show when the
-    // shared part could not be saved (another PC saved meanwhile, base down).
-    public async Task<string> SaveAsync(ChangeAuthor author)
+    private bool CheckNames()
+    {
+        var ok = true;
+        foreach (var m in Renamed(blankToo: true))
+        {
+            var name = m.Name.Trim();
+            if (name.Length == 0)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.Name), $"Donnez un nom à {m.MachineId} (elle s'appelait « {m.OriginalName} »).");
+            else if (name.Length > 100)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.Name), $"Le nom de {m.MachineId} est trop long (100 caractères au plus).");
+            else if (Machines.FirstOrDefault(o => o != m && Fold(o.Label) == Fold(name)) is { } twin)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.Name), $"{m.MachineId} et {twin.MachineId} ne peuvent pas avoir le même nom (« {name} ») : on ne les distinguerait plus.");
+        }
+        return ok;
+    }
+
+    private bool CheckTeams()
+    {
+        var ok = true;
+        for (var i = 0; i < 4; i++)
+        {
+            if (TeamNameProblem(i) is { } problem)
+                ok = Refuse(SettingsTab.Equipes, TeamNames, i.ToString(CultureInfo.InvariantCulture), problem);
+        }
+        if (Roster.Count > 1 && Roster[^1] is { Matin: < 0, Soir: < 0, Nuit: < 0 } && PlanningChanged)
+            ok = Refuse(SettingsTab.Equipes, Roster[^1], "", $"Le jour {Roster.Count}, dernier du cycle, n'a aucune équipe : donnez-en une, ou retirez ce jour.");
+        bool Valid(DateTime day) => day.Year >= 2020 && day.Date <= Today.AddYears(1);
+        const string wrongDate = "Date d'effet de la rotation invalide.";
+        if (PlanningChanged && !Valid(RotationFrom))
+            ok = Refuse(SettingsTab.Equipes, this, nameof(RotationFrom), wrongDate);
+        else if (PlanningChanged && BaseRotation().Earlier?.Where(e => e.Until.Date <= Today && e.Until.Date > RotationFrom.Date).Select(e => (DateTime?)e.Until).Max() is { } started)
+            ok = Refuse(SettingsTab.Equipes, this, nameof(RotationFrom), $"Une rotation a commencé le {started:dd/MM/yyyy} : la nouvelle ne peut pas commencer avant, elle l'effacerait.");
+        // A wrong date must not erase a rotation that was really worked.
+        if (RotationMoved && !Valid(SavedFrom!.Value))
+            ok = Refuse(SettingsTab.Equipes, this, nameof(SavedFrom), wrongDate);
+        else if (RotationMoved && SavedRotation.WithoutLast().LastStart() is { } before && SavedFrom!.Value.Date <= before)
+            ok = Refuse(SettingsTab.Equipes, this, nameof(SavedFrom), $"La rotation d'avant commence le {before:dd/MM/yyyy} : choisissez une date après, pour ne pas la perdre.");
+        return ok;
+    }
+
+    private string? TeamNameProblem(int i)
+    {
+        var saved = _opened.Settings.TeamRotation.TeamNames;
+        var (name, old) = (TeamNames[i].Trim(), saved.ElementAtOrDefault(i) ?? "");
+        if (name.Length == 0)
+            // A site with fewer teams: a place left empty from the start.
+            return old.Trim().Length == 0 && !Roster.Any(d => d.Matin == i || d.Soir == i || d.Nuit == i) ? null
+                : $"Donnez un nom à l'équipe {i + 1}{(old.Length > 0 ? $" (elle s'appelle « {old} »)" : "")}.";
+        if (name.Length > 40)
+            return $"Le nom « {name} » est trop long (40 caractères au plus).";
+        if (Fold(name) == Fold(TeamScheduleService.NoTeam))
+            return $"« {name} » désigne les postes sans équipe : choisissez un autre nom.";
+        for (var j = 0; j < 4; j++)
+        {
+            if (j < i && Fold(TeamNames[j]) == Fold(name))
+                return $"Deux équipes ne peuvent pas avoir le même nom (« {name} »).";
+            // Swapped names: is it the people or the postes that change?
+            if (j != i && name != old && Fold(saved.ElementAtOrDefault(j) ?? "") == Fold(name))
+                return $"« {name} » est encore le nom de l'équipe {j + 1}. Pour échanger les postes de deux équipes, changez le planning du cycle ; "
+                    + "pour échanger leurs noms, passez par un nom provisoire, en deux enregistrements.";
+        }
+        return null;
+    }
+
+    private static string Fold(string text) => Components.GridColumn<string>.Fold(text);
+
+    // ---- what the user changed ----
+
+    private List<TeamRosterEntry> RosterPattern() => Roster.SelectMany(day => new[] { (1, day.Matin), (2, day.Soir), (3, day.Nuit) }
+            .Where(x => x.Item2 >= 0)
+            .Select(x => new TeamRosterEntry { CycleDay = day.CycleDay, ShiftId = x.Item1, TeamIndex = x.Item2 }))
+        .ToList();
+
+    // Three ways to change the rotation: another planning (a new rotation,
+    // from RotationFrom), another first day for the one saved, or taking it back.
+    public bool RotationChanged => PlanningChanged || RotationMoved || RotationCancelled;
+    public bool PlanningChanged => !BaseRotation().SameRoster(RotationStart, RosterPattern());
+    public bool RotationMoved => !RotationCancelled && SavedFrom is { } from && from.Date != SavedRotation.LastStart();
+
+    // The saved one, corrected: what another planning comes after.
+    private TeamRotationSettings BaseRotation()
+        => RotationCancelled ? SavedRotation.WithoutLast() : RotationMoved ? SavedRotation.LastStartingOn(SavedFrom!.Value) : SavedRotation;
+
+    // The rotation as it will be saved.
+    public TeamRotationSettings NewRotation()
+    {
+        var saved = BaseRotation();
+        return new()
+        {
+            TeamNames = TeamNames.Select(n => n.Trim()).ToArray(),
+            RotationStartDate = RotationStart.Date,
+            Pattern = RosterPattern(),
+            Earlier = PlanningChanged ? saved.EarlierBefore(RotationFrom) : saved.Earlier,
+        };
+    }
+
+    // The production days that change team, whatever the teams are called.
+    // GoesOn: and so on after the last one.
+    public (IReadOnlyList<DateTime> Days, bool GoesOn) DaysChanged()
+    {
+        var (old, now) = (SavedRotation, NewRotation());
+        now.TeamNames = old.TeamNames;
+        var bounds = (old.Earlier ?? new()).Concat(now.Earlier ?? new()).Select(e => e.Until.Date).ToList();
+        if (bounds.Count == 0)
+            return (Array.Empty<DateTime>(), false);
+        var last = bounds.Max();
+        // After the last change of rotation both only repeat their cycle.
+        var days = Enumerable.Range(0, (last - bounds.Min()).Days + 2 * Math.Max(8, Roster.Count)).Select(i => bounds.Min().AddDays(i))
+            .Where(d => Enumerable.Range(1, 3).Any(shift => old.TeamOn(d, shift) != now.TeamOn(d, shift))).ToList();
+        return (days, days.Any(d => d >= last));
+    }
+
+    // The shared settings as the form says; a cell that cannot be read keeps
+    // the value opened (Validate tells).
+    private SharedSettings Read()
+    {
+        var s = _opened.Settings.Clone();
+        s.SlideDurationSeconds = SlideDurationSeconds;
+        s.SetWebStopAlert(WebStopAlert);
+        s.TeamRotation = NewRotation();
+        s.NominalRates = ParseRates() ?? s.NominalRates;
+        s.PlannedBreaks = ParseBreaks() ?? s.PlannedBreaks;
+        s.StopThresholdMinutes = ParseStopThreshold() ?? s.StopThresholdMinutes;
+        s.Colors = ParseColors() ?? s.Colors;
+        s.StopTicker = ParseTicker() ?? s.StopTicker;
+        // Machine list not loaded (base down): the targets, slides and lines stay.
+        if (Machines.Count > 0)
+        {
+            s.MachineTrsTargets = ParseTrsTargets() ?? s.MachineTrsTargets;
+            s.MachineTrsTolerances = ParseTrsTolerances() ?? s.MachineTrsTolerances;
+            s.MachineWeightBands = ParseWeightBands() ?? s.MachineWeightBands;
+            s.Slides = ParseSlides() ?? s.Slides;
+            s.WebSlides = ParseWebSlides() ?? s.WebSlides;
+            s.DashboardLines = ParseLines() ?? s.DashboardLines;
+        }
+        return s;
+    }
+
+    // Value by value, names of the machines apart (Renamed).
+    public List<SharedChange> Changes(Func<string, string>? nameOf = null) => SharedSettingsChanges.Between(_formAtOpen, Read(), nameOf);
+
+    private IEnumerable<MachineSettingsRow> Renamed(bool blankToo = false)
+        => Machines.Where(m => m.Name.Trim() != m.OriginalName.Trim() && (blankToo || m.Name.Trim().Length > 0));
+
+    // A tab where something is typed and not saved.
+    public bool IsChanged(SettingsTab tab) => _typedAtOpen.TryGetValue(tab, out var saved) && saved != Typed(tab);
+
+    public bool HasChanges => Enum.GetValues<SettingsTab>().Any(IsChanged);
+
+    private string Typed(SettingsTab tab) => System.Text.Json.JsonSerializer.Serialize<object>(tab switch
+    {
+        SettingsTab.Connexion => new { Provider, Host, Database, AuthMode, Username, Password },
+        SettingsTab.Machines => Machines.Select(m => new { m.MachineId, m.Name, m.Visible, m.TrsTarget, m.TrsTolerance, m.OverGood, m.OverWarning, m.UnderWarning, m.UnderBad }),
+        SettingsTab.Lignes => Lines,
+        SettingsTab.Affichage => new { SlideDurationSeconds, WebStopAlert, ShowStopAlerts, ResetStopAlertPosition, DataRefreshMinutes, PdfDocumentPath, Slides, WebSlides },
+        SettingsTab.Cadences => Rates,
+        SettingsTab.Pauses => new { StopThreshold, Breaks },
+        SettingsTab.Equipes => new { TeamNames, RotationStart, Roster, SavedFrom, RotationCancelled },
+        _ => new { Colors, Ticker },
+    });
+
+    // ---- a team given another name ----
+
+    // Teams renamed in the form, with what will move. Empty: none. Throws a
+    // rule violation when two sheets would become the same.
+    public async Task<IReadOnlyList<RenamePreview>> RenamesAsync()
+    {
+        var list = new List<RenamePreview>();
+        foreach (var rename in TeamsRenamed())
+        {
+            var twice = await shared.ClashingSheetsAsync(rename);
+            if (twice > 0)
+                throw new Spiga.Core.Security.RuleViolationException(
+                    $"« {rename.From} » ne peut pas devenir « {rename.To} » : {Spiga.Core.Plural.Of((int)twice, "poste a", "postes ont")} déjà une feuille de pointage sous les deux noms.");
+            list.Add(new RenamePreview(rename, await shared.UsesOfTeamAsync(rename.From),
+                string.Equals(rename.From, rename.To, StringComparison.OrdinalIgnoreCase) ? Array.Empty<TeamUse>() : await shared.UsesOfTeamAsync(rename.To)));
+        }
+        return list;
+    }
+
+    private List<TeamRename> TeamsRenamed() => TeamNames
+        .Select((name, i) => new TeamRename(SavedRotation.TeamNames.ElementAtOrDefault(i) ?? "", name.Trim()))
+        .Where(r => r.From.Trim().Length > 0 && r.To.Length > 0 && r.From != r.To)
+        .ToList();
+
+    // ---- save ----
+
+    // Saves the form (Validate first). Only what the user changed is written,
+    // and only if nobody saved since the page was opened: otherwise nothing
+    // is, the form keeps what is typed, and Conflict says who changed what.
+    public async Task<StationSave> SaveAsync(ChangeAuthor author)
     {
         if (Validate() != null)
             throw new InvalidOperationException("Paramètres invalides.");
 
         var station = Station;
         if (station != null)
-        {
-            settings.Provider = Provider;
-            settings.SqlServer.Host = Host;
-            settings.SqlServer.Database = Database;
-            settings.SqlServer.AuthMode = AuthMode;
-            settings.SqlServer.Username = Username;
-            if (!string.IsNullOrEmpty(Password))
-                settings.SqlServer.EncryptedPassword = PasswordProtector.Protect(Password);
-            settings.ShowStopAlerts = ShowStopAlerts;
-            if (ResetStopAlertPosition)
-            {
-                settings.StopAlertOffsetX = 0;
-                settings.StopAlertOffsetY = 0;
-            }
-            settings.DataRefreshIntervalMinutes = Math.Max(1, DataRefreshMinutes);
-            settings.PdfDocumentPath = PdfDocumentPath.Trim();
-            if (Machines.Count > 0)
-                settings.HiddenMachineIds = Machines.Where(m => !m.Visible).Select(m => m.MachineId).ToList();
-        }
+            await SaveStationAsync(station);
 
-        settings.SlideDurationSeconds = Math.Max(1, SlideDurationSeconds);
-        settings.ShowWebStopAlerts = ShowWebStopAlerts;
-        settings.TeamRotation.TeamNames = TeamNames.Select(n => n.Trim()).ToArray();
-        settings.TeamRotation.RotationStartDate = RotationStart.Date;
-        settings.TeamRotation.Pattern = Roster.SelectMany(day => new[] { (1, day.Matin), (2, day.Soir), (3, day.Nuit) }
-                .Where(x => x.Item2 >= 0)
-                .Select(x => new TeamRosterEntry { CycleDay = day.CycleDay, ShiftId = x.Item1, TeamIndex = x.Item2 }))
-            .ToList();
-        settings.NominalRates = ParseRates()!;
-        settings.PlannedBreaks = ParseBreaks()!;
-        settings.StopThresholdMinutes = ParseStopThreshold()!.Value;
-        settings.Colors = ParseColors()!;
-        settings.StopTicker = ParseTicker()!;
-        // Machine list not loaded (base down): keep the targets and slides already saved.
-        if (Machines.Count > 0)
-        {
-            settings.MachineTrsTargets = ParseTrsTargets()!;
-            settings.MachineTrsTolerances = ParseTrsTolerances()!;
-            // Machines not listed this time keep their limits.
-            var merged = new Dictionary<string, WeightBand>(settings.MachineWeightBands);
-            foreach (var (id, band) in ParseWeightBands()!)
-                merged[id] = band;
-            settings.MachineWeightBands = merged;
-            settings.Slides = ParseSlides()!;
-            settings.WebSlides = ParseWebSlides()!;
-            // Line ids are checked against the machines: only with the list loaded.
-            settings.DashboardLines = ParseLines()!;
-        }
+        var renamed = Renamed().ToList();
+        var names = renamed.Count == 0 ? new() : await CurrentNamesAsync();
+        var othersNames = renamed.Where(m => names.TryGetValue(m.MachineId, out var now) && now != m.OriginalName.Trim() && now != m.Name.Trim()).ToList();
 
-        // A new connection: the databases switch first, so the shared part
-        // goes to the base chosen here.
-        if (station != null)
-            await station.SwitchAsync();
-        var result = await shared.PushAsync(_sharedAtOpen);
-        // Saved: a second Enregistrer compares with what is now in the base.
-        if (result.Outcome == SharedSaveOutcome.Saved)
-            _sharedAtOpen = SharedSettings.Serialize(settings);
+        var mine = Changes();
+        if (othersNames.Count > 0)
+            return new StationSave(false, "", Conflict(await shared.OpenAsync(), names));
+        var result = new SharedSaveResult(SharedSaveOutcome.Unchanged);
+        if (mine.Count > 0)
+        {
+            var wanted = _opened.Settings.Clone();
+            foreach (var change in mine)
+                change.Apply(wanted);
+            wanted.NominalRates = wanted.NominalRates.OrderBy(r => r.MachineId).ThenBy(r => r.WeightGrams).ToList();
+            wanted.PlannedBreaks = wanted.PlannedBreaks.OrderBy(b => b.Start).ToList();
+            result = await shared.SaveAsync(_opened, wanted, author, TeamsRenamed());
+        }
         settingsService.Save(settings);
+        if (result.Outcome == SharedSaveOutcome.Conflict)
+            return new StationSave(false, result.Latest == null ? "Quelqu'un d'autre vient d'enregistrer les paramètres : rechargez la page." : "",
+                result.Latest == null ? null : Conflict(result.Latest, await CurrentNamesAsync()));
+        if (result.Outcome == SharedSaveOutcome.Failed)
+            return new StationSave(false, result.Message);
+
         DashboardDeckService.ForgetFigures();
         AppLogger.Log($"Paramètres enregistrés par {author.Login} ({author.Workstation}).");
-
-        var message = result.Message;
-        foreach (var machine in Machines)
+        var refused = new List<string>();
+        var kept = new Dictionary<string, string>();
+        foreach (var machine in renamed)
         {
-            var name = machine.Name.Trim();
-            if (name.Length == 0 || name == machine.OriginalName)
-                continue;
             try
             {
-                await repository.UpdateMachineNameAsync(machine.MachineId, name, author);
-                machine.OriginalName = name;
+                await repository.UpdateMachineNameAsync(machine.MachineId, machine.Name.Trim(), author);
             }
             catch (Exception ex)
             {
-                message += (message.Length > 0 ? " " : "") + $"Impossible de renommer {machine.OriginalName} : {ex.Message}";
+                kept[machine.MachineId] = machine.Name;
+                refused.Add(PlainError.Of(ex, $"{machine.OriginalName} n'a pas été renommée"));
             }
         }
-
         station?.Applied();
-        return message;
+        await OpenAsync(result.Latest ?? await shared.OpenAsync());
+        foreach (var m in Machines)
+            if (kept.TryGetValue(m.MachineId, out var name))
+                m.Name = name;
+        return new StationSave(refused.Count == 0, refused.Count == 0 ? "" : (mine.Count > 0 ? "Le reste est enregistré. " : "") + string.Join(" ", refused));
+    }
+
+    // This PC's own part. A new connection: the databases switch first, so
+    // the shared part goes to the base chosen here.
+    private async Task SaveStationAsync(IStationHost station)
+    {
+        settings.Provider = Provider;
+        settings.SqlServer.Host = Host;
+        settings.SqlServer.Database = Database;
+        settings.SqlServer.AuthMode = AuthMode;
+        settings.SqlServer.Username = Username;
+        if (!string.IsNullOrEmpty(Password))
+            settings.SqlServer.EncryptedPassword = PasswordProtector.Protect(Password);
+        settings.ShowStopAlerts = ShowStopAlerts;
+        if (ResetStopAlertPosition)
+        {
+            settings.StopAlertOffsetX = 0;
+            settings.StopAlertOffsetY = 0;
+        }
+        settings.DataRefreshIntervalMinutes = Math.Max(1, DataRefreshMinutes);
+        settings.PdfDocumentPath = PdfDocumentPath.Trim();
+        if (Machines.Count > 0)
+            settings.HiddenMachineIds = Machines.Where(m => !m.Visible).Select(m => m.MachineId).ToList();
+        await station.SwitchAsync();
+    }
+
+    private async Task<Dictionary<string, string>> CurrentNamesAsync()
+        => (await repository.GetMachinesAsync()).GroupBy(m => m.MachineId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (g.First().MachineName ?? "").Trim(), StringComparer.OrdinalIgnoreCase);
+
+    // ---- someone else saved meanwhile ----
+
+    private SettingsConflict Conflict(SharedCopy latest, Dictionary<string, string> names)
+    {
+        string NameOf(string id) => names.GetValueOrDefault(id) is { Length: > 0 } n ? n : Machines.FirstOrDefault(m => m.MachineId == id)?.OriginalName ?? id;
+        var theirs = SharedSettingsChanges.Between(_opened.Settings, latest.Settings, NameOf);
+        theirs.AddRange(Machines.Where(m => names.TryGetValue(m.MachineId, out var now) && now != m.OriginalName.Trim())
+            .Select(m => new SharedChange("nom:" + m.MachineId, "Nom de " + m.MachineId, m.OriginalName, names[m.MachineId], _ => { })));
+        var own = Changes(NameOf);
+        own.AddRange(Renamed().Select(m => new SharedChange("nom:" + m.MachineId, "Nom de " + m.MachineId, m.OriginalName, m.Name.Trim(), _ => { })));
+        return new SettingsConflict(latest, theirs, own);
+    }
+
+    // The latest settings, with this user's changes typed again on top of
+    // them: to be read and saved. Where both changed the same value, the
+    // user's own is in the form (SettingsConflict.Both lists them).
+    public async Task ReapplyAsync(SettingsConflict conflict)
+    {
+        var (names, rotation) = (Renamed().ToDictionary(m => m.MachineId, m => m.Name), TypedRotation());
+        var mine = Changes();
+        await OpenAsync(conflict.Latest);
+        Retype(mine, names, rotation);
     }
 
     private Dictionary<string, double>? ParseTrsTargets()
     {
-        var targets = new Dictionary<string, double>();
+        var (targets, ok) = (new Dictionary<string, double>(), true);
         foreach (var m in Machines)
         {
             if (!TryParse(m.TrsTarget, out var target) || target > 100)
-                return Fail<Dictionary<string, double>>(SettingsTab.Machines, $"TRS cible invalide pour {m.Label} : « {m.TrsTarget} » (0 à 100 %).");
-            if (target > 0)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.TrsTarget), $"TRS cible invalide pour {m.Label} : « {m.TrsTarget} » (0 à 100 %).");
+            else if (target > 0)
                 targets[m.MachineId] = target;
         }
-        return targets;
+        return ok ? targets : null;
     }
 
     private Dictionary<string, double>? ParseTrsTolerances()
     {
-        var tolerances = new Dictionary<string, double>();
+        var (tolerances, ok) = (new Dictionary<string, double>(), true);
         foreach (var m in Machines.Where(m => m.TrsTolerance.Trim().Length > 0))
         {
             if (!TryParse(m.TrsTolerance, out var tolerance) || tolerance > 100)
-                return Fail<Dictionary<string, double>>(SettingsTab.Machines,
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.TrsTolerance),
                     $"Tolérance invalide pour {m.Label} : « {m.TrsTolerance} » (0 à 100 %, vide = règle de l'onglet Couleurs).");
-            tolerances[m.MachineId] = tolerance;
+            else
+                tolerances[m.MachineId] = tolerance;
         }
-        return tolerances;
+        return ok ? tolerances : null;
     }
 
     private Dictionary<string, WeightBand>? ParseWeightBands()
     {
-        var bands = new Dictionary<string, WeightBand>();
+        var (bands, ok) = (new Dictionary<string, WeightBand>(), true);
         foreach (var m in Machines)
         {
-            double? Read(string text, string what)
+            double? Read(string text, string what, string field)
             {
                 if (text.Trim().Length > 0 && TryParse(text, out var value) && value <= 100)
                     return value;
-                Problems[SettingsTab.Machines] = $"Écart de poids {what} invalide pour {m.Label} : « {text} » (0 à 100 %).";
+                ok = Refuse(SettingsTab.Machines, m, field, $"Écart de poids {what} invalide pour {m.Label} : « {text} » (0 à 100 %).");
                 return null;
             }
-            if (Read(m.OverGood, "au-dessus (vert)") is not { } overGood
-                || Read(m.OverWarning, "au-dessus (orange)") is not { } overWarning
-                || Read(m.UnderWarning, "en dessous (vert)") is not { } underWarning
-                || Read(m.UnderBad, "en dessous (orange)") is not { } underBad)
-                return null;
-            if (overWarning < overGood || underBad < underWarning)
-                return Fail<Dictionary<string, WeightBand>>(SettingsTab.Machines,
-                    $"Écart de poids pour {m.Label} : la limite orange doit être supérieure ou égale à la limite verte, de chaque côté.");
-            bands[m.MachineId] = new WeightBand { OverGood = overGood, OverWarning = overWarning, UnderWarning = underWarning, UnderBad = underBad };
+            var overGood = Read(m.OverGood, "au-dessus (vert)", nameof(m.OverGood));
+            var overWarning = Read(m.OverWarning, "au-dessus (orange)", nameof(m.OverWarning));
+            var underWarning = Read(m.UnderWarning, "en dessous (vert)", nameof(m.UnderWarning));
+            var underBad = Read(m.UnderBad, "en dessous (orange)", nameof(m.UnderBad));
+            // A side with an unreadable value (null) is already refused.
+            var order = $"Écart de poids pour {m.Label} : la limite orange doit être supérieure ou égale à la limite verte, de chaque côté.";
+            if (overWarning < overGood)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.OverWarning), order);
+            if (underBad < underWarning)
+                ok = Refuse(SettingsTab.Machines, m, nameof(m.UnderBad), order);
+            if (overGood is { } og && overWarning is { } ow && underWarning is { } uw && underBad is { } ub)
+                bands[m.MachineId] = new WeightBand { OverGood = og, OverWarning = ow, UnderWarning = uw, UnderBad = ub };
         }
-        return bands;
+        return ok ? bands : null;
     }
 
-    private List<SlideSetting>? ParseSlides() => ParseSlides(Slides, settings.Slides, "");
+    private List<SlideSetting>? ParseSlides() => ParseSlides(Slides, _opened.Settings.Slides ?? new(), "");
 
-    private List<SlideSetting>? ParseWebSlides() => ParseSlides(WebSlides, settings.WebSlides, " (tableau de bord web)");
+    private List<SlideSetting>? ParseWebSlides() => ParseSlides(WebSlides, _opened.Settings.WebSlides ?? new(), " (tableau de bord web)");
 
     private List<DashboardLine>? ParseLines()
     {
-        var (lines, problem) = WebDeck.Parse(Lines, Machines.Select(m => m.MachineId).ToList(),
-            settings.DashboardLines.SelectMany(l => l.MachineIds).ToList());
-        return problem != null ? Fail<List<DashboardLine>>(SettingsTab.Lignes, problem) : lines;
+        return WebDeck.Parse(Lines, Machines.Select(m => m.MachineId).ToList(),
+            (_opened.Settings.DashboardLines ?? new()).SelectMany(l => l.MachineIds).ToList(),
+            (row, field, problem) => Refuse(SettingsTab.Lignes, row, field, problem)).Lines;
     }
 
     private List<SlideSetting>? ParseSlides(List<SlideRow> rows, List<SlideSetting> saved, string deck)
     {
-        var slides = new List<SlideSetting>();
+        var (slides, ok) = (new List<SlideSetting>(), true);
         foreach (var row in rows)
         {
             int? seconds = null;
             if (row.Duration.Trim().Length > 0)
             {
                 if (!int.TryParse(row.Duration.Trim(), out var value) || value < 1 || value > 3600)
-                    return Fail<List<SlideSetting>>(SettingsTab.Affichage,
+                    ok = Refuse(SettingsTab.Affichage, row, nameof(row.Duration),
                         $"Durée invalide pour « {row.Label} »{deck} : « {row.Duration} » (1 à 3600 s, vide = durée par défaut).");
                 seconds = value;
             }
             slides.Add(new SlideSetting { Key = row.Key, Enabled = row.Enabled, DurationSeconds = seconds });
         }
         if (rows.Count > 0 && !rows.Any(r => r.Enabled))
-            return Fail<List<SlideSetting>>(SettingsTab.Affichage, $"Au moins une diapositive doit être affichée{deck}.");
+            ok = Refuse(SettingsTab.Affichage, rows, "", $"Au moins une diapositive doit être affichée{deck}.");
         // Slides of machines no longer active keep their place for when they come back.
         var listed = slides.Select(s => s.Key).ToHashSet();
         slides.AddRange(saved.Where(s => !listed.Contains(s.Key)));
-        return slides;
+        return ok ? slides : null;
     }
 
     private bool ParseDisplay()
     {
+        var ok = true;
         if (SlideDurationSeconds is < 1 or > 3600)
-            return Fails(SettingsTab.Affichage, "Durée d'affichage par défaut invalide (1 à 3600 s).");
+            ok = Refuse(SettingsTab.Affichage, this, nameof(SlideDurationSeconds), "Durée d'affichage par défaut invalide (1 à 3600 s).");
         if (Station != null && DataRefreshMinutes is < 1 or > 60)
-            return Fails(SettingsTab.Affichage, "Fréquence d'actualisation invalide (1 à 60 min).");
-        return true;
+            ok = Refuse(SettingsTab.Affichage, this, nameof(DataRefreshMinutes), "Fréquence d'actualisation invalide (1 à 60 min).");
+        return ok;
     }
 
     private List<NominalRateEntry>? ParseRates()
     {
-        var entries = new List<NominalRateEntry>();
+        var (entries, ok) = (new List<NominalRateEntry>(), true);
         foreach (var row in Rates)
         {
             if (row.Weight.Trim().Length == 0 && row.Rate.Trim().Length == 0 && row.Tare.Trim().Length == 0)
                 continue;
             var machine = row.MachineId;
             var where = machine.Length == 0 ? "" : $" ({machine})";
-            if (!TryParse(row.Weight, out var weight) || weight <= 0)
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences, $"Poids invalide{where} : « {row.Weight} » (nombre de grammes attendu).");
+            bool Wrong(string field, string problem) => ok = Refuse(SettingsTab.Cadences, row, field, problem);
+
+            var weightRead = TryParse(row.Weight, out var weight) && weight > 0;
+            if (!weightRead)
+                Wrong(nameof(row.Weight), $"Poids invalide{where} : « {row.Weight} » (nombre de grammes attendu).");
+            else if (entries.Any(e => e.MachineId == machine && e.WeightGrams == weight))
+                Wrong(nameof(row.Weight), $"Le poids {row.Weight} g apparaît deux fois pour {(machine.Length == 0 ? "Toutes" : machine)}.");
             if (!TryParse(row.Rate, out var rate))
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences, $"Cadence invalide pour {row.Weight} g{where} : « {row.Rate} ».");
-            if (!TryParse(row.Tare, out var tare) || tare >= weight)
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences, $"Poids du sachet vide invalide pour {row.Weight} g{where} : « {row.Tare} ».");
-            if (entries.Any(e => e.MachineId == machine && e.WeightGrams == weight))
-                return Fail<List<NominalRateEntry>>(SettingsTab.Cadences,
-                    $"Le poids {row.Weight} g apparaît deux fois pour {(machine.Length == 0 ? "Toutes" : machine)}.");
+                Wrong(nameof(row.Rate), $"Cadence invalide pour {row.Weight} g{where} : « {row.Rate} ».");
+            if (!TryParse(row.Tare, out var tare) || weightRead && tare >= weight)
+                Wrong(nameof(row.Tare), $"Poids du sachet vide invalide pour {row.Weight} g{where} : « {row.Tare} ».");
             entries.Add(new NominalRateEntry { MachineId = machine, WeightGrams = weight, RatePerMinute = rate, TareGrams = tare });
         }
-        return entries.OrderBy(e => e.MachineId).ThenBy(e => e.WeightGrams).ToList();
+        return ok ? entries.OrderBy(e => e.MachineId).ThenBy(e => e.WeightGrams).ToList() : null;
     }
 
     private List<PlannedBreak>? ParseBreaks()
     {
-        var breaks = new List<PlannedBreak>();
+        var (breaks, ok) = (new List<PlannedBreak>(), true);
         foreach (var row in Breaks)
         {
             if (row.Start.Trim().Length == 0 && row.Duration.Trim().Length == 0)
                 continue;
             if (!TryParseTime(row.Start, out var start))
-                return Fail<List<PlannedBreak>>(SettingsTab.Pauses, $"Heure de pause invalide : « {row.Start} » (format 10:00 attendu).");
+                ok = Refuse(SettingsTab.Pauses, row, nameof(row.Start), $"Heure de pause invalide : « {row.Start} » (format 10:00 attendu).");
             if (!int.TryParse(row.Duration.Trim(), out var minutes) || minutes <= 0 || minutes > 480)
-                return Fail<List<PlannedBreak>>(SettingsTab.Pauses, $"Durée invalide pour la pause de {row.Start} : « {row.Duration} » (1 à 480 min).");
+                ok = Refuse(SettingsTab.Pauses, row, nameof(row.Duration), $"Durée invalide pour la pause de {row.Start} : « {row.Duration} » (1 à 480 min).");
             breaks.Add(new PlannedBreak { Start = start, DurationMinutes = minutes });
         }
-        return breaks.OrderBy(b => b.Start).ToList();
+        return ok ? breaks.OrderBy(b => b.Start).ToList() : null;
     }
 
     private int? ParseStopThreshold()
     {
         if (int.TryParse(StopThreshold.Trim(), out var minutes) && minutes is >= 1 and <= 240)
             return minutes;
-        Problems[SettingsTab.Pauses] = $"Seuil d'arrêt invalide : « {StopThreshold} » (1 à 240 min).";
+        Refuse(SettingsTab.Pauses, this, nameof(StopThreshold), $"Seuil d'arrêt invalide : « {StopThreshold} » (1 à 240 min).");
         return null;
     }
 
     private ColorThresholds? ParseColors()
     {
         var c = Colors;
-        double? Read(string text, string what, double max)
+        var ok = true;
+        double? Read(string text, string what, double max, string field)
         {
             if (text.Trim().Length > 0 && TryParse(text, out var value) && value <= max)
                 return value;
-            Problems[SettingsTab.Couleurs] = $"{what} invalide : « {text} » (nombre de 0 à {max:0} attendu).";
+            ok = Refuse(SettingsTab.Couleurs, c, field, $"{what} invalide : « {text} » (nombre de 0 à {max:0} attendu).");
             return null;
         }
-        if (Read(c.TrsWarning, "TRS : seuil orange", 100) is not { } trsWarning
-            || Read(c.AvailabilityGood, "Disponibilité : seuil vert", 100) is not { } availabilityGood
-            || Read(c.AvailabilityWarning, "Disponibilité : seuil orange", 100) is not { } availabilityWarning
-            || Read(c.PerformanceGood, "Performance : seuil vert", 200) is not { } performanceGood
-            || Read(c.PerformanceWarning, "Performance : seuil orange", 200) is not { } performanceWarning
-            || Read(c.PerformanceHigh, "Performance : seuil haut", 200) is not { } performanceHigh
-            || Read(c.QualityGood, "Conformité : seuil vert", 100) is not { } qualityGood
-            || Read(c.QualityWarning, "Conformité : seuil orange", 100) is not { } qualityWarning)
+        var trsWarning = Read(c.TrsWarning, "TRS : seuil orange", 100, nameof(c.TrsWarning));
+        var availabilityGood = Read(c.AvailabilityGood, "Disponibilité : seuil vert", 100, nameof(c.AvailabilityGood));
+        var availabilityWarning = Read(c.AvailabilityWarning, "Disponibilité : seuil orange", 100, nameof(c.AvailabilityWarning));
+        var performanceGood = Read(c.PerformanceGood, "Performance : seuil vert", 200, nameof(c.PerformanceGood));
+        var performanceWarning = Read(c.PerformanceWarning, "Performance : seuil orange", 200, nameof(c.PerformanceWarning));
+        var performanceHigh = Read(c.PerformanceHigh, "Performance : seuil haut", 200, nameof(c.PerformanceHigh));
+        var qualityGood = Read(c.QualityGood, "Conformité : seuil vert", 100, nameof(c.QualityGood));
+        var qualityWarning = Read(c.QualityWarning, "Conformité : seuil orange", 100, nameof(c.QualityWarning));
+        // An unreadable value (null) is already refused, and compares to nothing.
+        if (availabilityWarning > availabilityGood)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.AvailabilityWarning), "Disponibilité : le seuil orange doit être inférieur ou égal au seuil vert.");
+        if (performanceWarning > performanceGood)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.PerformanceWarning), "Performance : le seuil orange doit être inférieur ou égal au seuil vert.");
+        if (performanceGood > performanceHigh)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.PerformanceHigh), "Performance : le seuil haut doit être supérieur ou égal au seuil vert.");
+        if (qualityWarning > qualityGood)
+            ok = Refuse(SettingsTab.Couleurs, c, nameof(c.QualityWarning), "Conformité : le seuil orange doit être inférieur ou égal au seuil vert.");
+        if (!ok)
             return null;
-        var order = availabilityWarning > availabilityGood ? "Disponibilité : le seuil orange doit être inférieur ou égal au seuil vert."
-            : performanceWarning > performanceGood ? "Performance : le seuil orange doit être inférieur ou égal au seuil vert."
-            : performanceGood > performanceHigh ? "Performance : le seuil haut doit être supérieur ou égal au seuil vert."
-            : qualityWarning > qualityGood ? "Conformité : le seuil orange doit être inférieur ou égal au seuil vert."
-            : null;
-        if (order != null)
-            return Fail<ColorThresholds>(SettingsTab.Couleurs, order);
         return new ColorThresholds
         {
-            TrsWarningPercentOfTarget = trsWarning,
-            AvailabilityGood = availabilityGood,
-            AvailabilityWarning = availabilityWarning,
-            PerformanceGood = performanceGood,
-            PerformanceWarning = performanceWarning,
-            PerformanceHigh = performanceHigh,
-            QualityGood = qualityGood,
-            QualityWarning = qualityWarning,
+            TrsWarningPercentOfTarget = trsWarning!.Value,
+            AvailabilityGood = availabilityGood!.Value,
+            AvailabilityWarning = availabilityWarning!.Value,
+            PerformanceGood = performanceGood!.Value,
+            PerformanceWarning = performanceWarning!.Value,
+            PerformanceHigh = performanceHigh!.Value,
+            QualityGood = qualityGood!.Value,
+            QualityWarning = qualityWarning!.Value,
             // Set per machine (Machines tab): the fallback stays as is.
-            WeightOverGood = settings.Colors.WeightOverGood,
-            WeightOverWarning = settings.Colors.WeightOverWarning,
-            WeightUnderWarning = settings.Colors.WeightUnderWarning,
-            WeightUnderBad = settings.Colors.WeightUnderBad,
+            WeightOverGood = _opened.Settings.Colors!.WeightOverGood,
+            WeightOverWarning = _opened.Settings.Colors!.WeightOverWarning,
+            WeightUnderWarning = _opened.Settings.Colors!.WeightUnderWarning,
+            WeightUnderBad = _opened.Settings.Colors!.WeightUnderBad,
         };
     }
 
     private StopTickerSettings? ParseTicker()
     {
-        var t = Ticker;
+        var (t, ok) = (Ticker, true);
         if (!int.TryParse(t.Speed.Trim(), out var speed) || speed < StopTickerSettings.MinSpeed || speed > StopTickerSettings.MaxSpeed)
-            return Fail<StopTickerSettings>(SettingsTab.Couleurs,
+            ok = Refuse(SettingsTab.Couleurs, t, nameof(t.Speed),
                 $"Vitesse invalide : « {t.Speed} » ({StopTickerSettings.MinSpeed} à {StopTickerSettings.MaxSpeed} pixels par seconde).");
-        string? ReadColor(string text, string what)
+        string ReadColor(string text, string what, string field)
         {
-            if (CssColor(text) != null)
-                return text.Trim();
-            Problems[SettingsTab.Couleurs] = $"Couleur « {what} » invalide : « {text} » (ex. #E74C3C ou Red).";
-            return null;
+            if (CssColor(text) == null)
+                ok = Refuse(SettingsTab.Couleurs, t, field, $"Couleur « {what} » invalide : « {text} » (ex. #E74C3C ou Red).");
+            return text.Trim();
         }
-        if (ReadColor(t.Panne, "Panne / sans cause") is not { } panne
-            || ReadColor(t.Other, "Autre cause") is not { } other
-            || ReadColor(t.Planned, "Arrêt planifié / maintenance") is not { } planned
-            || ReadColor(t.Text, "Texte") is not { } text)
-            return null;
-        return new StopTickerSettings { SpeedPixelsPerSecond = speed, PanneColor = panne, OtherColor = other, PlannedColor = planned, TextColor = text };
+        var read = new StopTickerSettings
+        {
+            SpeedPixelsPerSecond = speed,
+            PanneColor = ReadColor(t.Panne, "Panne / sans cause", nameof(t.Panne)),
+            OtherColor = ReadColor(t.Other, "Autre cause", nameof(t.Other)),
+            PlannedColor = ReadColor(t.Planned, "Arrêt planifié / maintenance", nameof(t.Planned)),
+            TextColor = ReadColor(t.Text, "Texte", nameof(t.Text)),
+        };
+        return ok ? read : null;
     }
 
-    private T? Fail<T>(SettingsTab tab, string message) where T : class
+    // Marks a field, and its tab with the first text. A field keeps the first
+    // thing said about it. Always false, for the callers.
+    private bool Refuse(SettingsTab tab, object row, string field, string message)
     {
-        Problems[tab] = message;
-        return null;
-    }
-
-    private bool Fails(SettingsTab tab, string message)
-    {
-        Problems[tab] = message;
+        Problems.TryAdd(tab, message);
+        FieldErrors.TryAdd((row, field), (tab, message));
         return false;
     }
 
@@ -723,6 +1112,24 @@ public sealed class StationSettingsEditor(
         var named = System.Drawing.Color.FromName(t);
         return t.Length > 0 && named.IsKnownColor && !named.IsSystemColor ? $"#{named.R:X2}{named.G:X2}{named.B:X2}" : null;
     }
+}
+
+// How a save went. Conflict: nothing was saved, someone else saved first.
+public sealed record StationSave(bool Ok, string Message, SettingsConflict? Conflict = null);
+
+public sealed record SettingsConflict(SharedCopy Latest, IReadOnlyList<SharedChange> Theirs, IReadOnlyList<SharedChange> Mine)
+{
+    // Changed by both, to something else.
+    public IReadOnlyList<SharedChange> Both => Mine.Where(m => Theirs.Any(t => t.Key == m.Key && t.After != m.After)).ToList();
+    public string Who => Latest.UpdatedBy.Length > 0 ? Latest.UpdatedBy : "Quelqu'un d'autre";
+}
+
+// A team renamed: what follows it, and what already has the new name (an
+// earlier name found again): the two will be one.
+public sealed record RenamePreview(TeamRename Rename, IReadOnlyList<TeamUse> Moves, IReadOnlyList<TeamUse> AlreadyThere)
+{
+    public static string List(IEnumerable<TeamUse> uses)
+        => string.Join(", ", uses.Select(u => $"{u.Count.ToString("#,##0", StationSettingsEditor.French)} {(u.Count > 1 ? u.Plural : u.Singular)}")) is { Length: > 0 } text ? text : "rien";
 }
 
 // Tabs of Paramètres, in order.

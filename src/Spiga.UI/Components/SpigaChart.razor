@@ -13,13 +13,13 @@
 
 <div class="chart @(_expanded ? "chart-expanded" : "")">
     @Toolbar(false)
-    <div class="chart-plot" @ref="_small" role="img" aria-label="@Title" title="Double-clic : agrandir" @ondblclick="Open"
+    <div class="chart-plot" @ref="_small" role="img" aria-label="@Title" title="@(OnPick.HasDelegate ? "Clic : filtrer sur cette barre · double-clic : agrandir" : "Double-clic : agrandir")" @ondblclick="Open"
          style="height:@(Height)px"></div>
 </div>
 
 @if (_expanded)
 {
-    <div class="chart-modal" @onclick="Close">
+    <dialog class="chart-modal" @ref="_window" aria-label="@Title" @onclick="Close">
         <div class="chart-modal-box" @onclick:stopPropagation="true">
             <div class="chart-modal-head">
                 <h2>@Title</h2>
@@ -30,10 +30,10 @@
             </div>
             @Toolbar(true)
             <div class="chart-zoom">
-                <div class="chart-plot" @ref="_big" role="img" aria-label="@Title" style="height:520px"></div>
+                <div class="chart-plot" @ref="_big" role="img" aria-label="@Title" style="height:min(520px, 60vh)"></div>
             </div>
         </div>
-    </div>
+    </dialog>
 }
 
 @code {
@@ -50,7 +50,19 @@
     [Parameter] public string? Key { get; set; }
     [Parameter] public int Height { get; set; } = 220;
 
-    private ElementReference _small, _big;
+    // A click on a bar (or on its column) of the small chart: the index of its
+    // label. Not for a time axis. The same filter must exist elsewhere on the
+    // page, for the keyboard.
+    [Parameter] public EventCallback<int> OnPick { get; set; }
+
+    [JSInvokable]
+    public Task Picked(int index)
+        => index >= 0 && index < Count ? InvokeAsync(() => OnPick.InvokeAsync(index)) : Task.CompletedTask;
+
+    private ElementReference _small, _big, _window;
+    private DotNetObjectReference<SpigaChart>? _ref;
+    private bool _windowOpen;
+    private readonly string _windowId = Guid.NewGuid().ToString("N")[..8];
     private string? _drawnSmall, _drawnBig;
     private bool _expanded, _disposed;
     private string ChartKey => Key ?? Title;
@@ -92,6 +104,14 @@
         _expanded = false;
     }
 
+    // Escape in the enlarged view (spigaDialog).
+    [JSInvokable]
+    public Task Cancelled() => InvokeAsync(async () =>
+    {
+        await Close();
+        StateHasChanged();
+    });
+
     private Task ResetZoom() => Js("spigaChart.resetZoom", _big);
 
     // ---------- drawing ----------
@@ -103,6 +123,16 @@
         {
             _drawnSmall = small;
             await Js("spigaChart.set", _small, small);
+            if (firstRender && OnPick.HasDelegate)
+                await Js("spigaChart.pick", _small, _ref ??= DotNetObjectReference.Create(this));
+        }
+        if (_expanded != _windowOpen)
+        {
+            _windowOpen = _expanded;
+            if (_expanded)
+                await Js("spigaDialog.open", _window, _ref ??= DotNetObjectReference.Create(this), _windowId, false);
+            else
+                await Js("spigaDialog.closed", _windowId);
         }
         if (_expanded)
         {
@@ -133,8 +163,12 @@
         Ui.Enlarged.Remove(this);
         await Js("spigaChart.dispose", _small);
         if (_expanded)
+        {
             await Js("spigaChart.dispose", _big);
+            await Js("spigaDialog.closed", _windowId);
+        }
         _disposed = true;
+        _ref?.Dispose();
     }
 
     private static ChartKind KindOf(ChartSeries s, ChartKind chosen) => chosen == ChartKind.Auto ? s.Kind : chosen;
@@ -167,15 +201,11 @@
                 values.Add(g.Sum(s => i < s.Values.Count && s.Values[i] is > 0 ? s.Values[i]!.Value : 0));
                 values.Add(g.Sum(s => i < s.Values.Count && s.Values[i] is < 0 ? s.Values[i]!.Value : 0));
             }
-        var (min, max, interval) = Scale(values);
-        var ticks = new List<string>();
-        for (var t = min; t <= max + interval / 1000; t += interval)
-            ticks.Add(Format(t));
+        var (min, max, interval) = ChartScale.Of(values, YMin, YMax, Integer);
+        var ticks = ChartScale.Ticks(min, max, interval, Format);
 
         var bars = shown.Count(s => !s.Reference && KindName(s) == "bar" && StackOf(s) == null);
         var labelsShown = count <= (big ? 31 : 16);
-        var longest = Times != null ? 0 : Labels.Take(count).Select(l => Math.Min(22, l.Length)).DefaultIfEmpty(0).Max();
-        var slant = Times == null && count > 0 && longest * 7.0 > (big ? 1000.0 : 480.0) / count * 0.92;
 
         var series = shown.Select(s =>
         {
@@ -220,31 +250,8 @@
             ticks,
             labels = labelsShown,
             auto = view.Kind == ChartKind.Auto,
-            slant,
             series,
         });
-    }
-
-    // A scale with round steps: 5 to 7 ticks, unless YMin and YMax are both
-    // set (then exactly 4 steps between them, as given).
-    private (double Min, double Max, double Interval) Scale(List<double> values)
-    {
-        var lo = YMin ?? Math.Min(0, values.DefaultIfEmpty(0).Min());
-        var hi = YMax ?? Math.Max(lo + 1, values.DefaultIfEmpty(1).Max() * 1.1);
-        if (YMin != null && YMax != null)
-            return (lo, hi, (hi - lo) / 4);
-        var raw = (hi - lo) / 5;
-        var mag = Math.Pow(10, Math.Floor(Math.Log10(raw)));
-        var step = new[] { 1, 2, 2.5, 5, 10 }.Select(k => k * mag).First(k => k >= raw * 0.999);
-        if (Integer)
-            step = Math.Max(1, Math.Ceiling(step));
-        if (YMin == null)
-            lo = Math.Floor(lo / step + 1e-9) * step;
-        if (YMax == null)
-            hi = lo + Math.Max(1, Math.Ceiling((hi - lo) / step - 1e-9)) * step;
-        else
-            step = (hi - lo) / Math.Max(1, Math.Round((hi - lo) / step));
-        return (Math.Round(lo, 6), Math.Round(hi, 6), step);
     }
 
     private static readonly (ChartKind Kind, string Label, string Icon)[] Kinds =

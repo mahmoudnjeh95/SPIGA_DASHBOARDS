@@ -25,6 +25,7 @@ internal static class AuditRows
     public const string ModuleMaintenance = "maintenance";
     public const string NoteUpdated = "Note du tableau de bord modifiée";
     public const string MachineRenamed = "Machine renommée";
+    public const string SettingChanged = "Paramètre modifié";
     public const string TargetChosen = "Cible choisie";
     public const string TargetChoiceCancelled = "Choix de cible annulé";
 

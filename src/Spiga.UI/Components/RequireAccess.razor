@@ -10,6 +10,7 @@ else if (Session.Can(Module, Action))
         <h2>Accès refusé</h2>
         <p>« @(ModuleCatalog.Find(Module)?.Label ?? Module) » couvre toute l'usine et toutes les équipes : il faut ce droit sans
             limite d'équipe ni de plateforme. Votre périmètre est limité (@Session.Actor?.ScopeSummary).</p>
+        <p><a class="bar" href="">Aller à mon accueil</a></p>
     </div>
 }
 else
@@ -18,6 +19,7 @@ else
         <h2>Accès refusé</h2>
         <p>Vos rôles (@Session.Actor?.RoleNames) ne donnent pas le droit « @AppActions.Label(Action) » sur
             « @(ModuleCatalog.Find(Module)?.Label ?? Module) ». Demandez-le à un administrateur.</p>
+        <p><a class="bar" href="">Aller à mon accueil</a></p>
     </div>
 }
 

@@ -51,7 +51,7 @@ public sealed class SourceStatusService(PlantData plant, AppDb appDb, TimeProvid
         }
         catch (Exception ex)
         {
-            return new SourceStatus(name, feeds, SourceState.Error, ex.Message, null);
+            return new SourceStatus(name, feeds, SourceState.Error, PlainError.Of(ex, "Lecture impossible"), null);
         }
     }
 
@@ -68,7 +68,7 @@ public sealed class SourceStatusService(PlantData plant, AppDb appDb, TimeProvid
         }
         catch (Exception ex)
         {
-            return new SourceStatus(name, feeds, SourceState.Error, ex.Message, null);
+            return new SourceStatus(name, feeds, SourceState.Error, PlainError.Of(ex, "Lecture impossible"), null);
         }
     }
 

@@ -23,7 +23,7 @@ public class SettingsService
 
         try
         {
-            var json = File.ReadAllText(SettingsPath);
+            var json = Patiently(() => File.ReadAllText(SettingsPath));
             var settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
             UpgradePassword(settings);
             DashboardLine.Upgrade(settings.DashboardLines, settings.WebSlides);
@@ -54,12 +54,44 @@ public class SettingsService
         }
     }
 
-    public void Save(AppSettings settings)
+    // Two windows, the site and a test copy can want the file at the same
+    // moment, and Windows then refuses one of them for an instant.
+    private static T Patiently<T>(Func<T> action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception ex) when (attempt < 10 && (ex is IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(20 * attempt);
+            }
+        }
+    }
+
+    // Written beside, then put in its place in one go: a reader never finds
+    // half a file (which was read as no settings at all).
+    public virtual void Save(AppSettings settings)
     {
         var dir = Path.GetDirectoryName(SettingsPath)!;
         Directory.CreateDirectory(dir);
 
         var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(SettingsPath, json);
+        var written = Path.Combine(dir, $"settings.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(written, json);
+            Patiently(() =>
+            {
+                File.Move(written, SettingsPath, overwrite: true);
+                return true;
+            });
+        }
+        finally
+        {
+            File.Delete(written);
+        }
     }
 }

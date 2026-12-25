@@ -2,6 +2,7 @@
 @inherits SpigaPage
 @inject StopStatsService Stats
 @inject UiState Ui
+@inject IJSRuntime JS
 
 @* Statistiques des arrêts: was a WPF page of the desktop application
    (StatsViewModel) until the web migration; the same figures, in both hosts. *@
@@ -18,7 +19,15 @@ else
         <div>
             <span class="pre">Maintenance</span><h1>Statistiques des arrêts</h1>
             <p>@PeriodLabel()@(_machine == null ? "" : " · " + MachineName(_machine))@(Team == null ? "" : " · " + Team) · arrêts qualifiés seulement</p>
+            <p class="nd">@StopRules.Definition<br />@StopRules.FailureDefinition</p>
         </div>
+        @if (CanExport)
+        {
+            <div class="head-tools" style="margin-left:auto">
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(false)">Excel</button>
+                <button type="button" class="bar small" disabled="@NoExport" @onclick="() => ExportAsync(true)">PDF</button>
+            </div>
+        }
     </div>
 
     <div class="filters">
@@ -68,11 +77,18 @@ else
             </label>
         </div>
         <span class="sp"></span>
-        <button type="button" class="bar" @onclick="LoadAsync" disabled="@_loading">Actualiser</button>
+        @if (_readAt != default)
+        {
+            <AutoRefresh At="_readAt" OnRefresh="RefreshAsync" Seconds="300" />
+        }
     </div>
 
-    <Flash Error="@Error" />
+    <Flash Error="@Error" Info="@Info" />
 
+    @if (_stats?.ProductionError is { } down)
+    {
+        <div class="notice warn" role="status">@down</div>
+    }
     @if (_open is { Count: > 0 } open)
     {
         <div class="notice warn" role="status">
@@ -82,7 +98,7 @@ else
             </span>
             @if (NativePages.IsAllowed(Session.Actor, NativePage.StopQualification))
             {
-                <a class="bar small" style="margin-left:auto" href="@NativePages.Route(NativePage.StopQualification)">Qualifier →</a>
+                <button type="button" class="bar small" style="margin-left:auto" @onclick="Qualify">Qualifier →</button>
             }
         </div>
     }
@@ -103,17 +119,17 @@ else
             @foreach (var t in s.Tiles)
             {
                 <KpiTile Label="@t.Label" Value="@t.Value" Css="@(t.Value == "—" ? "nd" : null)"
-                         Sub="@(t.Delta.Length > 0 ? t.Delta + " · " + t.Hint : t.Hint)" />
+                         Sub="@t.Hint" ChildContent="@(t.Delta.Length > 0 ? Change(t) : null)" />
             }
         </div>
 
         <div class="row">
             <section class="card" style="flex:1 1 440px">
-                @Chart("Pareto par composant", "stats-component", s.ByComponent, 300)
+                @Pareto("Pareto par composant", s.ByComponent, g => About(null, g.Label))
                 <p class="nd stat-cap">@s.ParetoCaption</p>
             </section>
             <section class="card" style="flex:1 1 440px">
-                @Chart("Temps d'arrêt par cause", "stats-cause", s.ByCause, 300)
+                @Pareto("Temps d'arrêt par cause", s.ByCause, g => About(g.Label, null))
             </section>
         </div>
 
@@ -151,8 +167,15 @@ else
 
         <div class="row">
             <section class="card" style="flex:2 1 380px">
-                @Chart("Tendance sur 12 semaines", "stats-weeks", s.Weeks, 240)
+                @Chart("Tendance sur 12 semaines", "stats-weeks", s.Weeks, 190, counts: false)
                 <p class="nd stat-cap">Temps d'arrêt par semaine (la dernière est en cours), quelle que soit la période choisie</p>
+                @if (s.Weeks.Any(g => g.Count > 0))
+                {
+                    <SpigaChart Title="Nombre d'arrêts par semaine" Key="stats-weeks-count" Height="150" YMin="0" Integer="true"
+                                Labels="@s.Weeks.Select(g => g.Label).ToList()"
+                                Series="@(new List<ChartSeries> { new("Nombre d'arrêts", s.Weeks.Select(g => (double?)g.Count).ToList(), "#F59E0B") })"
+                                Format="@(v => v.ToString("0", Fmt.French))" />
+                }
             </section>
             <section class="card" style="flex:3 1 480px">
                 <h2>Pannes répétitives</h2>
@@ -163,7 +186,7 @@ else
                 }
                 else
                 {
-                    <table class="t">
+                    <div class="scroll"><table class="t">
                         <tbody>
                             @foreach (var r in s.Repeats)
                             {
@@ -185,7 +208,7 @@ else
                                 </tr>
                             }
                         </tbody>
-                    </table>
+                    </table></div>
                 }
             </section>
         </div>
@@ -204,7 +227,8 @@ else
     private string? _machine;
     private string? _team;
     private bool _pannesOnly;
-    private bool _loading;
+    private bool _loading = true;
+    private DateTime _readAt;
     private int _version;
     private List<Machine> _machines = new();
     private StopStats? _stats;
@@ -221,9 +245,6 @@ else
             return;
         if (Ui.StopStats is { } kept)
             (_days, _machine, _team, _pannesOnly) = (kept.PeriodDays, kept.MachineId, kept.Team, kept.PannesOnly);
-        await Run(async () => _machines = await Stats.MachinesAsync(Actor));
-        if (_machine != null && _machines.All(m => m.MachineId != _machine))
-            _machine = null;
         await LoadAsync();
     }
 
@@ -232,27 +253,15 @@ else
     private async Task LoadAsync()
     {
         var version = ++_version;
-        var filter = Filter;
-        Ui.StopStats = filter;
         _loading = true;
         _open = null;
         try
         {
-            StopStats? stats = null;
-            var ok = await Run(async () => stats = await Stats.LoadAsync(Actor, filter));
-            if (version != _version)
+            if (!await Load(() => ReadAsync(version)) || version != _version)
                 return;
-            if (!ok || stats == null)
-                return;
-            _stats = stats;
         }
-        catch (Exception ex)
+        catch (OperationCanceledException)
         {
-            if (version == _version)
-            {
-                SpigaDashboards.App.Services.AppLogger.Log("Statistiques des arrêts : " + ex);
-                Error = "Statistiques indisponibles : " + ex.Message;
-            }
             return;
         }
         finally
@@ -261,22 +270,107 @@ else
                 _loading = false;
         }
         StateHasChanged();
+        await ReadProductionAsync(version);
+    }
 
-        // Then what reads the production database (slower): the run hours
-        // behind MTBF and lost availability, and the stops left to qualify.
+    private async Task<bool> RefreshAsync()
+    {
+        var version = ++_version;
+        if (!await Refresh(() => ReadAsync(version)))
+            return false;
+        _loading = false;
+        await ReadProductionAsync(version);
+        // Drawn again here: AutoRefresh only draws itself.
+        StateHasChanged();
+        return true;
+    }
+
+    private async Task ReadAsync(int version)
+    {
+        var actor = Actor;
+        if (_machines.Count == 0)
+        {
+            _machines = await Stats.MachinesAsync(actor);
+            if (_machine != null && _machines.All(m => m.MachineId != _machine))
+                _machine = null;
+        }
+        var filter = Filter;
+        Ui.StopStats = filter;
+        var stats = await Stats.LoadAsync(actor, filter);
+        if (version == _version)
+            (_stats, _readAt) = (stats, Now);
+    }
+
+    // Then what reads the production database (slower): the run hours behind
+    // MTBF and lost availability, and the stops left to qualify.
+    private async Task ReadProductionAsync(int version)
+    {
+        if (_stats is not { } stats || Session.Actor is not { } actor)
+            return;
+        var filter = Filter;
         try
         {
-            await Stats.AddRunHoursAsync(Actor, filter, _stats);
+            await Stats.AddRunHoursAsync(actor, filter, stats);
             if (version != _version)
                 return;
             StateHasChanged();
-            var open = await Stats.UnqualifiedAsync(Actor, filter);
+            var open = await Stats.UnqualifiedAsync(actor, filter);
+            if (version != _version)
+                return;
+            _open = (open.Count, open.Minutes);
+            if (open.Followed == 0)
+                return;
+            // Causes given during a stop now go to its end: the figures again.
+            stats = await Stats.LoadAsync(actor, filter);
+            await Stats.AddRunHoursAsync(actor, filter, stats);
             if (version == _version)
-                _open = open;
+                (_stats, _readAt) = (stats, Now);
         }
         catch (Exception ex)
         {
             SpigaDashboards.App.Services.AppLogger.Log("Statistiques des arrêts, arrêts sans cause non comptés : " + ex.Message);
+            stats.ProductionError = StopStatsService.ProductionDown;
+        }
+    }
+
+    // The stops without a cause of this notice: same line, team and period
+    // (Qualification goes back 30 days at most).
+    private void Qualify()
+    {
+        Ui.Qualification = new QualFilter(Math.Min(_days, 30), _machine, _team);
+        Nav.NavigateTo(NativePages.Route(NativePage.StopQualification));
+    }
+
+    // "▲ 12 %" in the colour of what it means (more stops is bad).
+    private static RenderFragment Change(StatTile t) => @<span class="st-change"><span class="st-delta @t.DeltaCss">@t.Delta</span> · @t.Hint</span>;
+
+    // ---------- export ----------
+
+    private bool _exporting;
+    private bool CanExport => MaintenanceExport.Allowed(Actor, NativePage.StopStatistics);
+    // Not before every figure is in.
+    private bool NoExport => _exporting || _loading || _stats == null || _stats.Count == 0 || _stats.Tiles.Any(t => t.Value == "…");
+
+    private async Task ExportAsync(bool pdf)
+    {
+        if (_stats is not { } stats || NoExport)
+            return;
+        _exporting = true;
+        var (actor, now) = (Actor, Now);
+        var filters = string.Join(" · ", new[] { _machine == null ? null : MachineName(_machine), Team, _pannesOnly ? "pannes seulement" : null }.OfType<string>());
+        try
+        {
+            var ok = await Run(async () =>
+            {
+                var (name, mime, bytes) = await Task.Run(() => MaintenanceExport.Statistics(actor, stats, filters, now, pdf));
+                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
+            });
+            if (ok)
+                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
+        }
+        finally
+        {
+            _exporting = false;
         }
     }
 
@@ -318,9 +412,53 @@ else
             : $"Du {from:dd/MM/yyyy} jusqu'à aujourd'hui ({Plural.Of(_days, "jour")})";
     }
 
-    // Stop time (bars, hours axis), number of stops (line, own scale) and,
-    // for a Pareto, the cumulated share (line, 0-100 %).
-    private RenderFragment Chart(string title, string key, List<StatGroup> groups, int height) => __builder =>
+    // The stops behind a bar: Arrêts on the same days, line and team.
+    private StopsFilter About(string? cause, string? component)
+        => new(_stats!.From.Date, SpigaDashboards.App.Models.Postes.Of(Now).ShiftDate, _machine, null, _team, cause, component, _pannesOnly);
+
+    private void OpenStops(StopsFilter filter)
+    {
+        Ui.Stops = filter;
+        Nav.NavigateTo(NativePages.Route(NativePage.Stops));
+    }
+
+    // Longest first, names in full beside their bar; the share of the total
+    // and the cumulated one in figures, not as a second line to read.
+    private RenderFragment Pareto(string title, List<StatGroup> groups, Func<StatGroup, StopsFilter> filter) => __builder =>
+    {
+        <h2>@title</h2>
+        if (groups.Count == 0 || groups.All(g => g.Minutes <= 0))
+        {
+            <p class="empty">Aucun arrêt qualifié sur la période.</p>
+            return;
+        }
+        var (total, longest) = (groups.Sum(g => g.Minutes), groups.Max(g => g.Minutes));
+        <ol class="st-pareto">
+            @foreach (var g in groups)
+            {
+                RenderFragment bar = @<text>
+                    <span class="st-p-name">@g.Label</span>
+                    <span class="st-p-bar" aria-hidden="true"><i style="width:@((g.Minutes / longest * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></i></span>
+                    <span class="st-p-time">@StopStatsService.Duration(g.Minutes)</span>
+                    <small>@Plural.Of(g.Count, "arrêt") · @((g.Minutes / total * 100).ToString("0")) % · cumul @((g.Cumul ?? 0).ToString("0")) %</small>
+                </text>;
+                <li>
+                    @if (g.IsRest)
+                    {
+                        <div class="st-p-row" title="Plusieurs ensemble">@bar</div>
+                    }
+                    else
+                    {
+                        <button type="button" class="st-p-row" title="@($"Voir ces arrêts : {g.Label}")" @onclick="() => OpenStops(filter(g))">@bar</button>
+                    }
+                </li>
+            }
+        </ol>
+        <p class="nd stat-cap">Cliquez sur une barre pour voir ses arrêts.</p>
+    };
+
+    // Stop time, in hours.
+    private RenderFragment Chart(string title, string key, List<StatGroup> groups, int height, bool counts = true) => __builder =>
     {
         if (groups.Count == 0 || groups.All(g => g.Minutes <= 0))
         {
@@ -328,18 +466,16 @@ else
             <p class="empty">Aucun arrêt qualifié sur la période.</p>
             return;
         }
+        var labels = groups.Select(g => g.Label).ToList();
         var series = new List<ChartSeries>
         {
-            new("Temps d'arrêt", groups.Select(g => (double?)Math.Round(g.Minutes / 60, 2)).ToList(), "var(--bar)",
-                Format: StopStatsService.Hours),
-            new("Nombre d'arrêts", groups.Select(g => (double?)g.Count).ToList(), "#F59E0B", ChartKind.Line,
-                ScaleMax: Math.Max(1, groups.Max(g => g.Count)) * 1.5, Format: v => $"{v:0} arrêt{(v > 1 ? "s" : "")}"),
+            new("Temps d'arrêt", groups.Select(g => (double?)Math.Round(g.Minutes / 60, 2)).ToList(), "var(--bar)", Format: StopStatsService.Hours),
         };
-        if (groups.Any(g => g.Cumul != null))
-            series.Add(new("Cumul (%)", groups.Select(g => (double?)Math.Round(g.Cumul ?? 0)).ToList(), "var(--ok)", ChartKind.Line,
-                ScaleMax: 125, Format: v => $"{v:0} %"));
-        <SpigaChart Title="@title" Key="@key" Height="height" YMin="0"
-                    Labels="@groups.Select(g => g.Label).ToList()" Series="@series"
+        <SpigaChart Title="@title" Key="@key" Height="height" YMin="0" Labels="@labels" Series="@series"
                     Format="@(v => v.ToString("0.#", Fmt.French) + " h")" />
+        if (counts)
+        {
+            <p class="nd stat-cap">Nombre d'arrêts : @string.Join(" · ", groups.Select(g => $"{g.Label} {g.Count}"))</p>
+        }
     };
 }

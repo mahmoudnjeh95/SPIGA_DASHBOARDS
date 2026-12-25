@@ -29,6 +29,34 @@ dotnet run --project src/Spiga.Web                      # same screens in a brow
 dotnet test tests/Spiga.Tests
 ```
 
+### Demo data
+
+A clone has no accounts, staff or entries, and its production data get old.
+One command (Python 3, nothing to install) fills both development databases
+with a fictional plant, up to this minute:
+
+```powershell
+python database/seed.py            # first time; --reset to start again
+python database/seed.py --live     # then keep the lines producing (Ctrl+C)
+tools\run-dev.ps1 -Web             # or: seed if there is no data yet, start, live data
+```
+
+Stop the application first. `--out-dir DIR` writes elsewhere, `--days N`
+changes the length of the history (45 days). It only writes SQLite files,
+never SQL Server, and never replaces an existing `spiga_suivi.db` without
+`--reset`. Every account has the password `Admin2026secure` (development
+only): `admin`, `direction`, `prod`, `qualite`, `maint`, `rh`, `chef.a` to
+`chef.d`, `oper.a` to `oper.d`, `chef.multi`, `oper.couscous`, `double` (two
+roles), the screens `ecrantv` and `ecrandash`, and the special cases
+`interim` (expired rights), `inactif`, `nouveau` (must change its password)
+and `bloque`.
+
+`database/spiga_dashboards.db` is in git: do not commit the one the command
+writes (`git restore database/spiga_dashboards.db` puts it back). The plant is
+defined once, in `database/plant.py`. `database/live_seed.py` alone keeps
+existing data alive; `database/generate_seed_data.py` builds the production
+database from a real export instead.
+
 On the first start, with an empty application database, the application
 asks for the first administrator account. On a dev PC the application
 database is `database/spiga_suivi.db` (created automatically, not in git).
@@ -199,12 +227,14 @@ Utilisateurs et rôles, without a developer.
   meantime is refused) and writes a revision, shown as the entry's history
   on the screens; the audit trail also keeps who, when, which PC, old and
   new value. Packaging waste is entered per machine; product waste per
-  sector (needs a scope over the whole sector). Without "Saisir pour un
+  sector (needs a scope over the whole sector: platforms must hold every
+  machine of it). Without "Saisir pour un
   autre poste", a user enters for their team's current (or just ended)
   poste only. Saisie › Saisies à valider lists every open entry. The entry
   form is checked while typing (number format, at most 3 decimals, > 0 and
   ≤ 100 t, missing fields, "Autre" needs a comment); it cannot be sent
-  incomplete, and a quantity far above the usual must be confirmed.
+  incomplete, and a quantity far above the usual, or in tonnes, is asked
+  once before it is saved.
 * Mon poste (the operator's home, right "Saisir les déchets emballage"):
   his team's poste with each of his machines live (state, ongoing stop and
   its cause, product, bags, speed, TRS, waste of the poste), refreshed every

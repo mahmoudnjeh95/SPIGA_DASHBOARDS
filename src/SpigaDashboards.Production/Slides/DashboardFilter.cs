@@ -104,6 +104,16 @@ public static class PeriodRanges
     // The production day of a moment (before 06:00: the day before).
     public static DateTime ProductionDay(DateTime time) => time.Hour < DayStartHour ? time.Date.AddDays(-1) : time.Date;
 
+    // [From, To) of a range of production days, both included and in any
+    // order: 06:00 of the first to 06:00 after the last. The one way to turn
+    // chosen dates into times (web pages, Historique, exports).
+    public static (DateTime From, DateTime To) DayRange(DateTime firstDay, DateTime lastDay)
+    {
+        if (lastDay < firstDay)
+            (firstDay, lastDay) = (lastDay, firstDay);
+        return (firstDay.Date.AddHours(DayStartHour), lastDay.Date.AddDays(1).AddHours(DayStartHour));
+    }
+
     // [From, To) of a period-layout view, in production days: from 06:00 of
     // the first day to 06:00 after the last one. PreviousShift / Day are only
     // used here as the fallback when no poste matches the filters (whole day).
@@ -143,17 +153,21 @@ public static class PeriodRanges
         _ => $"Du {from:dd/MM/yyyy} au {to.AddDays(-1):dd/MM/yyyy}",
     };
 
-    public static (DateTime From, DateTime To, string Label) Synthesis(SynthesisPeriod period, DateTime now)
+    // dayStartHour: 0 = calendar days (the WPF dashboard), DayStartHour =
+    // production days (the web screens), so that the synthesis of a month and
+    // its cumul are the same figure.
+    public static (DateTime From, DateTime To, string Label) Synthesis(SynthesisPeriod period, DateTime now, int dayStartHour = 0)
     {
-        var today = now.Date;
+        var today = now.AddHours(-dayStartHour).Date;
         var month = new DateTime(today.Year, today.Month, 1);
-        return period switch
+        var (from, label) = period switch
         {
-            SynthesisPeriod.Month => (month, today.AddDays(1), month.ToString("MMMM yyyy", French)),
-            SynthesisPeriod.ThreeMonths => (month.AddMonths(-2), today.AddDays(1),
+            SynthesisPeriod.Month => (month, month.ToString("MMMM yyyy", French)),
+            SynthesisPeriod.ThreeMonths => (month.AddMonths(-2),
                 "3 derniers mois (" + month.AddMonths(-2).ToString("MMM", French) + " - " + month.ToString("MMM yyyy", French) + ")"),
-            _ => (new DateTime(today.Year, 1, 1), today.AddDays(1), $"Année {today.Year}"),
+            _ => (new DateTime(today.Year, 1, 1), $"Année {today.Year}"),
         };
+        return (from.AddHours(dayStartHour), today.AddDays(1).AddHours(dayStartHour), label);
     }
 
     // Chart step for a range: hours for a day, days up to ~6 weeks, weeks up
@@ -177,12 +191,23 @@ public static class PeriodRanges
     // Buckets grouped per chart step, every step of [from, to) up to now
     // listed (empty ones too, so the axis has no holes). Days are shift days:
     // a Nuit poste stays on the day it started.
+    // dayStartHour: DayStartHour when from / to are production days (the web
+    // screens): the steps then cover the range exactly, so that they add up to
+    // its total and no empty day follows the last one. 0 = calendar range (the
+    // WPF dashboard): the hours before 06:00 of the first day have no step.
     public static List<(DateTime Key, string Label, List<ProductionBucket> Lots)> Group(
-        IEnumerable<ProductionBucket> lots, DateTime from, DateTime to, TimeGrain grain, DateTime now)
+        IEnumerable<ProductionBucket> lots, DateTime from, DateTime to, TimeGrain grain, DateTime now, int dayStartHour = 0)
     {
         var byKey = lots.GroupBy(l => KeyOf(l, grain)).ToDictionary(g => g.Key, g => g.ToList());
         var end = to < now ? to : now;
         var steps = new List<DateTime>();
+        if (dayStartHour > 0 && grain != TimeGrain.Hour)
+        {
+            // The production days of the range (a range from midnight, the first
+            // day of the data, starts in the Nuit poste of the day before).
+            from = from.AddHours(-dayStartHour).Date;
+            end = end.AddTicks(-1).AddHours(-dayStartHour).Date.AddTicks(1);
+        }
         for (var t = KeyOf(from, grain); t < end; t = Next(t, grain))
             steps.Add(t);
         // Buckets outside the listed steps (e.g. the tail of a Nuit) are dropped.

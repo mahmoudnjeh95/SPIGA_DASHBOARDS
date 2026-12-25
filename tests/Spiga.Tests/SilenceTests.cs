@@ -36,11 +36,11 @@ public class SilenceTests
         return live;
     }
 
-    private static int Snapshots(Microsoft.Data.Sqlite.SqliteConnection c, string id, DateTime from, DateTime to, int tot)
+    private static int Snapshots(Microsoft.Data.Sqlite.SqliteConnection c, string id, DateTime from, DateTime to, int tot, int bags = 20)
     {
         for (var t = from.AddMinutes(2); t <= to; t = t.AddMinutes(2))
         {
-            tot += 20;
+            tot += bags;
             c.Execute(@"INSERT INTO produzione (ID_produzione, numero_linea, tempo_inizio, tempo_fine, terminata, codice_articolo, operatore, turno, linea_produzione,
                     peso_netto_impostato, totale_confezioni, confezioni_sotto_toll, confezioni_ok, confezioni_sopra_toll, confezioni_indeterminate, media_totale, espulsi_metal)
                 VALUES (@id, 'RIC1', @start, @t, 0, @article, '', 0, 'RIC1', 1000, @tot, 0, @tot, 0, 0, 1010, 0)",
@@ -144,5 +144,61 @@ public class SilenceTests
         var repository = new ProductionRepository(live.Factory, app.AppData, Settings());
         var segments = await repository.GetLineSegmentsAsync(new[] { "RIC1" }, Day.AddHours(19), Day.AddHours(21));
         Assert.Contains(segments, s => s.State == LineState.NoData && s.StartTime == Day.AddHours(8) && s.EndTime == Day.AddHours(20).AddMinutes(2));
+    }
+
+    // A silence ended by a new production: stopped time in the TRS, and in the
+    // list of stops from wherever it is read (it was left out when the
+    // reading began less than 6 h before it).
+    [Theory]
+    [InlineData(6)]
+    [InlineData(19)]
+    public async Task A_silence_ended_by_a_new_production_is_a_stop_from_wherever_it_is_read(int hour)
+    {
+        using var live = Plant();
+        using var app = new TestApp();
+        var segments = await new ProductionRepository(live.Factory, app.AppData, Settings()).GetLineSegmentsAsync(new[] { "RIC1" }, Day.AddHours(hour), Day.AddHours(21));
+        Assert.DoesNotContain(segments, s => s.State == LineState.Unplaced);
+        var silence = Assert.Single(segments, s => s.State == LineState.NoData);
+        Assert.Equal((Day.AddHours(8), Day.AddHours(20).AddMinutes(2)), (silence.StartTime, silence.EndTime));
+    }
+
+    // The same production counted on during the silence: bags at an unknown time, no stop.
+    [Fact]
+    public async Task A_silence_the_counter_moved_across_is_no_stop()
+    {
+        using var live = Plant(sameProduction: true);
+        using var app = new TestApp();
+        var segments = await new ProductionRepository(live.Factory, app.AppData, Settings()).GetLineSegmentsAsync(new[] { "RIC1" }, Day.AddHours(6), Day.AddHours(21));
+        Assert.Single(segments, s => s.State == LineState.Unplaced);
+        Assert.DoesNotContain(segments, s => s.State is LineState.NoData or LineState.Stopped);
+    }
+
+    // The counter stands still from 08:00 to 11:00. The list was read at
+    // 09:00 and the cause given at 12:00: with the real end of the stop.
+    [Fact]
+    public async Task A_cause_given_from_an_old_list_is_saved_with_the_end_of_today()
+    {
+        using var live = Plant(comesBack: false);
+        using (var c = live.Open())
+        {
+            var id = SnapshotDb.Production("RIC1", Article, Day.AddHours(-8));
+            var tot = c.ExecuteScalar<int>("SELECT MAX(totale_confezioni) FROM produzione WHERE numero_linea = 'RIC1'");
+            Snapshots(c, id, Day.AddHours(8), Day.AddHours(11), tot, bags: 0);
+            Snapshots(c, id, Day.AddHours(11), Day.AddHours(12), tot);
+        }
+        using var app = new TestApp();
+        app.Clock.Now = Day.AddHours(12);
+        var admin = await app.SetupAdminAsync();
+        var settings = Settings();
+        var service = new Spiga.UI.Services.StopQualificationService(live.Factory, app.Options, settings, new TeamScheduleService(settings), app.Clock);
+        var row = new Spiga.UI.Services.QualRow
+        {
+            MachineId = "RIC1", MachineName = "RIC A", Start = Day.AddHours(8), RunStart = Day.AddHours(8), End = Day.AddHours(9),
+            ShiftDate = Day, ShiftId = 1, Team = "Equipe A", IsLive = true,
+        };
+        await service.QualifyAsync(admin, new ChangeAuthor("maint", "Maintenance", "PC"), new Spiga.UI.Services.QualBoard { All = new() { row } }, new[] { row },
+            new Spiga.UI.Services.QualForm("MECA"));
+        var saved = Assert.Single(await new PlanningRepository(app.AppData, live.Factory).GetQualificationsAsync(Day, Day.AddDays(1)));
+        Assert.Equal((Day.AddHours(8), Day.AddHours(11)), (saved.StopStart, saved.StopEnd));
     }
 }

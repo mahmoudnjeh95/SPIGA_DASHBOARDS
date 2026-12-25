@@ -31,7 +31,7 @@ public sealed record ActingPerformance(double? Trs, double? UsualTrs, double? Sp
 // lateness / absence impact, machines without anyone, replacements.
 public sealed class PresenceReport(
     AttendanceService attendance, IStaffStore staff, ProductionRepository repository, AppSettings settings, TeamScheduleService teams,
-    PlantData plant, AppDbOptions appDb, IDbConnectionFactory production, TimeProvider clock)
+    PlantData plant, AppDbOptions appDb, IDbConnectionFactory production, TimeProvider clock, RulesService rules)
 {
     public sealed record Result(
         DateTime FromDate, DateTime ToDate,
@@ -48,6 +48,16 @@ public sealed class PresenceReport(
         // given to their stops (the employee profiles of Polyvalence).
         public IReadOnlyList<ProductionBucket> Lots { get; init; } = Array.Empty<ProductionBucket>();
         public IReadOnlyList<StopQualification> Qualifications { get; init; } = Array.Empty<StopQualification>();
+        // The planned breaks: a stop is counted without them.
+        public IReadOnlyList<(int Start, int End)> Breaks { get; init; } = Array.Empty<(int, int)>();
+
+        // The absences that lower the promotion mark (Administration › Règles).
+        public PromotionRule Promotion { get; init; } = new();
+        // Whether the congés count in « Taux d'absence » (same page).
+        public AbsenceRateRule AbsenceRate { get; init; } = new();
+
+        // Today's team and function of each person (Personnel).
+        public IReadOnlyDictionary<int, EmployeePosting> Postings { get; init; } = new Dictionary<int, EmployeePosting>();
     }
 
     private DateTime Today => Shifts.ProductionDate(clock.GetLocalNow().DateTime);
@@ -63,7 +73,11 @@ public sealed class PresenceReport(
         var readFrom = new[] { fromDate, toDate.AddDays(-PresenceAnalysis.RepeatDays + 1) }.Min();
         var all = await attendance.ValidatedAsync(actor, permission, readFrom, toDate);
         var lines = (await staff.ListLinesAsync()).ToDictionary(l => l.Id);
-        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync);
+        var postings = (await staff.ListEmployeesAsync()).Select(e => e.Current(Today)).OfType<EmployeePosting>().ToDictionary(p => p.EmployeeId);
+        return await BuildAsync(all, lines, fromDate, toDate, read, cancel, HistoryAsync) with
+        {
+            Promotion = await rules.PromotionAsync(), AbsenceRate = await rules.AbsenceRateAsync(), Postings = postings,
+        };
     }
 
     // DEMO-TEMP (remove after the presentation): the same report from the demonstration data (Polyvalence et
@@ -86,7 +100,7 @@ public sealed class PresenceReport(
         {
             var (lots, qualifications) = await demo.MachinesAsync(from, to);
             return new History(new(), new(), qualifications, new(), lots, BreakSchedule.DayWindows(settings.PlannedBreaks), settings);
-        });
+        }) with { Promotion = await rules.PromotionAsync() };
     }
 
     private async Task<Result> BuildAsync(
@@ -113,7 +127,7 @@ public sealed class PresenceReport(
         {
             AppLogger.Log("Pointage : historique des machines illisible : " + ex.Message);
             history = History.Empty;
-            error = "La base de production est injoignable : l'impact sur les machines n'est pas calculé (" + ex.Message + ").";
+            error = "La base de production est injoignable : l'impact sur les machines n'est pas calculé.";
         }
 
         var events = PresenceAnalysis.Events(inPeriod, lines, history)
@@ -131,6 +145,7 @@ public sealed class PresenceReport(
         {
             Lots = history.Lots,
             Qualifications = history.Qualifications,
+            Breaks = history.Breaks,
         };
     }
 
@@ -138,19 +153,29 @@ public sealed class PresenceReport(
 
     // One row per employee: postes worked, hours, overtime, absences by
     // code, lateness, renforts. Semicolons and a BOM: Excel (French) opens it as is.
-    public static byte[] PayrollCsv(IReadOnlyList<AttendanceSheet> sheets, IReadOnlyList<PresenceEvent> events, DateTime from, DateTime to)
+    // sheets: every sheet of the period, never cut by team: the overtime of a
+    // day needs all the postes of the person. team keeps the people of that
+    // team, wherever they worked, as Heures sup. and the calendar do.
+    public static byte[] PayrollCsv(
+        IReadOnlyList<AttendanceSheet> sheets, IReadOnlyList<PresenceEvent> events, IPlantReferential plant, DateTime from, DateTime to, string? team = null)
     {
         var fr = CultureInfo.GetCultureInfo("fr-FR");
+        // The same calculation as the screens: time outside the poste, and whole
+        // postes on a rest day or as a second poste.
+        var overtimeOf = PresenceCalendar.Entries(sheets, plant)
+            .Where(e => team == null || e.Line.HomeTeam == team)
+            .GroupBy(e => e.Line.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.Sum(e => e.OvertimeMinutes) / 60);
         var sb = new StringBuilder();
         sb.AppendLine($"Pointage du {from:dd/MM/yyyy} au {to:dd/MM/yyyy}");
         sb.AppendLine("Employé;Fonction;Équipe;Postes travaillés;Heures travaillées;Heures supplémentaires;Absent (A);Maladie (M);Accident de travail (AT);Congé (C);Retards;Minutes de retard;Départs anticipés;Postes en renfort;Postes en remplacement");
-        var rows = sheets.SelectMany(s => s.Lines.Select(l => (s, l))).GroupBy(x => x.l.EmployeeId);
+        var rows = sheets.SelectMany(s => s.Lines.Where(l => team == null || l.HomeTeam == team).Select(l => (s, l))).GroupBy(x => x.l.EmployeeId);
         foreach (var g in rows.OrderBy(g => g.First().l.FullName, StringComparer.CurrentCultureIgnoreCase))
         {
             var last = g.OrderBy(x => x.s.ProductionDate).Last().l;
             var present = g.Where(x => x.l.Status == LineStatus.Present && x.l.EntryAt != null && x.l.ExitAt != null).ToList();
             var hours = present.Sum(x => (x.l.ExitAt!.Value - x.l.EntryAt!.Value).TotalHours);
-            var overtime = present.Sum(x => Math.Max(0, (x.s.Start - x.l.EntryAt!.Value).TotalHours) + Math.Max(0, (x.l.ExitAt!.Value - x.s.End).TotalHours));
+            var overtime = overtimeOf.GetValueOrDefault(g.Key);
             int Abs(AbsenceCode c) => g.Count(x => x.l.Status == LineStatus.Absent && x.l.Absence == c);
             var late = events.Where(e => e.EmployeeId == g.Key && e.Kind == PresenceEventKind.Retard).ToList();
             var cells = new[]
@@ -221,6 +246,7 @@ public sealed class PresenceReport(
         private readonly ILookup<string, (string MachineId, DateTime Start, DateTime End)> _planned;
         private readonly ILookup<string, ProductionBucket> _lots;
         private readonly IReadOnlyList<(int Start, int End)> _breaks;
+        public IReadOnlyList<(int Start, int End)> Breaks => _breaks;
         private readonly AppSettings? _settings;
 
         public IReadOnlyList<ProductionBucket> Lots { get; }

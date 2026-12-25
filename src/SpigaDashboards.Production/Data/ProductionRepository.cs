@@ -194,8 +194,16 @@ public partial class ProductionRepository
             .ThenByDescending(r => r.Progressivo)
             .ToList();
 
+        // Silent for 6 hours: the time of its last snapshot all the same, so
+        // that the screens say since when the figures stand still.
         if (rows.Count == 0)
-            return new MachineStatusSnapshot { MachineId = machineId, IsConnected = false };
+            return new MachineStatusSnapshot
+            {
+                MachineId = machineId, IsConnected = false,
+                Timestamp = await connection.ExecuteScalarAsync<DateTime?>(
+                    "SELECT MAX(tempo_fine) FROM produzione WHERE numero_linea = @line AND tempo_fine >= @start",
+                    new { line = Line(machineId), start = _settings.DataStartDate }) ?? default,
+            };
 
         // Never empty in practice: the production with the latest start always keeps a row.
         var valid = rows.Where(r => !IsStray(r, rows)).ToList();
@@ -212,7 +220,7 @@ public partial class ProductionRepository
             var gap = valid.Zip(valid.Skip(1), (a, b) => a.SnapshotTime - b.SnapshotTime)
                 .FirstOrDefault(g => g > TimeSpan.Zero);
             window = gap > TimeSpan.Zero
-                ? TimeSpan.FromSeconds(Math.Clamp(2.5 * gap.TotalSeconds, 120, 7200))
+                ? TimeSpan.FromSeconds(Math.Clamp(2.5 * gap.TotalSeconds, SilentAfter.TotalSeconds, 7200))
                 : TimeSpan.FromHours(1);
         }
 
@@ -243,6 +251,11 @@ public partial class ProductionRepository
             CurrentProduction = production,
         };
     }
+
+    // A machine that has written nothing for this long is « Sans données »
+    // (longer when its PC writes less often than every minute or so). The age
+    // of the data shown on the screens turns orange at the same moment.
+    public static readonly TimeSpan SilentAfter = TimeSpan.FromMinutes(3);
 
     // StatsViewer glitches: on reconnect it writes one row of a PREVIOUS
     // production of the line with every counter at 0 (tempo_inizio months
@@ -618,13 +631,16 @@ iv AS (
 st AS (
     -- Moved: counter up since the production's previous snapshot, a machine
     -- reset (total under half the previous one), or a production started
-    -- inside the interval that already shows bags.
+    -- inside the interval that already shows bags. After a long silence, a
+    -- new production's first bags say nothing of the hours before them: no
+    -- data, as in the TRS (ProductionSilence, MovedAcross).
     SELECT iv.numero_linea, iv.progressivo, iv.t0, iv.t1,
            CASE WHEN iv.tot > iv.prev_tot
                   OR (iv.tot > 0 AND 2 * iv.tot < iv.prev_tot)
-                  OR (iv.prev_tot IS NULL AND iv.tot > 0 AND iv.tempo_inizio >= iv.t0)
                 THEN CASE WHEN {d.Seconds("iv.t0", "iv.t1")} > {MaxIntervalSeconds}
                           THEN {(int)LineState.Unplaced} ELSE {(int)LineState.Producing} END
+                WHEN iv.prev_tot IS NULL AND iv.tot > 0 AND iv.tempo_inizio >= iv.t0
+                 AND {d.Seconds("iv.t0", "iv.t1")} <= {MaxIntervalSeconds} THEN {(int)LineState.Producing}
                 WHEN {d.Seconds("iv.t0", "iv.t1")} > {NoDataSeconds} THEN {(int)LineState.NoData}
                 ELSE {(int)LineState.Stopped} END AS state
     FROM iv

@@ -11,6 +11,10 @@
 @inject ISessionStore Store
 @inject NavigationManager Nav
 @inject SpigaDashboards.App.Models.AppSettings StationSettings
+@inject UiState Ui
+@inject Feedback Feedback
+@inject UnsavedChanges Unsaved
+@inject IJSRuntime JS
 
 <div class="spiga-root" data-theme="@Session.Theme">
     @if (_error != null)
@@ -54,52 +58,74 @@
             </div>
         </div>
     }
-    else if (Session.IsLocked)
-    {
-        <LockScreen />
-    }
-    else if (OpenModes.For(Session.Actor) is { Count: 0 })
-    {
-        <div class="gate">
-            <div class="gate-card">
-                <Brand />
-                <h1>Aucun écran à ouvrir</h1>
-                <p>Vos rôles ne donnent accès ni à l'application, ni à SPIGA Dashboard, ni à SPIGA TV. Demandez-les à un administrateur.</p>
-                <button type="button" class="link" @onclick="Session.SignOutAsync">Se déconnecter</button>
-            </div>
-        </div>
-    }
-    else if (_mode == null && !Session.OnTvDevice && !Desktop.IsAvailable && OpenModes.For(Session.Actor) is { Count: > 1 } choice)
-    {
-        <ModeChooser Modes="choice" OnPick="Pick" />
-    }
-    else if (Mode == SpigaMode.Dashboard)
-    {
-        var open = OpenModes.For(Session.Actor);
-        <KioskScreen Kiosk="true"
-                     OnApp="@(open.Contains(SpigaMode.App) ? EventCallback.Factory.Create(this, () => Pick(SpigaMode.App)) : default)"
-                     OnTv="@(open.Contains(SpigaMode.Tv) ? EventCallback.Factory.Create(this, () => Pick(SpigaMode.Tv)) : default)" />
-    }
-    else if (Mode == SpigaMode.Tv)
-    {
-        // A remembered TV opens SPIGA TV only: leaving it signs out (and
-        // forgets the device).
-        var several = !Session.OnTvDevice && OpenModes.For(Session.Actor).Count > 1;
-        <KioskScreen OnLeave="@(several ? EventCallback.Factory.Create(this, () => SetMode(null)) : EventCallback.Factory.Create(this, Session.SignOutAsync))"
-                     LeaveLabel="@(several ? "Changer d'écran" : "Se déconnecter")" />
-    }
     else
     {
-        <Router AppAssembly="typeof(Routes).Assembly">
-            <Found Context="routeData">
-                <RouteView RouteData="routeData" DefaultLayout="typeof(AppShell)" />
-            </Found>
-            <NotFound>
-                <LayoutView Layout="typeof(AppShell)">
-                    <div class="card" style="max-width:640px"><h2>Page introuvable</h2><p>Cette adresse ne correspond à aucun écran. <a href="">Retour à l'accueil</a></p></div>
-                </LayoutView>
-            </NotFound>
-        </Router>
+        @* The open screens stay alive under the inactivity lock (what was
+           typed is found again) but out of reach: hidden and inert here,
+           then taken out of the page by spiga.js (spigaUnder) until the
+           password is given. Another person: the block goes away with the
+           session, its key is the account and its rights. *@
+        <div class="under-host" @key="@($"{Session.Actor.User.Id}/{Session.Generation}")" hidden="@Session.IsLocked" inert="@Session.IsLocked">
+            <ActivityZone Class="under">
+                @if (OpenModes.For(Session.Actor) is { Count: 0 })
+                {
+                    <div class="gate">
+                        <div class="gate-card">
+                            <Brand />
+                            <h1>Aucun écran à ouvrir</h1>
+                            <p>Vos rôles ne donnent accès ni à l'application, ni à SPIGA Dashboard, ni à SPIGA TV. Demandez-les à un administrateur.</p>
+                            <button type="button" class="link" @onclick="Session.SignOutAsync">Se déconnecter</button>
+                        </div>
+                    </div>
+                }
+                else if (_mode == null && !Session.OnTvDevice && !Desktop.IsAvailable && OpenModes.For(Session.Actor) is { Count: > 1 } choice)
+                {
+                    <ModeChooser Modes="choice" OnPick="Pick" />
+                }
+                else if (Mode == SpigaMode.Dashboard)
+                {
+                    var open = OpenModes.For(Session.Actor);
+                    <KioskScreen Kiosk="true"
+                                 OnApp="@(open.Contains(SpigaMode.App) ? EventCallback.Factory.Create(this, () => Pick(SpigaMode.App)) : default)"
+                                 OnTv="@(open.Contains(SpigaMode.Tv) ? EventCallback.Factory.Create(this, () => Pick(SpigaMode.Tv)) : default)" />
+                }
+                else if (Mode == SpigaMode.Tv)
+                {
+                    // A remembered TV opens SPIGA TV only: leaving it signs out (and
+                    // forgets the device).
+                    var several = !Session.OnTvDevice && OpenModes.For(Session.Actor).Count > 1;
+                    <KioskScreen OnLeave="@(several ? EventCallback.Factory.Create(this, () => SetMode(null)) : EventCallback.Factory.Create(this, SignOutAsync))"
+                                 LeaveLabel="@(several ? "Changer d'écran" : "Se déconnecter")" />
+                }
+                else
+                {
+                    <Router AppAssembly="typeof(Routes).Assembly">
+                        <Found Context="routeData">
+                            <RouteView RouteData="routeData" DefaultLayout="typeof(AppShell)" />
+                        </Found>
+                        <NotFound>
+                            <LayoutView Layout="typeof(AppShell)">
+                                <div class="card" style="max-width:640px"><h2>Page introuvable</h2><p>Cette adresse ne correspond à aucun écran. <a href="">Retour à l'accueil</a></p></div>
+                            </LayoutView>
+                        </NotFound>
+                    </Router>
+                }
+                <ToastHost />
+                <ConfirmHost />
+            </ActivityZone>
+        </div>
+        @if (Session.IsLocked)
+        {
+            <LockScreen />
+        }
+        else if (Session.IsLockWarning)
+        {
+            <LockWarning />
+        }
+    }
+    @if (_ready)
+    {
+        <LeaveGuard />
     }
 </div>
 
@@ -133,6 +159,12 @@
     }
 
     private void Pick(SpigaMode mode) => SetMode(mode);
+
+    private async Task SignOutAsync()
+    {
+        if (await Unsaved.ConfirmLeaveAsync())
+            await Session.SignOutAsync();
+    }
 
     private void SetMode(SpigaMode? mode)
     {
@@ -169,6 +201,10 @@
                 // this device opens SPIGA TV again, without the password.
                 else if (Screen == null && await Session.TryResumeDeviceAsync())
                     _mode = SpigaMode.Tv;
+                // The session left in this tab is over: whoever signs in now
+                // starts from the home page, not from the address left there.
+                else if (Session.ResumeRefused)
+                    GoHome();
             }
             _hadActor = Session.Actor != null;
             if (!_needsSetup && Screen is "kiosk" or "tv" && Session.Actor == null)
@@ -177,39 +213,75 @@
         }
         catch (Exception ex)
         {
-            _error = "La base applicative est injoignable : " + ex.Message;
+            SpigaDashboards.App.Services.AppLogger.Log("Base applicative injoignable : " + ex);
+            _error = "La base applicative est injoignable. " + PlainError.Log;
         }
     }
 
-    private void OnSessionChanged()
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
     {
-        if (_hadActor && Session.Actor == null)
+        var signedOut = _hadActor && Session.Actor == null;
+        _hadActor = Session.Actor != null;
+        if (signedOut)
         {
             _welcomed = false;
             _mode = null;
-        }
-        _hadActor = Session.Actor != null;
-        _ = InvokeAsync(async () =>
-        {
-            if (Screen is "kiosk" or "tv")
-            {
-                // A kiosk is never left locked: the person who signed in has
-                // gone, the screen comes back.
-                if (Session.IsLocked)
-                {
-                    await Session.SignOutAsync();
-                    return;
-                }
-                if (Session.Actor != null)
-                    _signingIn = false;
-                else if (!_signingIn)
-                {
-                    Session.EnterScreen(ScreenAccount.Create(StationSettings));
-                    return;
-                }
-            }
+            // Nothing of one person is left for the next: the screens go away
+            // first, then what they remembered and the address.
             StateHasChanged();
-        });
+            Unsaved.Clear();
+            Feedback.Clear();
+            Ui.Reset();
+            GoHome();
+        }
+        if (Screen is "kiosk" or "tv")
+        {
+            // A kiosk is never left locked: the person who signed in has
+            // gone, the screen comes back.
+            if (Session.IsLocked)
+            {
+                await Session.SignOutAsync();
+                return;
+            }
+            if (Session.Actor != null)
+                _signingIn = false;
+            else if (!_signingIn)
+            {
+                Session.EnterScreen(ScreenAccount.Create(StationSettings));
+                return;
+            }
+        }
+        StateHasChanged();
+        if (Session.IsLocked)
+            await Session.EndStoredSessionAsync();
+    });
+
+    private void GoHome()
+    {
+        if (Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Length > 0)
+            Nav.NavigateTo("", replace: true);
+    }
+
+    // Locked and unlocked: the open screens leave the page and come back. The
+    // key is known to the server only until the password is given: nothing
+    // typed in the browser's console brings them back.
+    private bool _under;
+    private string _underKey = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_under == Session.IsLocked)
+            return;
+        _under = Session.IsLocked;
+        if (_under)
+            _underKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        try
+        {
+            await JS.InvokeVoidAsync(_under ? "spigaUnder.hide" : "spigaUnder.show", _underKey);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
     }
 
     private void SignInFromScreen()

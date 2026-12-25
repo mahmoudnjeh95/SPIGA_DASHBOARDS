@@ -1,0 +1,103 @@
+@* A window over the page: the browser's own modal dialog. The rest of the
+   page cannot be reached meanwhile (keyboard included), Escape closes it, the
+   focus goes back to where it was; on a phone it is a sheet at the bottom.
+   Every window of the application is this one (docs/ui-foundation.md). *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@if (Open)
+{
+    <dialog class="dlg @Size @(Danger ? "danger" : "")" @ref="_el" role="@(Alert ? "alertdialog" : null)" aria-labelledby="@TitleId">
+        <div class="dlg-box">
+            <header class="dlg-head">
+                <h2 id="@TitleId">@Title</h2>
+                @if (HeadExtra != null)
+                {
+                    @HeadExtra
+                }
+                @if (ShowClose)
+                {
+                    <button type="button" class="icon-btn dlg-x" aria-label="Fermer" title="Fermer (Échap)" @onclick="CloseAsync">@Icons.Svg("close")</button>
+                }
+            </header>
+            <div class="dlg-body">@ChildContent</div>
+            @if (Actions != null)
+            {
+                <footer class="dlg-foot">@Actions</footer>
+            }
+        </div>
+    </dialog>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    // Escape, the cross, a click beside the window: the page decides (it sets
+    // Open to false, or asks first when something was typed).
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter] public RenderFragment? HeadExtra { get; set; }
+
+    // "small" (a question), "" (a form), "large" (a card, a table).
+    [Parameter] public string Size { get; set; } = "";
+    [Parameter] public bool ShowClose { get; set; } = true;
+
+    // False while something is typed: a tap beside the window must not lose it.
+    [Parameter] public bool CloseOnBackdrop { get; set; } = true;
+    // False: only its own buttons close it (a password shown once).
+    [Parameter] public bool CloseOnEscape { get; set; } = true;
+    [Parameter] public bool Danger { get; set; }
+
+    // A question that interrupts (read at once by a screen reader).
+    [Parameter] public bool Alert { get; set; }
+
+    private readonly string _id = Guid.NewGuid().ToString("N")[..8];
+    private string TitleId => "dlg-" + _id;
+    private ElementReference _el;
+    private DotNetObjectReference<Dialog>? _ref;
+    private bool _shown;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Open)
+        {
+            _ref ??= DotNetObjectReference.Create(this);
+            var first = !_shown;
+            _shown = true;
+            if (first)
+                await Js("spigaDialog.open", _el, _ref, _id, CloseOnBackdrop);
+            else
+                await Js("spigaDialog.set", _id, CloseOnBackdrop);
+        }
+        else if (_shown)
+        {
+            _shown = false;
+            await Js("spigaDialog.closed", _id);
+        }
+    }
+
+    [JSInvokable]
+    public Task Cancelled() => Open && CloseOnEscape ? InvokeAsync(CloseAsync) : Task.CompletedTask;
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private async Task Js(string fn, params object?[] args)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync(fn, args);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or InvalidOperationException or JSException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_shown)
+            await Js("spigaDialog.closed", _id);
+        _ref?.Dispose();
+    }
+}

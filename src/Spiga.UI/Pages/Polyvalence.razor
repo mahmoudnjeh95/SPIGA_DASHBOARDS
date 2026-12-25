@@ -79,7 +79,7 @@
             </div>
         </div>
 
-        <Flash Error="@Error" Info="@Info" />
+        <Flash Error="@Error" />
 
         @if (_r == null || _profiles == null)
         {
@@ -108,6 +108,16 @@
                 <KpiTile Label="Heures en remplacement" Value="@Fmt.Num(records.Sum(r => r.Hours), 1)" />
             </div>
 
+            @if (!_r.Promotion.CountSickLeave || !_r.Promotion.CountWorkAccident)
+            {
+                <p class="n">Présence et note : @_r.Promotion.Excluded (réglage dans Administration › Règles « À traiter »).</p>
+            }
+
+            @if (people.Count(p => _scores[p.EmployeeId].TooFew) is > 0 and var few)
+            {
+                <p class="n">@Plural.Of(few, "personne") sans note : moins de @_r.Promotion.MinPostes postes travaillés @PeriodText. Choisissez une période plus longue (minimum réglé dans Administration › Règles « À traiter »).</p>
+            }
+
             <section class="card">
                 <div class="card-head"><h2>Par personne <small>@Plural.Of(people.Count, "personne") · cliquez sur une ligne pour ouvrir sa fiche</small></h2></div>
                 <GridTable TItem="EmployeeProfile" Items="people" Columns="PersonColumns" MaxHeight="calc(100vh - 190px)"
@@ -129,17 +139,17 @@
     private IReadOnlyList<GridColumn<EmployeeProfile>> PersonColumns => new[]
     {
         new GridColumn<EmployeeProfile>("Employé", p => p.Name),
-        new GridColumn<EmployeeProfile>("Note", p => Fmt.Num(_scores[p.EmployeeId].Overall), p => _scores[p.EmployeeId].Overall, css: "r",
-            cell: p => _machinesPending ? Waiting : @<span class="chip @EmployeeScore.Band(_scores[p.EmployeeId].Overall)">@(_scores[p.EmployeeId].Overall is { } o ? o.ToString("0") : "—")</span>),
-        new GridColumn<EmployeeProfile>("Poste supérieur", p => EmployeeScore.ReadinessLabel(_scores[p.EmployeeId].Readiness), p => (int)_scores[p.EmployeeId].Readiness,
-            cell: p => _machinesPending ? Waiting : @<span class="chip @EmployeeScore.ReadinessCss(_scores[p.EmployeeId].Readiness)">@EmployeeScore.ReadinessLabel(_scores[p.EmployeeId].Readiness)</span>),
-        new GridColumn<EmployeeProfile>("Équipe", p => p.Team),
-        new GridColumn<EmployeeProfile>("Sa fonction", p => StaffFunctions.Label(p.Function), p => StaffFunctions.Rank(p.Function), css: "n"),
+        new GridColumn<EmployeeProfile>("Note", p => _scores[p.EmployeeId].TooFew ? EmployeeScore.TooFewLabel : Fmt.Num(_scores[p.EmployeeId].Overall), p => _scores[p.EmployeeId].Overall, css: "r",
+            cell: p => _scores[p.EmployeeId].TooFew ? TooFew(_scores[p.EmployeeId]) : _machinesPending ? Waiting : @<span class="chip @EmployeeScore.Band(_scores[p.EmployeeId].Overall)">@(_scores[p.EmployeeId].Overall is { } o ? o.ToString("0") : "—")</span>),
+        new GridColumn<EmployeeProfile>("Poste supérieur", p => EmployeeScore.ReadinessLabel(_scores[p.EmployeeId].Readiness), p => _scores[p.EmployeeId].TooFew ? null : (int)_scores[p.EmployeeId].Readiness,
+            cell: p => _scores[p.EmployeeId].TooFew ? @<text>—</text> : _machinesPending ? Waiting : @<span class="chip @EmployeeScore.ReadinessCss(_scores[p.EmployeeId].Readiness)">@EmployeeScore.ReadinessLabel(_scores[p.EmployeeId].Readiness)</span>),
+        new GridColumn<EmployeeProfile>("Équipe", p => p.CurrentTeam),
+        new GridColumn<EmployeeProfile>("Sa fonction", p => StaffFunctions.Label(p.CurrentFunction), p => StaffFunctions.Rank(p.CurrentFunction), css: "n"),
         new GridColumn<EmployeeProfile>("Postes tenus", p => p.Skills.Count.ToString(), p => p.Skills.Count, css: "r"),
         new GridColumn<EmployeeProfile>("Remplacements", p => $"{Shown(p).Count}{(p.StepUps > 0 ? $" ({p.StepUps} sup.)" : "")}", p => Shown(p).Count, css: "r"),
         new GridColumn<EmployeeProfile>("Machines", p => string.Join(", ", p.Held.SelectMany(h => h.Machines).Distinct(StringComparer.OrdinalIgnoreCase).Select(Plant.NameOf)), css: "n"),
         new GridColumn<EmployeeProfile>("TRS / habitude", p => Fmt.SignedPct(Gap(p), 1), p => Gap(p), css: "r",
-            cell: p => _machinesPending ? Waiting : @<span class="chip @GapCss(Gap(p))" title="@($"TRS avec lui {Fmt.Pct(p.Own.Trs)} · habituel {Fmt.Pct(p.Usual.Trs)}")">@(Gap(p) is { } g ? (g > 0 ? "+" : "") + Fmt.Num(g, 1) + " pts" : Fmt.Missing)</span>),
+            cell: p => _machinesPending ? Waiting : @<span class="chip @GapCss(Gap(p))" title="@($"TRS avec lui {Fmt.Pct(p.Own.Trs)} · habituel {Fmt.Pct(p.Usual.Trs)}")">@(Gap(p) is { } g ? (Math.Round(g, 1) > 0 ? "+" : "") + Fmt.Num(Math.Round(g, 1) == 0 ? 0 : g, 1) + " pts" : Fmt.Missing)</span>),
         new GridColumn<EmployeeProfile>("Présence", p => Fmt.Pct(p.Presence.Rate, 0), p => p.Presence.Rate, css: "r",
             cell: p => @<span class="chip @RateCss(p.Presence.Rate)">@Fmt.Pct(p.Presence.Rate, 0)</span>),
     };
@@ -152,6 +162,8 @@
 
     // A figure that waits for the machines' results.
     private static readonly RenderFragment Waiting = @<span class="chip poly-wait" title="Résultats des machines en cours de lecture">…</span>;
+    // Below the minimum of postes: said in words, in the place of the mark.
+    private static RenderFragment TooFew(EmployeeScore s) => @<span class="chip nd" title="@s.TooFewDetail">@EmployeeScore.TooFewLabel</span>;
     private CancellationTokenSource? _cancel;
     private Dictionary<int, EmployeeScore> _scores = new();
     private PresenceReport.Result? _r;
@@ -194,11 +206,13 @@
 
     private async Task RemoveDemoAsync()
     {
+        if (!await ConfirmAsync("Supprimer les données de démonstration ?", "L'écran revient aux données réelles, qui n'ont pas été modifiées."))
+            return;
         if (!await DemoActionAsync(() => Demo.RemoveAsync(Actor, Client.Workstation)))
             return;
         _demoInfo = null;
         var today = Shifts.ProductionDate(Now);
-        _period = new Period(PeriodKind.Last7Days, today, today);
+        _period = new Period(PeriodKind.Last3Months, today, today);
         await LoadAsync();
         Info = "Données de démonstration supprimées : retour aux données réelles.";
     }
@@ -213,8 +227,7 @@
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Données de démonstration : " + ex);
-            Error = "Données de démonstration : " + ex.Message;
+            Error = PlainError.Of(ex, "Données de démonstration non modifiées");
             return false;
         }
     }
@@ -223,7 +236,8 @@
     {
         Demo.Changed += OnDemoChanged;
         var today = Shifts.ProductionDate(Now);
-        _period = new Period(PeriodKind.Last7Days, today, today);
+        // Long enough for most people to reach the minimum of postes of a mark.
+        _period = new Period(PeriodKind.Last3Months, today, today);
         // Show the page and its loader first: the machine history takes seconds.
         await Task.Yield();
         await LoadAsync();
@@ -271,8 +285,7 @@
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Polyvalence : résultats des machines illisibles : " + ex.Message);
-            Error = "Résultats des machines illisibles : " + ex.Message;
+            Error = PlainError.Of(ex, "Résultats des machines illisibles");
         }
         finally
         {

@@ -101,6 +101,26 @@ public class DatabaseTests
         }
     }
 
+    [Fact]
+    public async Task Concurrent_start_ups_write_the_waste_reasons_once()
+    {
+        // The tables are there, the reasons not yet: every start-up finds none.
+        for (var round = 0; round < 10; round++)
+        {
+            using var app = new TestApp();
+            using (var c = await app.Db.OpenAsync())
+                await c.ExecuteAsync("DELETE FROM WasteReasons");
+            using var together = new Barrier(6);
+            await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Factory.StartNew(() =>
+            {
+                together.SignalAndWait();
+                new Migrator(app.Db).MigrateAsync().GetAwaiter().GetResult();
+            }, TaskCreationOptions.LongRunning)));
+            using var read = await app.Db.OpenAsync();
+            Assert.Equal(13, await read.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM WasteReasons"));
+        }
+    }
+
     // An older application started on a database already upgraded by a newer
     // version (a rollback after a deployment, a PC not updated yet) must not
     // run silently: it changes no table and says so. It still starts: a
@@ -361,6 +381,19 @@ public class DatabaseTests
         var read = Assert.Single(await app.AuditAsync());
         Assert.Equal(text.Length, read.NewValue!.Length);
         Assert.Equal(text, read.OldValue);
+    }
+
+    // « Voir l'historique »: found in the database, however many events came since.
+    [Fact]
+    public async Task The_history_of_one_object_is_not_hidden_by_later_events()
+    {
+        using var app = new TestApp();
+        var t0 = new DateTime(2026, 11, 1, 8, 0, 0);
+        await app.Audit.WriteAsync(new AuditEntry { At = t0, UserLogin = "u", Module = "m", Action = "first", Target = "Ligne PC1" });
+        for (var i = 1; i <= 20; i++)
+            await app.Audit.WriteAsync(new AuditEntry { At = t0.AddMinutes(i), UserLogin = "u", Module = "m", Action = "later", Target = "Ligne PC10" });
+        var history = await app.Audit.QueryAsync(new AuditQuery(DateTime.MinValue, DateTime.MaxValue, Limit: 5, Target: "Ligne PC1"));
+        Assert.Equal("first", Assert.Single(history).Action);
     }
 
     [Fact]
