@@ -69,6 +69,7 @@ public class PlanningRepository
         using var transaction = connection.BeginTransaction();
         var (rowId, audit) = await ChangeAsync(connection, transaction, table, id, label, write, delete, sameDatabase);
         transaction.Commit();
+        ProductionRepository.ForgetLive();
         await AuditApartAsync(new[] { audit });
         return rowId;
     }
@@ -290,6 +291,7 @@ public class PlanningRepository
                 if (sameDatabase && refused != null)
                     await RefuseAsync(connection, transaction, refused);
                 transaction.Commit();
+                ProductionRepository.ForgetLive();
             }
         }
         if (clashes.Count > 0)
