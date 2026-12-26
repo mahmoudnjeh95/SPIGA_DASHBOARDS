@@ -149,6 +149,26 @@ public sealed class StatsLiveCopyTests : IDisposable
         await AssertSameAsync(Copier());
     }
 
+    // The collectors update their lots in place: the open one at every poll
+    // (its end moves), and the start of one already closed (RIC2). A
+    // weigher's clock may run ahead, and RIC2 writes each snapshot twice.
+    [Fact]
+    public async Task Lots_changed_in_place_and_rows_written_twice_are_copied_as_they_are()
+    {
+        Lot(Now.AddHours(-20));
+        var closed = _id;
+        Lot(Now.AddHours(-9));
+        var open = _id;
+        var copier = Copier();
+        await AssertSameAsync(copier);
+        _source.Execute("UPDATE lotto SET ora_fine = @t, dimensione = 1200 WHERE ID_lotto = @open", new { open, t = SnapshotDb.Text(Now.AddSeconds(47)) });
+        Snapshot("CC01", Now.AddMinutes(-1), 900);
+        Snapshot("CC01", Now.AddMinutes(-1), 900);
+        await AssertSameAsync(copier);
+        _source.Execute("UPDATE lotto SET ora_inizio = @t WHERE ID_lotto = @closed", new { closed, t = SnapshotDb.Text(Now.AddHours(-22)) });
+        await AssertSameAsync(Copier());
+    }
+
     // An old day is only seen by the comparison of the whole history, once a day.
     [Fact]
     public async Task An_old_day_is_corrected_by_the_daily_comparison()

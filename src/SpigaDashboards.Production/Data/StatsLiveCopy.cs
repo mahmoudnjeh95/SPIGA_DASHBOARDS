@@ -14,7 +14,8 @@ namespace SpigaDashboards.App.Data;
 //
 //  every pass     the rows since the last one copied, less an overlap;
 //  now and then   the last days compared day by day, and the days that differ
-//                 read again: rows written late, corrected or removed;
+//                 read again: rows written late, corrected or removed; the
+//                 lots of these days are all read again;
 //  once a day     the same over the whole history.
 //
 // Each change is one transaction: a screen never sees half of it. A day the
@@ -112,6 +113,10 @@ public sealed class StatsLiveCopy(IDbConnectionFactory source, IDbConnectionFact
             else if (_comparedAt is not { } at || clock.GetElapsedTime(at) >= CompareEvery)
             {
                 await CompareAsync(from, to, lines, now.Date - RecentDays, until, now, cancel);
+                // The collectors change their lots in place, even the start of
+                // a closed one, which no sum shows: all of them again (a few
+                // thousand). Snapshots are never changed once written.
+                await ReplaceAsync(to, new[] { await ReadAsync(from, Lots, null, now.Date - RecentDays, null, cancel) }, cancel);
                 _comparedAt = clock.GetTimestamp();
             }
             await to.ExecuteAsync("UPDATE CopyInfo SET Ready = 1, CopiedAt = @now WHERE Id = 1", new { now });
