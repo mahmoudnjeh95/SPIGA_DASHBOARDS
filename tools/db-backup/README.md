@@ -141,8 +141,11 @@ of the web dashboard when a backup is late (older than 7 h) or missing:
 
 Settings: `Spiga:BackupMonitor` in `src/Spiga.Web/appsettings.json`. It is
 read at most every 5 minutes. The site's account must be able to list the
-copies folder (names and dates only, not the files' contents):
+copies folder (names and dates only, not the files' contents). It needs list
+(RD), read-attributes (RA) and synchronize (S): without RA the folder looks
+missing (« introuvable ou non accessible »), without S listing it is denied
+(« non lisible »):
 
 ```powershell
-icacls C:\SpigaStatsBackups\stats /grant "IIS APPPOOL\SpigaWeb:(RD)"
+icacls C:\SpigaStatsBackups\stats /grant "IIS APPPOOL\SpigaWeb:(RD,RA,S)"
 ```

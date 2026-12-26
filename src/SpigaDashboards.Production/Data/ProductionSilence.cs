@@ -114,9 +114,33 @@ FROM Machines m WHERE m.MachineId IN @machineIds";
     }
 
     // Counter moved across the silence: same production, counting up, or
-    // reset by the machine (under half) with bags since.
-    private static bool MovedAcross(SilencePoint a, SilencePoint b)
-        => a.Production == b.Production && (b.Total > a.Total || (b.Total > 0 && 2 * b.Total < a.Total));
+    // reset by the machine (under half) with bags since; and no more bags
+    // than the line could make in the silence. More is a counter rewritten
+    // while nothing was recorded, not production: the silence is stop time.
+    // (Weighers restarted with older totals after the Stiavelli PC was off,
+    // 20/12 12:40 -> 21/12 10:11: PC02 732 182 -> 270 233, 210 bags/min,
+    // left out as a "reset" while PC03, 663 091 -> 640 075, counted.)
+    private bool MovedAcross(SilencePoint a, SilencePoint b)
+    {
+        if (a.Production != b.Production)
+            return false;
+        var made = b.Total > a.Total ? b.Total - a.Total
+            : b.Total > 0 && 2 * b.Total < a.Total ? b.Total
+            : 0;
+        return made > 0 && made <= MaxBagsIn(a.MachineId, b.Target ?? a.Target ?? 0, b.Time - a.Time);
+    }
+
+    // The line's cadence for that weight (Paramètres) with SilenceRateMargin
+    // for a line running above it, else MaxBagsPerMinute, over the silence.
+    private double MaxBagsIn(string machineId, double targetWeight, TimeSpan length)
+    {
+        var rate = _settings.FindNominalRate(machineId, targetWeight);
+        return (rate > 0 ? rate * SilenceRateMargin : MaxBagsPerMinute) * length.TotalMinutes;
+    }
+
+    // Lines run up to about 1.4x their cadence in short bursts (couscous
+    // 70/min at 50), never over a whole silence.
+    private const double SilenceRateMargin = 1.5;
 
     // The silences of these lines in [from, to) (and before now): gaps
     // between snapshots longer than MaxIntervalSeconds, and the time since a
