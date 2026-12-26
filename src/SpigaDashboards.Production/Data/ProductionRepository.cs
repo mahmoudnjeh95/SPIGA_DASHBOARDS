@@ -169,16 +169,47 @@ public partial class ProductionRepository
     // can't flag lines as disconnected when snapshots are seconds apart. Belt
     // running = the counter moved since the production's previous snapshot.
     // Alarm: no source, always false. Also returns the line's current
-    // production (its latest valid snapshot).
+    // production (its latest valid snapshot). The active machines are read
+    // together and shared (LiveFor): a screen asks for them one by one.
     public async Task<MachineStatusSnapshot?> GetLatestStatusAsync(string machineId)
     {
         await OffUiThread.Switch();
         if (!(await Access.FilterAsync(_connectionFactory))(machineId))
             return null;
+        var active = await LiveStatuses.GetAsync(LiveKey, async () =>
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await ReadStatusesAsync((await connection.QueryAsync<string>(
+                "SELECT MachineId FROM Machines WHERE IsActive = 1")).Select(id => id.Trim()).ToList());
+        });
+        if (active.TryGetValue(machineId, out var status))
+            return status;
+        return (await LiveStatuses.GetAsync(LiveKey + "|" + machineId, () => ReadStatusesAsync(new[] { machineId })))[machineId];
+    }
+
+    // One round trip for all of them: the same query per line, sent together.
+    private async Task<IReadOnlyDictionary<string, MachineStatusSnapshot>> ReadStatusesAsync(IReadOnlyList<string> machineIds)
+    {
+        var statuses = new Dictionary<string, MachineStatusSnapshot>(StringComparer.OrdinalIgnoreCase);
+        if (machineIds.Count == 0)
+            return statuses;
         var d = Dialect.For(_connectionFactory.Provider);
         using var connection = _connectionFactory.CreateConnection();
-        var rows = (await connection.QueryAsync<SnapshotRow>(
-            $@"SELECT {d.Top(StatusRows)} RTRIM(p.ID_produzione) AS ProductionId, p.progressivo AS Progressivo,
+        var parameters = new DynamicParameters();
+        for (var i = 0; i < machineIds.Count; i++)
+            parameters.Add("m" + i, Line(machineIds[i]));
+        var read = new List<List<SnapshotRow>>();
+        using (var grids = await connection.QueryMultipleAsync(
+                   string.Join(";\n", machineIds.Select((_, i) => LatestSnapshotsSql(d, "@m" + i))), parameters))
+            foreach (var _ in machineIds)
+                read.Add((await grids.ReadAsync<SnapshotRow>()).ToList());
+        for (var i = 0; i < machineIds.Count; i++)
+            statuses[machineIds[i]] = await StatusOfAsync(connection, machineIds[i], read[i]);
+        return statuses;
+    }
+
+    private static string LatestSnapshotsSql(Dialect d, string line)
+        => $@"SELECT {d.Top(StatusRows)} RTRIM(p.ID_produzione) AS ProductionId, p.progressivo AS Progressivo,
                       p.tempo_fine AS SnapshotTime, p.tempo_inizio AS ProductionStart, COALESCE(p.terminata, 0) AS Terminated,
                       RTRIM(p.codice_articolo) AS ArticleCode, pr.ProductName,
                       COALESCE(p.totale_confezioni, 0)     AS TotalBags,
@@ -190,9 +221,12 @@ public partial class ProductionRepository
                       {d.Now} AS ServerNow
                FROM produzione p
                LEFT JOIN Products pr ON pr.Code = RTRIM(p.codice_articolo)
-               WHERE p.numero_linea = @machineId AND p.tempo_fine >= {d.NowMinus6Hours}
-               ORDER BY p.tempo_fine DESC {d.Limit(StatusRows)}",
-            new { machineId = Line(machineId) }))
+               WHERE p.numero_linea = {line} AND p.tempo_fine >= {d.NowMinus6Hours}
+               ORDER BY p.tempo_fine DESC {d.Limit(StatusRows)}";
+
+    private async Task<MachineStatusSnapshot> StatusOfAsync(IDbConnection connection, string machineId, List<SnapshotRow> snapshots)
+    {
+        var rows = snapshots
             // Ties on tempo_fine (duplicate rows happen) are broken here, so SQL
             // Server reads the index backwards instead of sorting the 6 h range.
             .OrderByDescending(r => r.SnapshotTime)
@@ -785,9 +819,28 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
     // The targets and lots looked at for the targets to check as well.
     public static void ClearDayCache()
     {
+        ForgetLive();
         DayCache.Clear();
         TargetRulesCache.Clear();
         TargetTimelines.Clear();
+    }
+
+    // The day in progress and the state of the machines, at most this old:
+    // every screen reads them, and StatsViewer writes a snapshot every minute
+    // or so.
+    private static readonly TimeSpan LiveFor = TimeSpan.FromSeconds(20);
+    private static readonly SharedReads<List<ProductionBucket>> LiveBuckets = new(LiveFor);
+    private static readonly SharedReads<IReadOnlyDictionary<string, MachineStatusSnapshot>> LiveStatuses = new(LiveFor);
+
+    // The two databases, and the settings the figures are worked out with.
+    private string LiveKey => TargetKey + "|" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_settings);
+
+    // Something the figures depend on was saved here (cause of a stop, planned
+    // slot, target, Paramètres): whoever saved it sees it at once.
+    internal static void ForgetLive()
+    {
+        LiveBuckets.Clear();
+        LiveStatuses.Clear();
     }
 
     private async Task<List<ProductionBucket>> QueryDayAsync(
@@ -795,11 +848,13 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
     {
         var closed = from == from.Date && to == from.AddDays(1) && to + SnapshotMargin <= DateTime.Now;
         var rules = await TargetRulesAsync();
+        var lines = string.Join(",", machines.Select(m => m.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal));
         if (!closed)
-            return await ReadBucketsAsync(machines, size, from, to, includeWeights, rules, stored: false);
+            return new List<ProductionBucket>(await LiveBuckets.GetAsync(
+                string.Join("|", LiveKey, size, from.ToString("O"), to.ToString("O"), includeWeights, lines, TargetMark(rules, machines, from, to)),
+                () => ReadBucketsAsync(machines, size, from, to, includeWeights, rules, stored: false)));
 
-        var key = string.Join("|", _connectionFactory.Provider, size, from.ToString("yyyyMMdd"), includeWeights,
-            string.Join(",", machines.Select(m => m.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal)),
+        var key = string.Join("|", _connectionFactory.Provider, size, from.ToString("yyyyMMdd"), includeWeights, lines,
             TargetMark(rules, machines, from, to));
         var now = DateTime.UtcNow;
         if (DayCache.TryGetValue(key, out var hit) && now - hit.ReadAt < DayCacheFor)
