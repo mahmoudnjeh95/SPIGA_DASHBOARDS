@@ -29,7 +29,9 @@ public class TeamScreensTests
     [InlineData(13695, "228 h 15")]
     [InlineData(17305 * 60 + 48, "17\u202F305 h 48")]
     public void Hours_are_written_one_way(int minutes, string text)
-        => Assert.Equal(text, Overtime.Hours(minutes));
+        // The no-break space between thousands depends on the Windows version
+        // (U+00A0 on Server 2019, U+202F with ICU): both read the same.
+        => Assert.Equal(text, Overtime.Hours(minutes).Replace('\u00A0', '\u202F'));
 
     // The gap between the screen (every sheet) and the payroll file
     // (validated sheets).

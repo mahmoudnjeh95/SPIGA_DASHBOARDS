@@ -6,7 +6,8 @@ namespace SpigaDashboards.App.Services;
 // Lines standing still right now, each from the start of its stop (same rules
 // as the Arrêts window: StopDetector.StoppedRuns, Parametres threshold,
 // planned breaks left out), with their qualification or calendar slot. Read
-// once a minute at most and shared by the main and TV decks.
+// once a minute at most and shared by every screen and account: always read
+// for every machine, then limited to the machines of the caller's repository.
 public static class OngoingStopService
 {
     private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(50);
@@ -39,7 +40,23 @@ public static class OngoingStopService
     public static readonly TimeSpan RecoveryShown = TimeSpan.FromMinutes(5);
     private static readonly Dictionary<string, StopRecovery> Recoveries = new();
 
+    // The stops of the machines this repository may see.
     public static async Task<IReadOnlyDictionary<string, OngoingStop>> GetAsync(ProductionRepository repository, AppSettings settings)
+    {
+        // Read through the caller's own repository, the shared list would lose
+        // the other accounts' machines, and TrackRecoveries would announce
+        // them as producing again.
+        var stops = await GetAllAsync(repository.ForEveryMachine(), settings);
+        var access = repository.Access;
+        return access.IsRestricted
+            ? stops.Where(s => access.Allows(s.Key, s.Value.Sector)).ToDictionary(s => s.Key, s => s.Value)
+            : stops;
+    }
+
+    // The next GetAsync reads the databases again (tests).
+    public static void ExpireCache() => _readAt = DateTime.MinValue;
+
+    private static async Task<IReadOnlyDictionary<string, OngoingStop>> GetAllAsync(ProductionRepository repository, AppSettings settings)
     {
         await OffUiThread.Switch();
         await Gate.WaitAsync();
@@ -117,7 +134,7 @@ public static class OngoingStopService
     {
         var now = DateTime.Now;
         var machines = await repository.GetMachinesAsync();
-        var names = machines.ToDictionary(m => m.MachineId, m => m.MachineName);
+        var byId = machines.ToDictionary(m => m.MachineId);
         var windows = BreakSchedule.DayWindows(settings.PlannedBreaks);
         var threshold = Math.Max(1, settings.StopThresholdMinutes);
 
@@ -192,7 +209,8 @@ public static class OngoingStopService
             result[id] = new OngoingStop
             {
                 MachineId = id,
-                MachineName = names.GetValueOrDefault(id, id),
+                MachineName = byId[id].MachineName,
+                Sector = byId[id].Sector,
                 Start = start,
                 IsNoData = silentSince != null,
                 SilentSince = silentSince,

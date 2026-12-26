@@ -24,6 +24,7 @@ public sealed class OngoingStop
 
     public string MachineId { get; init; } = "";
     public string MachineName { get; init; } = "";
+    public string Sector { get; init; } = "";
     public DateTime Start { get; init; }
     // StatsViewer has no snapshot of the line right now (switched off...), and
     // had none for most of this stop (OngoingStopService.SilentSince).
