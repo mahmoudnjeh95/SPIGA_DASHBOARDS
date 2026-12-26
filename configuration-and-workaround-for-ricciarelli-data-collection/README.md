@@ -1,7 +1,7 @@
 # Ricciarelli data collection — configuration and workaround
 
 The two Ricciarelli CPM checkweighers of the **Pâte** sector are not on StatsViewer.
-Two collector modes, run by scheduled tasks on the server (10.16.37.252), read them and
+Two collector modes, run by scheduled tasks on the server (10.16.37.252, was 192.168.2.29), read them and
 write the same `produzione` / `lotto` rows StatsViewer writes for the other lines, so both
 weighers appear on the dashboard like every other line.
 
