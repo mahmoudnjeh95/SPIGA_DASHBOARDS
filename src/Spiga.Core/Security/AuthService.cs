@@ -114,7 +114,7 @@ public sealed class AuthService(
         var policy = await GetPolicyAsync();
         if (!PasswordHasher.Verify(password ?? "", user.PasswordHash))
         {
-            user.FailedAttempts++;
+            user.FailedAttempts = await users.AddFailedAttemptAsync(user.Id);
             var locked = user.FailedAttempts >= policy.MaxFailedAttempts;
             if (locked)
             {
@@ -122,8 +122,8 @@ public sealed class AuthService(
                     : await IsAdministratorAsync(user) ? Now.AddMinutes(SecurityPolicy.AdminLockoutMinutes)
                     : DataScope.Forever;
                 user.FailedAttempts = 0;
+                await users.LockAsync(user.Id, user.LockedUntil.Value);
             }
-            await users.UpdateAsync(user);
             await Write(user.Login, locked ? AuditActions.AccountLocked : AuditActions.LoginFailed, user.Login,
                 locked ? $"{policy.MaxFailedAttempts} échecs consécutifs." : "Mot de passe incorrect.");
             return locked
@@ -139,15 +139,15 @@ public sealed class AuthService(
 
         user.FailedAttempts = 0;
         user.LockedUntil = null;
+        await users.ClearFailuresAsync(user.Id);
         var actor = await BuildActorAsync(user);
         if (actor == null)
         {
-            await users.UpdateAsync(user);
             await Write(user.Login, AuditActions.LoginRefused, user.Login, "Aucun rôle actif.");
             return new LoginResult(LoginStatus.NoRole, Message: "Aucun rôle actif n'est attribué à ce compte. Contactez un administrateur.");
         }
         user.LastLoginAt = Now;
-        await users.UpdateAsync(user);
+        await users.SetLastLoginAsync(user.Id, Now);
         await Write(user.Login, AuditActions.LoginOk, user.Login, $"Rôles : {actor.RoleNames}.");
         return new LoginResult(LoginStatus.Success, actor);
     }
@@ -163,12 +163,12 @@ public sealed class AuthService(
         if (PasswordHasher.Verify(newPassword, user.PasswordHash))
             throw new RuleViolationException("Le nouveau mot de passe doit être différent de l'actuel.");
 
-        user.PasswordHash = PasswordHasher.Hash(newPassword);
-        user.MustChangePassword = false;
-        user.PasswordChangedAt = Now;
-        await users.UpdateAsync(user);
+        var hash = PasswordHasher.Hash(newPassword);
+        // Reset by an administrator meanwhile: the reset stays.
+        if (!await users.SetPasswordAsync(user.Id, hash, mustChange: false, changedAt: Now, onlyIfHash: user.PasswordHash))
+            throw new RuleViolationException("Le mot de passe actuel est incorrect.");
         actor.User.MustChangePassword = false;
-        actor.User.PasswordHash = user.PasswordHash;
+        actor.User.PasswordHash = hash;
         await Write(actor.Login, AuditActions.PasswordChanged, actor.Login, "");
     }
 
@@ -222,19 +222,16 @@ public sealed class AuthService(
         if (actor == null)
             return null;
         user.LastLoginAt = Now;
-        await users.UpdateAsync(user);
+        await users.SetLastLoginAsync(user.Id, Now);
         await Write(user.Login, AuditActions.LoginOk, user.Login, "Écran TV mémorisé sur cet appareil.");
         return actor;
     }
 
     public async Task SetThemeAsync(Actor actor, string theme)
     {
-        var user = await users.GetAsync(actor.User.Id);
-        if (user == null)
-            return;
-        user.Theme = theme == "dark" ? "dark" : "light";
-        await users.UpdateAsync(user);
-        actor.User.Theme = user.Theme;
+        theme = theme == "dark" ? "dark" : "light";
+        await users.SetThemeAsync(actor.User.Id, theme);
+        actor.User.Theme = theme;
     }
 
     public Task LogoutAsync(Actor actor) => Write(actor.Login, AuditActions.Logout, actor.Login, "");

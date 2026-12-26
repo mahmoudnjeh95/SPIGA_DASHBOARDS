@@ -326,7 +326,7 @@ public sealed partial class AccessAdminService(
         user.Assignments = assignments;
         await EnsureAnAdministratorRemains(usersOverride: u => u.Id == user.Id ? user : u);
 
-        await users.UpdateAsync(user);
+        await users.SetProfileAsync(user.Id, user.DisplayName, user.IsActive);
         await users.SetAssignmentsAsync(user.Id, assignments);
         var after = Describe(user);
         if (after != before)
@@ -337,11 +337,8 @@ public sealed partial class AccessAdminService(
     {
         var user = await ManageableForUnlock(actor, userId);
         var temporary = PasswordHasher.GenerateTemporary();
-        user.PasswordHash = PasswordHasher.Hash(temporary);
-        user.MustChangePassword = true;
-        user.FailedAttempts = 0;
-        user.LockedUntil = null;
-        await users.UpdateAsync(user);
+        await users.SetPasswordAsync(user.Id, PasswordHasher.Hash(temporary), mustChange: true);
+        await users.ClearFailuresAsync(user.Id);
         await Write(actor, AuditActions.PasswordReset, user.Login, "Mot de passe temporaire, à changer à la connexion.", null, null);
         return temporary;
     }
@@ -349,9 +346,7 @@ public sealed partial class AccessAdminService(
     public async Task UnlockAsync(Actor actor, int userId)
     {
         var user = await ManageableForUnlock(actor, userId);
-        user.FailedAttempts = 0;
-        user.LockedUntil = null;
-        await users.UpdateAsync(user);
+        await users.ClearFailuresAsync(user.Id);
         await Write(actor, AuditActions.AccountUnlocked, user.Login, "", null, null);
     }
 
