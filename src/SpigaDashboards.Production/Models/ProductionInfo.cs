@@ -18,6 +18,12 @@ public class ProductionInfo
     public long BagsOverTolerance { get; set; }
     public double TargetNetWeight { get; set; }
 
+    // The target the machine sent, when someone chose another one
+    // (TargetChoice); null = TargetNetWeight is the one received.
+    public double? ReceivedTarget { get; set; }
+    // Not in Paramètres › Cadences and nobody has chosen yet.
+    public bool TargetPending { get; set; }
+
     // Stiavelli's running average; null when obviously corrupt (see ProductionBucket).
     public double? AvgWeight { get; set; }
 

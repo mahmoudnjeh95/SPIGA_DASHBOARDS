@@ -86,6 +86,19 @@ public sealed class AttendanceLine
 
     public AttendanceLine Clone() => (AttendanceLine)MemberwiseClone();
 
+    // What is typed on the sheet for this person.
+    public bool SameEntry(AttendanceLine o)
+        => (Status, Absence, EntryAt, ExitAt, MachineId, LineId) == (o.Status, o.Absence, o.EntryAt, o.ExitAt, o.MachineId, o.LineId)
+           && (ReplacesEmployeeId, ActingFunction, ActingMachineId, ActingLineId, ActingFrom)
+           == (o.ReplacesEmployeeId, o.ActingFunction, o.ActingMachineId, o.ActingLineId, o.ActingFrom);
+
+    public void TakeEntry(AttendanceLine o)
+    {
+        (Status, Absence, EntryAt, ExitAt, MachineId, LineId) = (o.Status, o.Absence, o.EntryAt, o.ExitAt, o.MachineId, o.LineId);
+        (ReplacesEmployeeId, ActingFunction, ActingMachineId, ActingLineId, ActingFrom)
+            = (o.ReplacesEmployeeId, o.ActingFunction, o.ActingMachineId, o.ActingLineId, o.ActingFrom);
+    }
+
     public string Describe() => Status switch
     {
         LineStatus.Present => $"présent {EntryAt:HH:mm}–{ExitAt:HH:mm}"
@@ -127,6 +140,21 @@ public sealed class AttendanceSheet
         return copy;
     }
 
+    // A save answered while this copy stayed open and perhaps went on being
+    // changed: `sent` is what was given to it, `saved` what it stored. Takes
+    // the identity and the version, and the rows not touched since; a row
+    // changed meanwhile keeps what was typed. The rows stay the same objects:
+    // the screen holds them.
+    public void Adopt(AttendanceSheet saved, AttendanceSheet sent)
+    {
+        (Id, Version, Status) = (saved.Id, saved.Version, saved.Status);
+        (CreatedBy, CreatedAt, UpdatedBy, UpdatedAt) = (saved.CreatedBy, saved.CreatedAt, saved.UpdatedBy, saved.UpdatedAt);
+        foreach (var l in Lines)
+            if (saved.Lines.FirstOrDefault(x => x.EmployeeId == l.EmployeeId) is { } now
+                && sent.Lines.FirstOrDefault(x => x.EmployeeId == l.EmployeeId) is { } was && l.SameEntry(was))
+                l.TakeEntry(now);
+    }
+
     public string Summary()
     {
         var present = Lines.Count(l => l.Status == LineStatus.Present);
@@ -152,10 +180,36 @@ public sealed class AttendanceRevision
     public string Note { get; set; } = "";
 }
 
+// The postes of a period (ended, worked by a team) and the status of their
+// sheet, null = never entered: what the validated sheets do not say.
+public sealed record SheetGaps(IReadOnlyList<(DateTime Date, int ShiftId, string Team, SheetStatus? Status)> Postes)
+{
+    public static readonly SheetGaps None = new(Array.Empty<(DateTime, int, string, SheetStatus?)>());
+
+    public int Expected => Postes.Count;
+    public int Validated => Postes.Count(p => p.Status == SheetStatus.Validee);
+    public int Drafts => Postes.Count(p => p.Status == SheetStatus.Brouillon);
+    public int Missing => Postes.Count(p => p.Status == null);
+    public bool Complete => Validated == Expected;
+
+    public SheetGaps For(string? team) => team == null ? this : new(Postes.Where(p => p.Team == team).ToList());
+
+    // "1 feuille non validée, 2 feuilles manquantes", empty when complete.
+    public string Describe() => string.Join(", ", new[]
+    {
+        Drafts > 0 ? Plural.Of(Drafts, "feuille non validée", "feuilles non validées") : "",
+        Missing > 0 ? Plural.Of(Missing, "feuille manquante", "feuilles manquantes") : "",
+    }.Where(t => t.Length > 0));
+}
+
 public interface IAttendanceStore
 {
     // Sheets of production dates [fromDate, toDate], with their lines.
     Task<IReadOnlyList<AttendanceSheet>> ListAsync(DateTime fromDate, DateTime toDate);
+
+    // Production date of the oldest sheet, null = none yet.
+    async Task<DateTime?> FirstDateAsync()
+        => (await ListAsync(new DateTime(2020, 1, 1), new DateTime(2100, 1, 1))) is { Count: > 0 } all ? all.Min(s => s.ProductionDate.Date) : null;
     Task<AttendanceSheet?> FindAsync(DateTime productionDate, int shiftId, string team);
     Task<AttendanceSheet?> GetAsync(long id);
     Task<long> InsertAsync(AttendanceSheet sheet, AttendanceRevision revision);

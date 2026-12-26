@@ -39,7 +39,7 @@ if($Ric2User -and $Ric2Password){
   & $DeployPs1 -Ip 10.16.36.154 -Line RIC2 -Source Log -SetCredential -CredUser $Ric2User -CredPassword $Ric2Password | Out-Null
   "RIC2 panel account stored -> $(Join-Path $DeployDir 'Ricciarelli_RIC2.cred')"
 } elseif(-not (Test-Path (Join-Path $DeployDir 'Ricciarelli_RIC2.cred'))){
-  "WARNING: no RIC2 panel account stored; rerun with -Ric2User/-Ric2Password or RIC2 cannot read .54's log."
+  "WARNING: no RIC2 panel account stored; rerun with -Ric2User/-Ric2Password or RIC2 cannot read .154's log."
 }
 
 # 2) register one scheduled task per panel (mirror of SPIGA - PC01 Collector)

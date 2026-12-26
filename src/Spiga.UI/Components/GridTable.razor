@@ -14,9 +14,17 @@
                 {
                     var c = Columns[i];
                     var index = i;
-                    <th class="@c.Css @(c.Sortable ? "sortable" : "")" title="@(c.Sortable ? "Cliquer pour trier" : null)"
-                        @onclick="() => SortBy(index)" aria-sort="@(_sort == index ? (_desc ? "descending" : "ascending") : "none")">
-                        @c.Title<span class="sort-mark">@(_sort == index ? (_desc ? " ▼" : " ▲") : c.Sortable ? " ⇅" : "")</span>
+                    @* The click is read on the cell; the button is there for the keyboard. *@
+                    <th class="@c.Css @(c.Sortable ? "sortable" : "")" title="@(c.Sortable ? "Cliquer pour trier" : null)" scope="col"
+                        @onclick="() => SortBy(index)" aria-sort="@(!c.Sortable ? null : _sort == index ? (_desc ? "descending" : "ascending") : "none")">
+                        @if (c.Sortable)
+                        {
+                            <button type="button" class="th-sort">@c.Title<span class="sort-mark" aria-hidden="true">@(_sort == index ? (_desc ? " ▼" : " ▲") : " ⇅")</span></button>
+                        }
+                        else
+                        {
+                            @c.Title
+                        }
                     </th>
                 }
             </tr>
@@ -44,7 +52,8 @@
             }
             @foreach (var item in rows)
             {
-                <tr class="@RowClass?.Invoke(item) @(OnRowClick.HasDelegate ? "clickable" : "")" @onclick="() => OnRowClick.InvokeAsync(item)">
+                <tr class="@RowClass?.Invoke(item) @(OnRowClick.HasDelegate ? "clickable" : "")" tabindex="@(OnRowClick.HasDelegate ? "0" : null)"
+                    aria-expanded="@(Detail != null && IsOpen != null ? (IsOpen(item) ? "true" : "false") : null)" @onclick="() => OnRowClick.InvokeAsync(item)">
                     @foreach (var c in Columns)
                     {
                         <td class="@c.Css">
@@ -89,6 +98,8 @@
     [Parameter] public string? Class { get; set; }
 
     // The rows as shown (filtered, sorted), for an export of what is shown.
+    // Said again whenever they change: a filter, a sort, and new Items under
+    // the filters already typed (another period).
     [Parameter] public EventCallback<IReadOnlyList<TItem>> ShownChanged { get; set; }
 
     private int? _sort;
@@ -109,7 +120,7 @@
         if (_sort is { } s && s < Columns.Count)
         {
             var col = Columns[s];
-            rows = _desc ? rows.OrderByDescending(r => col.Key(r), GridColumn<TItem>.Comparer) : rows.OrderBy(r => col.Key(r), GridColumn<TItem>.Comparer);
+            rows = GridColumn<TItem>.Sort(rows, col, _desc);
         }
         return rows;
     }
@@ -126,15 +137,37 @@
             _sort = null;
     }
 
-    private async Task SetFilter(int index, string? text)
-    {
-        _filters[index] = text ?? "";
-        await ShownChanged.InvokeAsync(View().ToList());
-    }
+    private void SetFilter(int index, string? text) => _filters[index] = text ?? "";
 
-    private async Task ClearFilters()
+    private void ClearFilters() => _filters.Clear();
+
+    // ---------- the rows shown, given back to the page ----------
+
+    private IReadOnlyList<TItem>? _published, _publishedOf;
+    private bool _publishing;
+
+    // After the drawing, not during it: the page draws itself again then.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        _filters.Clear();
-        await ShownChanged.InvokeAsync(View().ToList());
+        // _publishing: drawn again by the page's own answer; a page that
+        // makes new items at each drawing must not turn in circles.
+        if (_publishing || !ShownChanged.HasDelegate)
+            return;
+        var rows = View().ToList();
+        // New Items count even when the same rows are left of them: the page
+        // took them all when it read them.
+        if (ReferenceEquals(_publishedOf, Items) && _published != null && _published.SequenceEqual(rows))
+            return;
+        _published = rows;
+        _publishing = true;
+        try
+        {
+            await ShownChanged.InvokeAsync(rows);
+        }
+        finally
+        {
+            _publishing = false;
+            _publishedOf = Items;
+        }
     }
 }

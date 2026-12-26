@@ -48,11 +48,12 @@ public sealed partial class DashboardDeckService(
     // order, slides switched off left out. Filter.MachineIds = the machines
     // kept by the sector / line / machine filters (empty = all). document =
     // a PDF was imported for the screens (ScreenDocumentService).
-    public List<SlideDescriptor> Deck(IReadOnlyList<Machine> machines, DashboardFilter filter, bool document = false)
+    // selection: machines = the account's « Mes machines » (WebDeck.Default).
+    public List<SlideDescriptor> Deck(IReadOnlyList<Machine> machines, DashboardFilter filter, bool document = false, bool selection = false)
     {
         var shown = filter.MachineIds.Count == 0 ? machines : machines.Where(m => filter.MachineIds.Contains(m.MachineId)).ToList();
         var off = settings.WebSlides.Where(s => !s.Enabled).Select(s => s.Key).ToHashSet();
-        return WebDeck.Arrange(WebDeck.Default(machines, shown, Lines, document), settings.WebSlides)
+        return WebDeck.Arrange(WebDeck.Default(machines, shown, Lines, document, selection), settings.WebSlides)
             .Where(s => !off.Contains(s.Key))
             .ToList();
     }
@@ -79,7 +80,11 @@ public sealed partial class DashboardDeckService(
         cancel.ThrowIfCancellationRequested();
         var header = new MachineHeader(machine.MachineId, machine.MachineName, machine.Sector, status?.IsConnected ?? false,
             (status?.BeltRunning ?? false) && ongoing == null, slot, ongoing, ongoing == null ? OngoingStopService.RecentRecovery(machine.MachineId) : null)
-        { BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), now) };
+        {
+            BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), now),
+            TargetCheck = (await TargetChecksAsync(repository)).GetValueOrDefault(machine.MachineId),
+            LastData = LastDataOf(status),
+        };
         var trsBand = settings.TrsBandFor(machine.MachineId);
         var weightBand = settings.WeightBandFor(machine.MachineId);
 
@@ -149,7 +154,7 @@ public sealed partial class DashboardDeckService(
             .OrderByDescending(t => t.Kpis.TrsPercent ?? -1).ThenByDescending(t => t.Kpis.TotalBags)
             .ToList();
         var grain = PeriodRanges.GrainFor(from, to);
-        var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now));
+        var steps = DeckCharts.Steps(PeriodRanges.Group(lots, from, to, grain, now, PeriodRanges.DayStartHour));
         var figures = new PosteFigures(label, "", "", false, kpis, trsBand.Target, KpiCalculator.TrsSeverity(kpis.TrsPercent, trsBand),
             KpiCalculator.WeightDeviationSeverity(kpis.WeightDeviationPercent, weightBand), null, null, null);
         return new MachineSlide(header, label, SlideText.Production(status?.CurrentProduction, allLots, web: true), filter.Describe(), figures,
@@ -164,7 +169,7 @@ public sealed partial class DashboardDeckService(
         TrsBand trsBand, WeightBand weightBand, IReadOnlyCollection<ProductionBucket>? earlierLots, IReadOnlyList<LotSpan>? spans = null)
     {
         var lots = dayLots.Where(l => l.ShiftId == shiftId && TeamScheduleService.GetShiftDate(l.StartTime, shiftId) == date).ToList();
-        var kpis = KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots), trsBand, weightBand);
+        var kpis = KpiCalculator.HidePending(KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots), trsBand, weightBand), lots);
         var team = teams.GetTeamForShift(date, shiftId);
         PosteCharts? charts = null;
         if (withCharts)
@@ -195,6 +200,25 @@ public sealed partial class DashboardDeckService(
             trs, speed, weight) { Charts = charts };
     }
 
+    // The machines set right now on a target that is not in Paramètres ›
+    // Cadences or not the one of their packs, nobody having chosen yet. Never fails a slide.
+    private async Task<Dictionary<string, TargetCheck>> TargetChecksAsync(ProductionRepository repository)
+    {
+        try
+        {
+            return (await repository.GetTargetRunsAsync()).Where(r => r.Ongoing)
+                .GroupBy(r => r.MachineId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => new TargetCheck(g.First()), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Cibles à vérifier illisibles : " + ex.Message);
+            return new Dictionary<string, TargetCheck>();
+        }
+    }
+
+    private static DateTime? LastDataOf(MachineStatusSnapshot? status) => status is { Timestamp.Year: > 1 } s ? s.Timestamp : null;
+
     private ProductionRepository Repository(Actor actor) => ScopedData.For(actor, Permission, production, appDb, settings).Production;
 }
 
@@ -207,23 +231,41 @@ public sealed record MachineHeader(string MachineId, string Name, string Sector,
     // Standing still inside a planned break (Paramètres > Pauses), before it
     // counts as a stop: a pause, not a stop to explain. Its end.
     public DateTime? BreakUntil { get; init; }
+
+    // Set on a target nobody accepted: the banner of the slide.
+    public TargetCheck? TargetCheck { get; init; }
     public bool OnBreak => BreakUntil != null && Slot == null && Connected && !Running && Stop == null;
 
     // In a planned stop or a maintenance: a slot of the calendar, or a stop
     // qualified "Planifié" (Pas de production prévue, Maintenance
     // préventive...), even with the machine switched off: neither "à
     // l'arrêt" nor "sans données".
-    public bool Scheduled => Slot != null || Stop?.Kind is OngoingStopKind.Planned or OngoingStopKind.Maintenance;
+    // A machine that produces in its slot is running, as everywhere else.
+    public bool Scheduled => Slot != null && !Running || Stop?.Kind is OngoingStopKind.Planned or OngoingStopKind.Maintenance;
     public bool Maintenance => Slot == SlotKind.Maintenance || Slot == null && Stop?.IsMaintenance == true;
     // A stop known (panne, repair, cause to give): stopped, even switched
     // off. "Sans données" only for a machine off with nothing known.
-    public bool Stopped => !Running && !Scheduled && !OnBreak && (Connected || Stop != null);
-    public bool Offline => !Connected && !Scheduled && Stop == null;
+    // The same four states as MachineStatus (Vue d'ensemble, Conditionnement).
+    public bool Stopped => !Running && !Scheduled && !OnBreak && !Offline;
+    public bool Offline => !Scheduled && (!Connected && Stop == null || Stop is { IsSilent: true });
+
+    // Its last snapshot, whatever the period shown.
+    public DateTime? LastData { get; init; }
 
     public string State => Scheduled || OnBreak ? "is-planned" : Offline ? "is-off" : Running ? "is-run" : "is-stop";
     public string StateText => Scheduled ? Maintenance ? "Maintenance" : "Arrêt planifié"
-        : Offline ? "Pas de données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}"
+        : Offline ? "Sans données" : Running ? "En marche" : OnBreak ? $"Pause · jusqu'à {BreakUntil:HH:mm}"
         : Stop?.Kind == OngoingStopKind.Panne ? "En panne" : "À l'arrêt";
+}
+
+// A machine's target to check, as the slides and the TV say it.
+public sealed record TargetCheck(TargetRun Run)
+{
+    public string Href => "production/cibles?cible=" + Uri.EscapeDataString(Run.Key);
+    public string Received => TargetCheckService.Grams(Run.Received);
+    // Under the received target: what is wrong with it.
+    public string Reason => Run is { ByWeight: true, MeasuredWeight: { } w }
+        ? $"Poids moyen mesuré : {TargetCheckService.Grams(Math.Round(w))}" : "Cible non enregistrée";
 }
 
 public sealed record PosteFigures(string Name, string Hours, string Team, bool Running, KpiSummary Kpis, double TrsTarget,

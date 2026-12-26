@@ -3,21 +3,41 @@
 @inject WasteDashboard Dashboard
 @inject UiState Ui
 @inject PlantData Plant
+@inject IJSRuntime JS
+@inject PeopleNames People
 
 @* Tableau de bord des déchets: emballage par machine, équipe et poste ;
    produit par secteur ; en kg et en % de la production conditionnée.
    Its tabs (WasteTabs) are the entry screens that feed it. *@
 <RequireAccess Module="@Modules.Dechets">
-    <WasteTabs Current="0" />
+    <WasteTabs Current="0" Version="_loads" />
     <div class="head">
         <div>
             <span class="pre">Production</span><h1>Déchets</h1>
-            <p>@_period.Label(Now)</p>
+            <p>@_period.Label(Now) · @Period.DayRule</p>
         </div>
+        @if (_r != null)
+        {
+            <div class="waste-tools">
+                <AutoRefresh At="_readAt" OnRefresh="() => Refresh(() => ReadAsync(quiet: true))" Paused="@(!_period.IncludesNow(Now))" />
+                @if (WasteExport.Allowed(Actor))
+                {
+                    <button type="button" class="bar small" disabled="@(_exporting || _r.Total.Entries == 0)" @onclick="() => ExportAsync(false)">Excel</button>
+                    <button type="button" class="bar small" disabled="@(_exporting || _r.Total.Entries == 0)" @onclick="() => ExportAsync(true)">PDF</button>
+                }
+            </div>
+        }
     </div>
 
     <div class="filters">
         <PeriodPicker Value="_period" ValueChanged="OnPeriodAsync" Id="w-period" />
+        @if (_beforeDay is { } back)
+        {
+            <div class="f">
+                <span>Un seul jour</span>
+                <button type="button" class="chip acc" style="align-self:flex-start;margin-top:5px;border:0;cursor:pointer" title="Revenir à la période d'avant" @onclick="() => OnPeriodAsync(back)">@_period.Label(Now) <span aria-hidden="true">×</span><span class="sr-only"> : revenir à la période d'avant</span></button>
+            </div>
+        }
         <div class="f">
             <span>Secteur</span>
             <div class="segs" role="group" aria-label="Secteur">
@@ -78,6 +98,15 @@
         </div>
     </div>
 
+    @if (_f.Reason is { } reason)
+    {
+        @* Chosen by a click in « Par motif »: said, and taken off, here. *@
+        <div class="notice" role="status">
+            <span>Motif : <b>@reason</b>. Tous les chiffres ne comptent que ce motif.</span>
+            <button type="button" class="bar small" style="margin-left:auto" @onclick="() => SetAsync(_f with { Reason = null })">Tous les motifs</button>
+        </div>
+    }
+
     <Flash Error="@Error" />
 
     @if (_r == null)
@@ -104,45 +133,50 @@
         else
         {
         <div class="row">
-            <KpiTile Label="Déchet emballage" Value="@(_r.PackagingEntries == 0 ? "—" : Fmt.Kg(t.PackagingKg))" Css="@(_r.PackagingEntries == 0 ? "nd" : "")"
+            <KpiTile Label="Déchet emballage" Value="@(_r.PackagingEntries == 0 ? "—" : Fmt.MassAs(t.PackagingKg, t.TotalKg))" Css="@(_r.PackagingEntries == 0 ? "nd" : "")"
                      Sub="@(_r.PackagingEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.PackagingPercent)} · {Plural.Of(_r.PackagingEntries, "saisie")}")" />
-            <KpiTile Label="Déchet produit" Value="@(_r.ProductEntries == 0 ? "—" : Fmt.Kg(t.ProductKg))" Css="@(_r.ProductEntries == 0 ? "nd" : "")"
-                     Sub="@(_r.ProductEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.ProductPercent)} · {Plural.Of(_r.ProductEntries, "saisie")}")" />
-            <KpiTile Label="Total déchets" Value="@(t.Entries == 0 ? "—" : Fmt.Mass(t.TotalKg))" Css="@(t.Entries == 0 ? "nd" : "")"
+            <KpiTile Label="Déchet produit" Value="@(_r.ProductEntries == 0 ? "—" : Fmt.MassAs(t.ProductKg, t.TotalKg))" Css="@(_r.ProductEntries == 0 ? "nd" : "")"
+                     Sub="@(!_r.ProductInScope ? "hors de votre périmètre : il se saisit par secteur entier" : _r.ProductEntries == 0 ? "aucune saisie sur la période" : $"{PctOfProduction(t.ProductPercent)} · {Plural.Of(_r.ProductEntries, "saisie")}")" />
+            <KpiTile Label="Total déchets" Value="@(t.Entries == 0 ? "—" : Fmt.MassAs(t.TotalKg, t.TotalKg))" Css="@(t.Entries == 0 ? "nd" : "")"
                      Sub="@($"production conditionnée {(t.ProductionKg > 0 ? Fmt.Mass(t.ProductionKg) : Fmt.Missing)}")" />
-            <KpiTile Label="Saisies" Value="@t.Entries.ToString()" Css="@(t.Drafts > 0 ? "warn" : t.Entries == 0 ? "nd" : "ok")"
-                     Sub="@(t.Drafts == 0 ? (t.Entries == 0 ? "rien à valider" : "toutes validées") : $"{t.Drafts} non {Plural.Word(t.Drafts, "validée")}")" />
+            <KpiTile Label="Saisies" Value="@t.Entries.ToString()" Css="@(t.Open != null ? "warn" : t.Entries == 0 ? "nd" : "ok")"
+                     Sub="@(t.Open is { } open ? "dont " + open : t.Entries == 0 ? "rien à valider" : "toutes validées")" />
             <KpiTile Label="Machine la plus touchée" Value="@(topMachine?.Label ?? "—")" Css="@(topMachine == null ? "nd" : "txt")"
-                     Sub="@(topMachine == null ? "aucun déchet emballage" : $"{Fmt.Kg(topMachine.PackagingKg)} · {PctOfProduction(topMachine.PackagingPercent)}")" />
+                     Sub="@(topMachine == null ? "aucun déchet emballage" : $"{Fmt.MassAs(topMachine.PackagingKg, t.TotalKg)} · {PctOfProduction(topMachine.PackagingPercent)}")" />
             <KpiTile Label="Motif principal" Value="@(topReason?.Label ?? "—")" Css="@(topReason == null ? "nd" : "txt")"
-                     Sub="@(topReason == null ? "" : $"{Fmt.Kg(topReason.TotalKg)} · {Fmt.Pct(Share(topReason.TotalKg), 0)} des déchets")" />
+                     Sub="@(topReason == null ? "" : $"{Fmt.MassAs(topReason.TotalKg, t.TotalKg)} · {Fmt.Pct(Share(topReason.TotalKg), 0)} des déchets")" />
         </div>
+
+        @if (_previous is { } before && Trend(before) is { } trend)
+        {
+            <p class="waste-trend">Par rapport @(before.Days == 1 ? "à " + before.Label : "aux" + before.Label[3..]) : @trend</p>
+        }
 
         <div class="row">
             <section class="card" style="flex:6 1 560px">
                 <SpigaChart Title="Évolution par jour (kg)" Key="dechets-jour"
-                            Labels="@_r.Days.Select(d => d.Label).ToList()" Format="@(v => Fmt.Kg(v))"
+                            Labels="@_r.Days.Select(d => d.Label).ToList()" Format="@(v => Fmt.Kg(v))" OnPick="PickDayAsync"
                             Series="@KgSeries(_r.Days)" />
             </section>
             <section class="card" style="flex:4 1 380px">
-                <SpigaChart Title="Déchet emballage par machine (% de la production)" Key="dechets-machine-pct" YMin="0"
-                            Labels="@_r.Machines.Select(m => m.Label).ToList()" Format="@(v => Pc(v))"
-                            Series="@(new[] { new ChartSeries("% emballage", _r.Machines.Select(m => m.Entries == 0 ? null : m.PackagingPercent).ToList(), "var(--bar)") })" />
+                <SpigaChart Title="Déchet emballage par machine (kg par tonne)" Key="dechets-machine-kgt" YMin="0" OnPick="PickMachineAsync"
+                            Labels="@_r.Machines.Select(m => m.Label).ToList()" Format="@(v => WastePercent.PerTonne(v / 10))"
+                            Series="@(new[] { new ChartSeries("Emballage", _r.Machines.Select(m => m.Entries == 0 ? null : m.PackagingPercent * 10).ToList(), "var(--bar)") })" />
             </section>
         </div>
 
         <div class="row">
             <section class="card" style="flex:1 1 320px">
                 <SpigaChart Title="Par équipe (kg)" Key="dechets-equipe" Labels="@_r.Teams.Select(g => g.Label).ToList()"
-                            Format="@(v => Fmt.Kg(v))" Series="@KgSeries(_r.Teams)" />
+                            Format="@(v => Fmt.Kg(v))" OnPick="PickTeamAsync" Series="@KgSeries(_r.Teams)" />
             </section>
             <section class="card" style="flex:1 1 320px">
                 <SpigaChart Title="Par poste (kg)" Key="dechets-poste" Labels="@_r.Shifts.Select(g => g.Label).ToList()"
-                            Format="@(v => Fmt.Kg(v))" Series="@KgSeries(_r.Shifts)" />
+                            Format="@(v => Fmt.Kg(v))" OnPick="PickShiftAsync" Series="@KgSeries(_r.Shifts)" />
             </section>
             <section class="card" style="flex:1 1 320px">
                 <SpigaChart Title="Par motif (kg)" Key="dechets-motif" Labels="@_r.Reasons.Select(g => g.Label).ToList()"
-                            Format="@(v => Fmt.Kg(v))" Series="@KgSeries(_r.Reasons)" />
+                            Format="@(v => Fmt.Kg(v))" OnPick="PickReasonAsync" Series="@KgSeries(_r.Reasons)" />
             </section>
         </div>
 
@@ -150,17 +184,17 @@
             <section class="card" style="flex:6 1 560px">
                 <div class="card-head"><h2>Par machine <small>déchet emballage</small></h2></div>
                 <div class="scroll">
-                    <table class="t">
-                        <thead><tr><th>Machine</th><th class="r">Production</th><th class="r">Déchet emb.</th><th class="r">% production</th><th class="r">Saisies</th></tr></thead>
+                    <table class="t waste-machines">
+                        <thead><tr><th>Machine</th><th class="r">Production</th><th class="r">Déchet emb.</th><th class="r" title="Déchet par tonne (production et déchet)">Par tonne</th><th class="r">Saisies</th></tr></thead>
                         <tbody>
                             @foreach (var m in _r.Machines)
                             {
                                 <tr>
-                                    <td><span class="machine-id">@m.Label</span><small>@m.Sub</small></td>
+                                    <td><button type="button" class="link machine-id" title="@(_f.MachineId == m.Key ? "Toutes les machines" : "Filtrer sur cette machine")" @onclick="() => ToggleMachineAsync(m.Key)">@m.Label</button><small>@m.Sub</small></td>
                                     <td class="r">@(m.ProductionKg > 0 ? Fmt.Mass(m.ProductionKg) : "—")</td>
                                     <td class="r">@(m.Entries == 0 ? "—" : Fmt.Kg(m.PackagingKg))</td>
-                                    <td class="r">@(m.Entries == 0 ? "—" : Pc(m.PackagingPercent))</td>
-                                    <td class="r">@Entries(m)</td>
+                                    <td class="r">@if (m.Entries == 0) { <text>—</text> } else { @WastePercent.PerTonne(m.PackagingPercent)<small>@Fmt.SharePct(m.PackagingPercent)</small> }</td>
+                                    <td class="r">@(m.Entries == 0 ? "—" : m.Entries)<small>@m.Open</small></td>
                                 </tr>
                             }
                         </tbody>
@@ -170,7 +204,7 @@
             <section class="card" style="flex:4 1 420px">
                 <div class="card-head"><h2>Par secteur</h2></div>
                 <div class="scroll">
-                    <table class="t">
+                    <table class="t waste-machines">
                         <thead><tr><th>Secteur</th><th class="r">Production</th><th class="r">Emballage</th><th class="r">Produit</th><th class="r">Saisies</th></tr></thead>
                         <tbody>
                             @foreach (var s in _r.Sectors)
@@ -178,9 +212,9 @@
                                 <tr>
                                     <td><b>@s.Label</b></td>
                                     <td class="r">@(s.ProductionKg > 0 ? Fmt.Mass(s.ProductionKg) : "—")</td>
-                                    <td class="r">@(s.PackagingKg > 0 ? Fmt.Kg(s.PackagingKg) : "—")<small>@(s.PackagingKg > 0 ? Pc(s.PackagingPercent) : "")</small></td>
-                                    <td class="r">@(s.ProductKg > 0 ? Fmt.Kg(s.ProductKg) : "—")<small>@(s.ProductKg > 0 ? Pc(s.ProductPercent) : "")</small></td>
-                                    <td class="r">@Entries(s)</td>
+                                    <td class="r">@(s.PackagingKg > 0 ? Fmt.Kg(s.PackagingKg) : "—")<small title="@Fmt.SharePct(s.PackagingPercent)">@(s.PackagingKg > 0 ? WastePercent.PerTonne(s.PackagingPercent) : "")</small></td>
+                                    <td class="r">@(s.ProductKg > 0 ? Fmt.Kg(s.ProductKg) : "—")<small title="@Fmt.SharePct(s.ProductPercent)">@(s.ProductKg > 0 ? WastePercent.PerTonne(s.ProductPercent) : "")</small></td>
+                                    <td class="r">@(s.Entries == 0 ? "—" : s.Entries)<small>@s.Open</small></td>
                                 </tr>
                             }
                         </tbody>
@@ -209,7 +243,7 @@
                                     <td>@e.Team</td>
                                     <td>@(e.Kind == WasteKind.Emballage ? "Emballage" : "Produit")</td>
                                     <td>@(e.MachineId != null ? Plant.NameOf(e.MachineId) : Sectors.Label(e.Sector))</td>
-                                    <td class="r">@Fmt.Kg(e.QuantityKg)</td>
+                                    <td class="r">@Fmt.KgExact(e.QuantityKg)</td>
                                     <td>
                                         @e.Reason
                                         @if (!string.IsNullOrWhiteSpace(e.Comment))
@@ -218,7 +252,7 @@
                                         }
                                     </td>
                                     <td>
-                                        <span class="chip @WasteStatuses.Css(e.Status)" title="@("Saisie par " + e.CreatedBy + (e.ValidatedBy == null ? "" : ", validée par " + e.ValidatedBy))">@WasteStatuses.Label(e.Status)</span>
+                                        <span class="chip @WasteStatuses.Css(e.Status)" title="@("Saisie par " + People.Of(e.CreatedBy) + (e.ValidatedBy == null ? "" : ", validée par " + People.Of(e.ValidatedBy)))">@WasteStatuses.Label(e.Status)</span>
                                     </td>
                                 </tr>
                             }
@@ -272,8 +306,12 @@
         await LoadAsync();
     }
 
+    // The period before a click on the bar of a day, to go back to it.
+    private Period? _beforeDay;
+
     private async Task OnPeriodAsync(Period p)
     {
+        _beforeDay = null;
         _period = Ui.WastePeriod = p;
         await LoadAsync();
     }
@@ -294,40 +332,128 @@
     // latest is shown (an older one finishing last must not overwrite it).
     private int _loads;
 
-    private async Task LoadAsync()
+    private Task LoadAsync()
     {
-        var (from, to) = _period.Range(Now);
-        _f = _f with { From = from, To = to };
-        Ui.WasteFilter = _f;
         _r = null;
-        var load = ++_loads;
-        var filter = _f;
-        await Run(async () =>
-        {
-            // Off the UI thread: the SQLite reads are synchronous, the page
-            // must stay responsive (loader shown, filters clickable).
-            var actor = Actor;
-            var report = await Task.Run(() => Dashboard.LoadAsync(actor, filter));
-            if (load == _loads)
-                _r = report;
-        });
+        _previous = null;
+        return Load(() => ReadAsync());
     }
 
-    private string Subtitle()
-        => (_f.Sector == null ? "" : " · " + Sectors.Label(_f.Sector))
+    // quiet: the minute's refresh, the figures change in place. A production
+    // database that no longer answers then keeps the last percentages, and
+    // AutoRefresh says how old they are.
+    private async Task ReadAsync(bool quiet = false)
+    {
+        var (from, to) = _period.Range(Now);
+        var filter = Ui.WasteFilter = _f = _f with { From = from, To = to };
+        var load = ++_loads;
+        // Off the UI thread: the SQLite reads are synchronous, the page
+        // must stay responsive (loader shown, filters clickable).
+        var actor = Actor;
+        var report = await Task.Run(() => Dashboard.LoadAsync(actor, filter));
+        if (load != _loads)
+            return;
+        if (quiet && report.ProductionError != null && _r is { ProductionError: null })
+            throw new InvalidOperationException(report.ProductionError);
+        _r = report;
+        _readAt = Now;
+        StateHasChanged();
+        if (quiet)
+            return;
+        // Then the days before: the page does not wait for them, and does
+        // without when they cannot be read.
+        try
+        {
+            await People.LoadAsync();
+            var before = await Task.Run(() => Dashboard.PreviousAsync(actor, filter));
+            if (load == _loads)
+                _previous = before;
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or AccessDeniedException))
+        {
+            SpigaDashboards.App.Services.AppLogger.Log("Déchets, période précédente illisible : " + ex.Message);
+        }
+        StateHasChanged();
+    }
+
+    private WastePrevious? _previous;
+
+    private string? Trend(WastePrevious before)
+    {
+        var parts = new List<string>();
+        if (_r is { } r && WastePrevious.Compare(r.Total.PackagingPercent, before.Total.PackagingPercent) is { } packaging)
+            parts.Add("emballage " + packaging);
+        if (_r is { ProductInScope: true } p && _f.MachineId == null && WastePrevious.Compare(p.Total.ProductPercent, before.Total.ProductPercent) is { } product)
+            parts.Add("produit " + product);
+        return parts.Count == 0 ? null : string.Join(" · ", parts) + ".";
+    }
+
+    // ---------- a click on a bar filters; on the bar of the filter, takes it off ----------
+
+    private async Task PickDayAsync(int i)
+    {
+        if (_r == null || i >= _r.Days.Count || _r.Days.Count == 1 || WasteQuery.Date(_r.Days[i].Key) is not { } day)
+            return;
+        var before = _period;
+        var read = OnPeriodAsync(new Period(PeriodKind.Custom, day, day));
+        _beforeDay = before;
+        await read;
+    }
+
+    private Task PickMachineAsync(int i) => _r != null && i < _r.Machines.Count ? ToggleMachineAsync(_r.Machines[i].Key) : Task.CompletedTask;
+
+    private Task ToggleMachineAsync(string id) => SetAsync(_f with { MachineId = _f.MachineId == id ? null : id });
+
+    // A team-bound account has one team, already its filter.
+    private Task PickTeamAsync(int i)
+        => _r != null && i < _r.Teams.Count && Actor.Team == null
+            ? SetAsync(_f with { Team = _f.Team == _r.Teams[i].Key ? null : _r.Teams[i].Key }) : Task.CompletedTask;
+
+    private Task PickShiftAsync(int i)
+        => _r != null && i < _r.Shifts.Count && int.TryParse(_r.Shifts[i].Key, out var shift)
+            ? SetAsync(_f with { ShiftId = _f.ShiftId == shift ? null : shift }) : Task.CompletedTask;
+
+    private Task PickReasonAsync(int i)
+        => _r != null && i < _r.Reasons.Count
+            ? SetAsync(_f with { Reason = _f.Reason == _r.Reasons[i].Key ? null : _r.Reasons[i].Key }) : Task.CompletedTask;
+
+    private DateTime _readAt;
+    private bool _exporting;
+
+    private async Task ExportAsync(bool pdf)
+    {
+        if (_r is not { } report || _exporting)
+            return;
+        _exporting = true;
+        var actor = Actor;
+        var (period, filters, now) = (_period.Label(Now), Filters(), Now);
+        try
+        {
+            var ok = await Run(async () =>
+            {
+                var (name, mime, bytes) = await Task.Run(() => WasteExport.Build(actor, report, period, filters, Plant.NameOf, now, pdf, People.Of));
+                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
+            });
+            if (ok)
+                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+
+    private string Filters()
+        => ((_f.Sector == null ? "" : " · " + Sectors.Label(_f.Sector))
            + (_f.MachineId == null ? "" : " · " + Plant.NameOf(_f.MachineId))
            + (_f.Team == null ? "" : " · " + _f.Team)
            + (_f.ShiftId == null ? "" : " · poste " + Shifts.Label(_f.ShiftId.Value))
-           + (_f.ValidatedOnly ? " · saisies validées" : "");
+           + (_f.Reason == null ? "" : " · motif " + _f.Reason)
+           + (_f.ValidatedOnly ? " · saisies validées" : "")).TrimStart(' ', '·');
 
-    // Waste is a small share of the production: 3 decimals under 0,1 %.
-    private static string Pc(double? pct) => Fmt.Pct(pct, pct is < 0.1 ? 3 : 2);
-
-    private static string PctOfProduction(double? pct) => pct is { } p ? Pc(p) + " de la production" : "production inconnue";
+    private static string PctOfProduction(double? pct) => pct is { } p ? $"{WastePercent.PerTonne(p)} ({Fmt.SharePct(p)})" : "production inconnue";
 
     private double? Share(double kg) => _r is { Total.TotalKg: > 0 } r ? kg / r.Total.TotalKg * 100 : null;
-
-    private static string Entries(WasteGroup g) => g.Entries == 0 ? "—" : g.Drafts == 0 ? g.Entries.ToString() : $"{g.Entries} ({Plural.Of(g.Drafts, "brouillon")})";
 
     // Packaging and product waste side by side; with a machine chosen only
     // packaging counts (product waste is entered per sector).
@@ -335,7 +461,7 @@
     {
         var series = new List<ChartSeries> { new("Emballage", groups.Select(g => (double?)g.PackagingKg).ToList(), "var(--bar)") };
         if (_f.MachineId == null)
-            series.Add(new ChartSeries("Produit", groups.Select(g => (double?)g.ProductKg).ToList(), "var(--bar2)"));
+            series.Add(new ChartSeries("Produit", groups.Select(g => (double?)g.ProductKg).ToList(), "var(--waste-product)"));
         return series;
     }
 }

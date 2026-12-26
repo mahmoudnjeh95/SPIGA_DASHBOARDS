@@ -147,17 +147,28 @@ public static class PresenceCalendar
     public static CalKind Main(IEnumerable<CalEntry> day)
     {
         var kinds = day.SelectMany(e => e.Kinds).ToHashSet();
-        foreach (var k in new[] { CalKind.AT, CalKind.M, CalKind.A, CalKind.C, CalKind.Retard, CalKind.Depart, CalKind.AConfirmer, CalKind.Remplacement, CalKind.Renfort, CalKind.HeuresSup })
+        foreach (var k in ByWeight)
             if (kinds.Contains(k))
                 return k;
         return CalKind.Present;
     }
 
+    // From what matters most to the everyday: absences first.
+    private static readonly CalKind[] ByWeight =
+    {
+        CalKind.AT, CalKind.M, CalKind.A, CalKind.C, CalKind.Retard, CalKind.Depart, CalKind.AConfirmer, CalKind.Remplacement, CalKind.Renfort,
+        CalKind.HeuresSup, CalKind.Present,
+    };
+
+    // The order of a day's list, of which only the first ones may show.
+    public static IOrderedEnumerable<CalEntry> Sorted(IEnumerable<CalEntry> day)
+        => day.OrderBy(e => Array.IndexOf(ByWeight, Main(new[] { e }))).ThenBy(e => e.Line.FullName, StringComparer.CurrentCultureIgnoreCase);
+
     public static byte[] Csv(IEnumerable<CalEntry> entries, Func<int?, string?> nameOf, string title, Func<string?, string>? machineName = null)
     {
         var fr = CultureInfo.GetCultureInfo("fr-FR");
         var sb = new StringBuilder();
-        sb.AppendLine(title);
+        sb.AppendLine(CsvCell.Escape(title));
         sb.AppendLine("Date;Poste;Équipe;Employé;Fonction;Équipe de rattachement;Statut;Code;Entrée;Sortie;Heures travaillées;Retard (min);Départ anticipé (min);Heures sup. (min);Renfort;Remplacement;Feuille");
         foreach (var e in entries.OrderBy(e => e.Date).ThenBy(e => e.Sheet.ShiftId).ThenBy(e => e.Line.FullName))
         {
@@ -171,7 +182,7 @@ public static class PresenceCalendar
                 l.IsRenfort ? "oui" : "", l.IsActing ? $"{nameOf(l.ReplacesEmployeeId)} sur {(l.ActingMachineId is { } m ? machineName?.Invoke(m) ?? m : "ligne")}" : "",
                 e.Sheet.Status == SheetStatus.Validee ? "validée" : "brouillon",
             };
-            sb.AppendLine(string.Join(";", cells.Select(c => c.IndexOfAny(new[] { ';', '"' }) >= 0 ? "\"" + c.Replace("\"", "\"\"") + "\"" : c)));
+            sb.AppendLine(CsvCell.Row(cells));
         }
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }

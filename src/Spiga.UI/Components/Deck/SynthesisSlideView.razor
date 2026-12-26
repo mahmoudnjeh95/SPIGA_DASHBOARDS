@@ -28,7 +28,7 @@
 
 <div class="row dk-kpis">
     <KpiTile Label="TRS de la ligne" Value="@Fmt.Pct(Slide.Kpis.TrsPercent)" Css="@Fmt.Css(Slide.TrsSeverity)" />
-    <KpiTile Label="Production" Value="@KpiCalculator.FormatMass(Slide.Kpis.ProductionKg)" />
+    <KpiTile Label="Production" Value="@Fmt.Mass(Slide.Kpis.ProductionKg)" />
     <KpiTile Label="Écart de poids" Value="@Fmt.SignedPct(Slide.Kpis.WeightDeviationPercent)" Sub="@Slide.Kpis.GiveawayLabel" />
     <KpiTile Label="Vitesse moyenne" Hint="sacs/min" Value="@Fmt.Num(Slide.Kpis.SpeedBagsPerMinute, 1)" />
 </div>
@@ -38,11 +38,11 @@
     {
         <section class="card">
             <div class="card-head">
-                <h2>@line.Name</h2>
-                <span class="chip @Fmt.Css(line.TrsSeverity)" title="@($"Cible {line.TrsTarget:0} %")">TRS @Fmt.Pct(line.Kpis.TrsPercent)</span>
+                <h2>@line.Name <TargetFlag Kpis="line.Kpis" /></h2>
+                <span class="chip @Fmt.Css(line.TrsSeverity)" title="@($"Cible {Fmt.TargetPct(line.TrsTarget)}")">TRS @Fmt.Pct(line.Kpis.TrsPercent)</span>
             </div>
-            <p class="nd">@KpiCalculator.FormatMass(line.Kpis.ProductionKg) · écart
-                <span class="chip @Fmt.Css(line.WeightSeverity)">@Fmt.SignedPct(line.Kpis.WeightDeviationPercent)</span> · @line.Kpis.GiveawayLabel</p>
+            <p class="nd">@Fmt.Mass(line.Kpis.ProductionKg) · écart
+                <span class="chip @Fmt.Css(line.WeightSeverity)">@Fmt.SignedPct(line.Kpis.WeightDeviationPercent)</span><span class="dk-give"> · @line.Kpis.GiveawayLabel</span></p>
             @if (line.Kpis.Weights.Count == 0)
             {
                 <p class="empty">Aucune production sur la période.</p>
@@ -56,9 +56,9 @@
                             @foreach (var w in line.Kpis.Weights)
                             {
                                 <tr>
-                                    <td>@w.TargetWeight.ToString("0", Fmt.French) g</td>
+                                    <td class="nowrap">@Fmt.Num(w.TargetWeight) g</td>
                                     <td class="r"><span class="chip @Fmt.Css(w.TrsSeverity)">@Fmt.Pct(w.TrsPercent)</span></td>
-                                    <td class="r">@w.ProductionText</td>
+                                    <td class="r">@Fmt.MassAs(w.ProductionKg, line.Kpis.ProductionKg)</td>
                                     <td class="r">@Fmt.Grams(w.AvgWeight)</td>
                                     <td class="r"><span class="chip @Fmt.Css(w.DeviationSeverity)">@Fmt.SignedPct(w.DeviationPercent)</span></td>
                                 </tr>

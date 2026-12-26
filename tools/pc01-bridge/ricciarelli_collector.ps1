@@ -9,7 +9,7 @@
   assign a production code, and write produzione + lotto rows -- so the line appears on
   the dashboard like every other line. Model: tools/pc01-bridge/pc01_collector.ps1.
 
-  TELEGRAM MAP (verified 2026-11-25 by decompiling the HMI exe + live cross-check on .53):
+  TELEGRAM MAP (verified 2026-11-25 by decompiling the HMI exe + live cross-check on .153):
     PRODUCTION TOTALS
       0:8   under   (_Contapesi_Meno_Totale)
       8:8   ok      (_Contapesi_Ok_Totale)
@@ -37,7 +37,7 @@
   a small JSON state file per line (LogDir\Ricciarelli_<Line>_state.json): a new production
   starts when 'total' drops (counter reset); a new lot starts when the lot number changes.
 
-  -Source Log (Ricciarelli 2, .54): that panel runs the newer Ricciarelli "ControlTerm"
+  -Source Log (Ricciarelli 2, .154): that panel runs the newer Ricciarelli "ControlTerm"
   (V. 800r12) which has NO TCP server; it only answers a data concentrator on serial COM2.
   But ControlTerm logs every message of the weigher head (COM3) to
   D:\Ricciarelli\Log\MessageLog.txt (UTF-16, rotated to .bak every hour), readable over

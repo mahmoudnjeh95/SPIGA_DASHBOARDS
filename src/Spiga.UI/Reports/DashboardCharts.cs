@@ -1,3 +1,4 @@
+using Spiga.UI.Services;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.Measure;
@@ -129,6 +130,9 @@ public static class DashboardCharts
     // point, so they never overlap.
     public static ChartParts Speed(IReadOnlyList<Step> steps)
     {
+        // No time step (no production in the period): nothing to draw.
+        if (steps.Count == 0)
+            return ChartParts.Empty();
         var avg = steps.Select(s => KpiCalculator.AverageSpeed(s.Lots) is { } v ? (double?)Math.Round(v, 1) : null).ToArray();
         var max = steps.Select(s =>
         {
@@ -424,8 +428,11 @@ public static class DashboardCharts
     }
 
     // TRS per step as columns, with the machine's target as a line.
-    public static ChartParts Trs(IReadOnlyList<Step> steps, double target)
+    public static ChartParts Trs(IReadOnlyList<Step> steps, double? target)
     {
+        // No time step (no production in the period): nothing to draw.
+        if (steps.Count == 0)
+            return ChartParts.Empty();
         var trs = steps.Select(s => KpiCalculator.Summarize(s.Lots, KpiCalculator.AvailabilityPercent(s.Lots)).TrsPercent).ToArray();
         // Room above 100 % for the values of the tallest bars (they were cut
         // off in the short tiles); the axis itself stops at 100 %.
@@ -445,10 +452,10 @@ public static class DashboardCharts
                 DataLabelsFormatter = p => p.Coordinate.PrimaryValue > 0 ? $"{p.Coordinate.PrimaryValue:0}" : "",
                 MaxBarWidth = 36,
             },
-            new LineSeries<double>
+            new LineSeries<double?>
             {
                 Values = steps.Select(_ => target).ToArray(),
-                Name = $"Cible {target:0} %",
+                Name = target == null ? "Cible" : $"Cible {Fmt.TargetPct(target)}",
                 Stroke = new SolidColorPaint(Green, 2),
                 Fill = null,
                 GeometrySize = 0,
@@ -511,6 +518,9 @@ public static class DashboardCharts
     // Weight deviation (% of the target) per step, 0 % reference line.
     public static ChartParts Deviation(IReadOnlyList<Step> steps)
     {
+        // No time step (no production in the period): nothing to draw.
+        if (steps.Count == 0)
+            return ChartParts.Empty();
         var values = steps.Select(s => KpiCalculator.Summarize(s.Lots, 0).WeightDeviationPercent).ToArray();
         if (values.All(v => v == null))
             return ChartParts.Empty();
@@ -640,7 +650,7 @@ public static class DashboardCharts
             series.Add(new LineSeries<double>
             {
                 Values = labels.Select(_ => t).ToArray(),
-                Name = $"Cible {t:0} %",
+                Name = $"Cible {Fmt.TargetPct(t)}",
                 Stroke = new SolidColorPaint(Green, 2),
                 Fill = null,
                 GeometrySize = 0,

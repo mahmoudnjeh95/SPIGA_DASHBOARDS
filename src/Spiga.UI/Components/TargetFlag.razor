@@ -1,0 +1,17 @@
+@* « Cible à vérifier »: part of the bags was made against a target nobody
+   accepted (Kpis.PendingBags), or the machine runs on one now (Check). Its
+   TRS and weight deviation leave those bags out: said wherever the TRS of a
+   machine is shown. *@
+@if (Check != null || Kpis is { PendingBags: > 0 })
+{
+    <span class="chip warn target-flag" title="@Why">cible à vérifier</span>
+}
+
+@code {
+    [Parameter] public KpiSummary? Kpis { get; set; }
+    [Parameter] public TargetCheck? Check { get; set; }
+
+    private string Why => Kpis is { PendingBags: > 0 } k
+        ? $"{Plural.Of(k.PendingBags, "sac")} sur une cible à vérifier : hors du TRS et de l'écart de poids jusqu'au choix de la cible"
+        : $"Cible reçue {Check?.Received} : à vérifier";
+}

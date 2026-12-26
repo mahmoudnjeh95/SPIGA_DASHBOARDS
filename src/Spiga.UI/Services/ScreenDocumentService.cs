@@ -184,8 +184,7 @@ public sealed class ScreenDocumentService(ISettingsStore store, TimeProvider clo
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log($"Document des écrans non lu ({document.Name}) : {ex.Message}");
-            return Slide(problem: $"Impossible d'afficher le document : {ex.Message}");
+            return Slide(problem: PlainError.Of(ex, $"Impossible d'afficher le document « {document.Name} »"));
         }
     }
 

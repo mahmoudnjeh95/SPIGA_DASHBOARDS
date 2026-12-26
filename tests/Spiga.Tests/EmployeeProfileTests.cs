@@ -45,6 +45,8 @@ public class EmployeeProfileTests
         {
             Lots = (lots ?? Array.Empty<ProductionBucket>()).ToList(),
             Qualifications = (qualifications ?? Array.Empty<StopQualification>()).ToList(),
+            // A few postes only: the scores are read without the minimum of postes.
+            Promotion = new PromotionRule { MinPostes = 0 },
         };
 
     [Fact]
@@ -101,6 +103,11 @@ public class EmployeeProfileTests
         Assert.Equal(1, p.UsualWastePerTonne!.Value, 3);
         Assert.Equal(60, p.Causes.Single(c => c.Code == "REGLAGE").Minutes, 3);
         Assert.Equal(120 - 60, p.Causes.Single(c => c.Code == null).Minutes, 3);
+
+        // A planned break from 07:30 to 07:50 is not time lost to the cause.
+        var paused = Result(sheets, lots, new[] { reglage }) with { Breaks = new[] { (27_000, 28_200) } };
+        p = EmployeeProfiles.Build(paused, waste, new FakePlant()).Single(x => x.EmployeeId == 1);
+        Assert.Equal(40, p.Causes.Single(c => c.Code == "REGLAGE").Minutes, 3);
     }
 
     // A manutention worker who held PC02 as conducteur on `postes` mornings.

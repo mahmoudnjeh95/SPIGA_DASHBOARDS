@@ -40,6 +40,9 @@ public static class StopDetector
                 var runNet = (end - start).TotalMinutes - BreakSchedule.OverlapMinutes(windows, start, end);
                 if (runNet < threshold)
                     continue;
+                // A silence at the very end can still turn out to be
+                // production once the machine writes again.
+                DateTime? silent = run[^1] is { State: LineState.NoData } last && ReferenceEquals(last, list[^1]) ? last.StartTime : null;
                 foreach (var poste in Postes(start, end))
                 {
                     if (poste.Start < from || poste.Start >= to)
@@ -57,6 +60,7 @@ public static class StopDetector
                         End = pieceEnd,
                         RunStart = start,
                         IsLive = pieceEnd == end && DateTime.Now - end < OngoingStopService.LiveWindow,
+                        SilentSince = silent < pieceEnd ? silent : null,
                         BreakMinutes = BreakSchedule.OverlapMinutes(windows, pieceStart, pieceEnd),
                         NoDataMinutes = run.Where(s => s.State == LineState.NoData)
                             .Sum(s => Overlap(s.StartTime, s.EndTime, pieceStart, pieceEnd)),

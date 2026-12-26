@@ -260,6 +260,20 @@ public class PointageTests
     }
 
     [Fact]
+    public async Task The_windows_of_the_personnel_name_every_refused_field()
+    {
+        using var app = new TestApp();
+        var t = await TeamAsync(app);
+        var wrong = await app.Staff.CheckEmployeeAsync(t.Resp, 0, new EmployeeDraft("", ""), new PostingDraft(Today, "", StaffFunction.Conducteur, null, null));
+        Assert.Equal(new[] { "name", "team", "post" }, wrong.Select(p => p.Field));
+        // Only the part being saved is checked.
+        Assert.Equal(new[] { "name" }, (await app.Staff.CheckEmployeeAsync(t.Resp, 0, new EmployeeDraft("", ""), null)).Select(p => p.Field));
+        Assert.Empty(await app.Staff.CheckEmployeeAsync(t.Resp, 0, new EmployeeDraft("NOUVEAU Sami", ""), new PostingDraft(Today, "Equipe B", StaffFunction.Nettoyage, null, null)));
+        Assert.Equal(new[] { "name", "machines" }, (await app.Staff.CheckLineAsync(t.Resp, 0, " ", Array.Empty<string>())).Select(p => p.Field));
+        await Assert.ThrowsAsync<AccessDeniedException>(() => app.Staff.CheckLineAsync(t.ChefB, 0, "X", Array.Empty<string>()));
+    }
+
+    [Fact]
     public async Task Staff_rules_machine_for_conducteurs_one_line_per_machine_and_dated_transfers()
     {
         using var app = new TestApp();

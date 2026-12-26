@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Spiga.Data;
 using Spiga.UI;
 using Spiga.UI.Services;
@@ -8,6 +9,25 @@ using SpigaDashboards.App.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+
+// No "Server: Kestrel" banner (under IIS, see deploy/web.config for IIS's own).
+builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
+
+// The sign-in kept in each browser tab (and a remembered TV) is encrypted
+// with ASP.NET Data Protection keys. They are kept in a fixed folder outside
+// the site, so a deployment or an app pool recycle does not make every open
+// kiosk, TV and user session unreadable (back to the sign-in screen).
+// Never inside the site folder: the deployment mirrors that folder.
+var keysFolder = builder.Configuration["Spiga:DataProtection:KeysFolder"];
+if (string.IsNullOrWhiteSpace(keysFolder))
+    keysFolder = OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SPIGA", "keys")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SPIGA", "keys");
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("SPIGA Suivi Production")
+    .PersistKeysToFileSystem(Directory.CreateDirectory(keysFolder));
+if (OperatingSystem.IsWindows())
+    dataProtection.ProtectKeysWithDpapi(protectToLocalMachine: true);
 
 // Production database (Stiavelli "stats", read only). Development: the
 // SQLite copy in database\spiga_dashboards.db. Production: section
@@ -36,9 +56,34 @@ var appDb = !string.IsNullOrWhiteSpace(appConnection)
     : AppDbOptions.ForSqliteFile(builder.Configuration["Spiga:AppDatabase:SqliteFile"]
         ?? Path.Combine(Path.GetDirectoryName(DatabasePathResolver.ResolveSqlitePath())!, "spiga_suivi.db"));
 
+// Administrators' backup alert: what tools\db-backup backs up on this server
+// and on the Stiavelli PC. Checked only against SQL Server (on site).
+var backupMonitor = builder.Configuration.GetSection("Spiga:BackupMonitor").Get<BackupMonitorOptions>() ?? new BackupMonitorOptions();
+if (appDb.Provider != AppDbProvider.SqlServer)
+    backupMonitor = new BackupMonitorOptions();
+builder.Services.AddSingleton(backupMonitor);
+
 builder.Services.AddScoped<ISessionStore, Spiga.Web.BrowserSessionStore>();
-builder.Services.AddSpigaSuivi(appDb, production, productionSettings);
+
+// Local copy of the production database (tools\stats-live), off by default:
+// kept up to date once its connection string is given, read by the screens
+// once Read is true too.
+var statsLive = builder.Configuration.GetSection("Spiga:StatsLive").Get<Spiga.Web.StatsLiveOptions>() ?? new Spiga.Web.StatsLiveOptions();
+var screens = production;
+if (!string.IsNullOrWhiteSpace(statsLive.SqlServer) && production.Provider == DatabaseProvider.SqlServer)
+{
+    var copy = new ConnectionStringFactory(DatabaseProvider.SqlServer, statsLive.SqlServer);
+    var status = new StatsLiveStatus(TimeProvider.System);
+    screens = new StatsLiveConnectionFactory(production, copy, status, statsLive.Read);
+    builder.Services.AddSingleton(statsLive);
+    builder.Services.AddSingleton(status);
+    builder.Services.AddSingleton(new StatsLiveCopy(production, copy, status, TimeProvider.System));
+    builder.Services.AddHostedService<Spiga.Web.StatsLiveTimer>();
+}
+builder.Services.AddSpigaSuivi(appDb, screens, productionSettings);
 builder.Services.AddSingleton<IDesktopBridge, NoDesktop>();
+// Settings saved by the desktop PCs reach the open screens by themselves.
+builder.Services.AddHostedService<Spiga.Web.SharedSettingsTimer>();
 
 var app = builder.Build();
 
@@ -50,7 +95,10 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
 {
     var admin = builder.Configuration["Spiga:AppDatabase:AdminSqlServer"];
     var updateOptions = string.IsNullOrWhiteSpace(admin) ? appDb : new AppDbOptions { Provider = AppDbProvider.SqlServer, ConnectionString = admin };
-    var ran = await new Migrator(new AppDb(updateOptions)).MigrateAsync();
+    var updater = new Migrator(new AppDb(updateOptions));
+    var ran = await updater.MigrateAsync();
+    if (updater.Warning != null)
+        Console.WriteLine("ATTENTION : " + updater.Warning);
     await AppData.ImportLegacyAsync(production, updateOptions);
     Console.WriteLine($"{Spiga.Core.Plural.Of(ran, "mise à jour appliquée", "mises à jour appliquées")} ; base en version {Migrator.CurrentVersion}.");
     // Once every PC runs 2.1 (see DatabaseUpdateTool): planning, note and
@@ -64,7 +112,10 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
-await app.Services.GetRequiredService<Migrator>().MigrateAsync();
+var migrator = app.Services.GetRequiredService<Migrator>();
+await migrator.MigrateAsync();
+if (migrator.Warning != null)
+    app.Logger.LogWarning("{Warning}", migrator.Warning);
 // What versions up to 2.0 wrote in stats (planning, shared settings, note):
 // copied once into the application database, stats being only read now.
 await AppData.ImportLegacyAsync(production, appDb);
@@ -73,10 +124,41 @@ await AppData.ImportLegacyAsync(production, appDb);
 // desktop dashboard pulls them (application database).
 await new SharedSettingsSync(new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, new SettingsService()).PullAsync();
 
+// Browser security headers on every answer (pages, scripts, files):
+//  - the Content-Security-Policy lets the page run only the site's own
+//    scripts (no inline script, no onclick= attribute: spiga.js handles
+//    those) and talk only to its own server (the Blazor websocket included).
+//    Inline styles stay allowed: Blazor and the charts set style attributes.
+//    Pictures may be data: (document slides) or blob: (downloads).
+//  - no MIME sniffing, no address sent to other sites, no camera, microphone
+//    or location.
+app.Use(async (context, next) =>
+{
+    var host = context.Request.Host.Value;
+    var headers = context.Response.Headers;
+    headers["Content-Security-Policy"] =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+        $"font-src 'self' data:; connect-src 'self' ws://{host} wss://{host}; object-src 'none'; base-uri 'self'; " +
+        "form-action 'self'; frame-ancestors 'self'";
+    headers.XContentTypeOptions = "nosniff";
+    headers["Referrer-Policy"] = "same-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+    await next();
+});
+
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 app.UseStaticFiles();
 app.UseAntiforgery();
+// For the open pages after a deployment (spiga.js) and the deployment
+// script: answers 200 only once this version is running. While the site is
+// offline (app_offline.htm) IIS answers 503 instead. Says nothing else.
+app.MapGet("/health", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Text("ok");
+});
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);

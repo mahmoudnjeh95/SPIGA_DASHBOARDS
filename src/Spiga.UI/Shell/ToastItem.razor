@@ -1,0 +1,68 @@
+@implements IDisposable
+@inject Feedback Feedback
+
+<div class="toast notice @Css" @onmouseenter="Hold" @onmouseleave="Start" @onfocusin="Hold" @onfocusout="Start">
+    <span class="toast-ic">@Icons.Svg(Toast.Kind switch { ToastKind.Success => "check", ToastKind.Info => "info", _ => "warning" })</span>
+    <span class="toast-text">@Toast.Text</span>
+    @if (Toast.Action != null)
+    {
+        <button type="button" class="toast-act" disabled="@_busy" @onclick="ActAsync">@Toast.ActionLabel</button>
+    }
+    <button type="button" class="icon-btn" aria-label="Fermer le message" title="Fermer" @onclick="() => Feedback.Dismiss(Toast.Id)">@Icons.Svg("close")</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Toast Toast { get; set; } = default!;
+
+    private CancellationTokenSource? _life;
+    private bool _busy;
+
+    private string Css => Toast.Kind switch
+    {
+        ToastKind.Success => "ok",
+        ToastKind.Info => "info",
+        ToastKind.Warning => "warn",
+        _ => "error",
+    };
+
+    protected override void OnInitialized() => Start();
+
+    private void Hold() => _life?.Cancel();
+
+    // Its time starts again each time the pointer or the focus leaves it.
+    private void Start()
+    {
+        _life?.Cancel();
+        var life = _life = new CancellationTokenSource();
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await Task.Delay(Toast.Life, life.Token);
+                if (!_busy)
+                    Feedback.Dismiss(Toast.Id);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+    }
+
+    private async Task ActAsync()
+    {
+        if (_busy || Toast.Action is not { } action)
+            return;
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            Feedback.Fail(PlainError.Of(ex, $"« {Toast.ActionLabel} » impossible"));
+        }
+        Feedback.Dismiss(Toast.Id);
+    }
+
+    public void Dispose() => _life?.Cancel();
+}

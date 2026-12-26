@@ -45,6 +45,13 @@ public sealed class GridColumn<T>
         return string.Compare(a.ToString(), b.ToString(), StringComparison.CurrentCultureIgnoreCase);
     });
 
+    // Empty values last, whichever the direction.
+    public static IEnumerable<T> Sort(IEnumerable<T> rows, GridColumn<T> column, bool descending)
+    {
+        var filled = rows.OrderBy(r => column.Key(r) == null);
+        return descending ? filled.ThenByDescending(r => column.Key(r), Comparer) : filled.ThenBy(r => column.Key(r), Comparer);
+    }
+
     private static bool IsNumber(object o) => o is int or long or double or float or decimal;
 
     // Lower case without accents: "Équipe" matches "equipe".

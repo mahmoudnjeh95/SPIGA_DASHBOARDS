@@ -16,6 +16,38 @@ public sealed class SlideChoice
     // slide it follows by default. Duration null = the plant's.
     public List<SlideSetting> Slides { get; set; } = new();
 
+    // « Mes machines »: the machines this account (screen) shows, its
+    // slides, lines, plant figures and stop pop-up worked out over them
+    // alone. Empty = every machine the account may see (and those added
+    // later). An id no longer offered (scope narrowed, machine removed) is
+    // ignored; none left = every machine, a screen never stays empty.
+    public List<string> Machines { get; set; } = new();
+
+    // The stop ticker of the machine slides; false = not shown here.
+    public bool ShowTicker { get; set; } = true;
+
+    // The machines shown out of those the account may see (same order).
+    public List<Machine> MachinesOf(IReadOnlyList<Machine> offered)
+    {
+        if (Machines.Count == 0)
+            return offered.ToList();
+        var chosen = offered.Where(m => Machines.Contains(m.MachineId, StringComparer.OrdinalIgnoreCase)).ToList();
+        return chosen.Count == 0 ? offered.ToList() : chosen;
+    }
+
+    // Fewer machines than the account may see: plant slides say « sélection ».
+    public bool Narrows(IReadOnlyList<Machine> offered) => MachinesOf(offered).Count < offered.Count;
+
+    // The machines ticked, as kept: every one offered = empty (all, new ones too).
+    public static List<string> MachinesKept(IReadOnlyList<Machine> offered, IEnumerable<string> ticked)
+    {
+        var set = ticked.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var chosen = offered.Where(m => set.Contains(m.MachineId)).Select(m => m.MachineId).ToList();
+        if (chosen.Count == 0)
+            throw new RuleViolationException("Choisissez au moins une machine.");
+        return chosen.Count == offered.Count ? new List<string>() : chosen;
+    }
+
     public bool IsHidden(string key) => Slides.Any(s => s.Key == key && !s.Enabled);
 
     public int? SecondsOf(string key) => Slides.FirstOrDefault(s => s.Key == key)?.DurationSeconds;
@@ -32,13 +64,17 @@ public sealed class SlideChoice
     }
 
     public bool Same(SlideChoice other)
-        => Ordered == other.Ordered && Slides.Select(s => (s.Key, s.Enabled, s.DurationSeconds))
+        => Ordered == other.Ordered && ShowTicker == other.ShowTicker
+           && Machines.SequenceEqual(other.Machines, StringComparer.OrdinalIgnoreCase)
+           && Slides.Select(s => (s.Key, s.Enabled, s.DurationSeconds))
             .SequenceEqual(other.Slides.Select(s => (s.Key, s.Enabled, s.DurationSeconds)));
 
     // plant = the slides in the plant's order; rows = the same as chosen.
     // before: its slides not listed now (machine switched off for a while)
     // keep what was chosen for when they come back.
-    public static SlideChoice Of(IReadOnlyList<SlideDescriptor> plant, IReadOnlyList<SlideSetting> rows, SlideChoice before)
+    // machines / showTicker: « Mes machines » and the ticker (null = as before).
+    public static SlideChoice Of(IReadOnlyList<SlideDescriptor> plant, IReadOnlyList<SlideSetting> rows, SlideChoice before,
+        List<string>? machines = null, bool? showTicker = null)
     {
         if (rows.All(r => !r.Enabled))
             throw new RuleViolationException("Choisissez au moins une diapositive.");
@@ -52,11 +88,21 @@ public sealed class SlideChoice
             Ordered = ordered,
             // The plant's order: only what differs from it.
             Slides = rows.Where(r => ordered || !r.Enabled || r.DurationSeconds != null).Concat(others).ToList(),
+            Machines = machines ?? before.Machines.ToList(),
+            ShowTicker = showTicker ?? before.ShowTicker,
         };
     }
 
     public const int MinSeconds = 5;
     public const int MaxSeconds = 3600;
+}
+
+// What « Mes diapositives » gives back: the slides it offered (for the
+// machines ticked), the rows as set, the machines kept (empty = all) and the
+// ticker. Turned into a SlideChoice by SlideChoice.Of.
+public sealed record SlidePickResult(List<SlideDescriptor> Plant, List<SlideSetting> Rows, List<string> Machines, bool ShowTicker)
+{
+    public SlideChoice ChoiceAfter(SlideChoice before) => SlideChoice.Of(Plant, Rows, before, Machines, ShowTicker);
 }
 
 public sealed partial class DashboardDeckService
@@ -78,7 +124,34 @@ public sealed partial class DashboardDeckService
     public async Task SaveSlideChoiceAsync(Actor actor, string workstation, string screen, SlideChoice choice)
     {
         var key = ChoiceKey(actor, workstation, screen) ?? throw new AccessDeniedException("Ce compte ne peut pas choisir ses diapositives.");
+        await CheckMachinesAsync(actor, choice);
         await store.SetAsync(key, choice, actor.Login);
+    }
+
+    // « Mes machines » never goes past what the account may see.
+    private async Task CheckMachinesAsync(Actor actor, SlideChoice choice)
+    {
+        if (choice.Machines.Count == 0)
+            return;
+        var offered = (await MachinesAsync(actor)).Select(m => m.MachineId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (choice.Machines.Any(id => !offered.Contains(id)))
+            throw new AccessDeniedException("Une machine choisie n'est pas visible pour ce compte.");
+    }
+
+    // An account's choice set by an administrator (Accès > compte > Écran):
+    // the account's own key, written in the administrator's name. The
+    // caller checks the administrator may manage the account.
+    public async Task<SlideChoice> SlideChoiceOfAsync(Actor account)
+        => account.User.Id > 0 && account.Can(Permission)
+            ? await store.GetAsync<SlideChoice>(SettingKeys.UserSlides(account.User.Id)) ?? new()
+            : new();
+
+    public async Task SaveSlideChoiceOfAsync(Actor account, SlideChoice choice, string by)
+    {
+        if (account.User.Id <= 0 || !account.Can(Permission))
+            throw new AccessDeniedException("Ce compte n'a pas le tableau de bord : pas d'écran à régler.");
+        await CheckMachinesAsync(account, choice);
+        await store.SetAsync(SettingKeys.UserSlides(account.User.Id), choice, by);
     }
 
     public double SecondsFor(SlideDescriptor slide, SlideChoice choice)

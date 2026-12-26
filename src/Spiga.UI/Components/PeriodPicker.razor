@@ -1,3 +1,5 @@
+@inject TimeProvider Clock
+
 <div class="f" title="Journées de production : de 6h à 6h le lendemain (le poste de nuit compte pour le jour où il a commencé)">
     <span>Période</span>
     <div class="segs" role="group" aria-label="Période">
@@ -12,29 +14,32 @@
 {
     <div class="f">
         <label for="@($"{Id}-from")">Du</label>
-        <input id="@($"{Id}-from")" type="date" value="@Value.CustomFrom.ToString("yyyy-MM-dd")" @onchange="e => SetFrom(e.Value)" />
+        <input id="@($"{Id}-from")" type="date" max="@Latest" value="@Value.CustomFrom.ToString("yyyy-MM-dd")" @onchange="e => SetFrom(e.Value)" />
     </div>
     <div class="f">
         <label for="@($"{Id}-to")">Au</label>
-        <input id="@($"{Id}-to")" type="date" value="@Value.CustomTo.ToString("yyyy-MM-dd")" @onchange="e => SetTo(e.Value)" />
+        <input id="@($"{Id}-to")" type="date" max="@Latest" value="@Value.CustomTo.ToString("yyyy-MM-dd")" @onchange="e => SetTo(e.Value)" />
     </div>
 }
 
 @code {
     [Parameter, EditorRequired] public Period Value { get; set; } = default!;
     [Parameter] public EventCallback<Period> ValueChanged { get; set; }
-    [Parameter] public IReadOnlyList<PeriodKind> Kinds { get; set; } = Enum.GetValues<PeriodKind>();
+    [Parameter] public IReadOnlyList<PeriodKind> Kinds { get; set; } = Usual;
     [Parameter] public string Id { get; set; } = "period";
 
-    private Task Pick(PeriodKind kind) => ValueChanged.InvokeAsync(Value with { Kind = kind });
+    private static readonly PeriodKind[] Usual = Enum.GetValues<PeriodKind>().Where(k => k != PeriodKind.LastMonth).ToArray();
 
-    private Task SetFrom(object? value)
-        => DateTime.TryParse(value?.ToString(), CultureInfo.InvariantCulture, out var d)
-            ? ValueChanged.InvokeAsync(Value with { CustomFrom = d, CustomTo = Value.CustomTo < d ? d : Value.CustomTo })
-            : Task.CompletedTask;
+    private DateTime Now => Clock.GetLocalNow().DateTime;
+    private string Latest => Shifts.ProductionDate(Now).ToString("yyyy-MM-dd");
 
-    private Task SetTo(object? value)
-        => DateTime.TryParse(value?.ToString(), CultureInfo.InvariantCulture, out var d)
-            ? ValueChanged.InvokeAsync(Value with { CustomTo = d, CustomFrom = Value.CustomFrom > d ? d : Value.CustomFrom })
-            : Task.CompletedTask;
+    private Task Pick(PeriodKind kind) => ValueChanged.InvokeAsync(Value.As(kind, Now));
+
+    private Task SetFrom(object? value) => Date(value) is { } d ? ValueChanged.InvokeAsync(Value.WithFrom(d, Now)) : Task.CompletedTask;
+
+    private Task SetTo(object? value) => Date(value) is { } d ? ValueChanged.InvokeAsync(Value.WithTo(d, Now)) : Task.CompletedTask;
+
+    // A year still being typed ("0002-...") is not a date yet.
+    private static DateTime? Date(object? value)
+        => DateTime.TryParse(value?.ToString(), CultureInfo.InvariantCulture, out var d) && d.Year >= 2000 ? d : null;
 }

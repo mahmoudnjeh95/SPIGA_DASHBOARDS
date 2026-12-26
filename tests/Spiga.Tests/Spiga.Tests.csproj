@@ -13,6 +13,15 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
+  <!-- The chart pictures of the Excel / PDF exports are drawn with SkiaSharp
+       (LiveCharts), which ships its native libraries for Windows and macOS
+       only. These let the export tests run on a Linux build agent too; the
+       application itself is unchanged. -->
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="7.3.0.3" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

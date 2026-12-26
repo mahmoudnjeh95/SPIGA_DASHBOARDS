@@ -122,12 +122,18 @@ public sealed class Actor
                            && (machineId == null || g.Scope.AllowsMachine(machineId, sector))
                            && (team == null || g.Scope.AllowsTeam(team)));
 
-    // The permission over the whole sector: a grant on that sector that is not
-    // narrowed to some machines (data entered per sector, not per machine).
-    public bool AllowsSectorWide(string permission, string sector, string? team = null)
+    // The permission over the whole sector (data entered per sector, not per
+    // machine): one grant on that sector that is narrowed neither to some
+    // machines nor to platforms, unless its platforms hold every machine of
+    // the sector. sectorMachines: the active machines of the sector; null or
+    // empty (list not read): a scope made of platforms is then refused, never
+    // guessed.
+    public bool AllowsSectorWide(string permission, string sector, string? team = null, IReadOnlyCollection<string>? sectorMachines = null)
         => Grants.Any(g => g.Role.EffectivePermissions.Has(permission)
                            && g.Scope.AllowsSector(sector)
                            && g.Scope.Machines.Count == 0
+                           && (g.Scope.Platforms.Count == 0
+                               || sectorMachines is { Count: > 0 } && sectorMachines.All(m => g.Scope.AllowsMachine(m, sector)))
                            && (team == null || g.Scope.AllowsTeam(team)));
 
     // The permission for this team, whatever the machines (data kept per

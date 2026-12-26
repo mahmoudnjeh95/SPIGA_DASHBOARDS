@@ -81,7 +81,10 @@ public partial class App : Application
             // Off the UI thread: the awaits inside must not wait for it.
             Task.Run(async () =>
             {
-                await new Migrator(new AppDb(appDb)).MigrateAsync();
+                var migrator = new Migrator(new AppDb(appDb));
+                await migrator.MigrateAsync();
+                if (migrator.Warning != null)
+                    AppLogger.Log(migrator.Warning);
                 await AppData.ImportLegacyAsync(activeFactory, appDb);
             }).GetAwaiter().GetResult();
         }

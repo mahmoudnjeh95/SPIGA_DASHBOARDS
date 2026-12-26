@@ -16,7 +16,7 @@ public sealed class SnapshotDb : IDisposable
 
     public SnapshotDb()
     {
-        using var c = new SqliteConnection($"Data Source={_path}");
+        using var c = Open();
         c.Execute(@"
             CREATE TABLE Machines (MachineId TEXT PRIMARY KEY, MachineName TEXT NOT NULL, MachineType TEXT NOT NULL, Sector TEXT NOT NULL, IPAddress TEXT NOT NULL, IsActive INTEGER NOT NULL DEFAULT 1);
             INSERT INTO Machines VALUES ('CC01','Contrôle CC01','','Couscous','',1), ('PC01','Peseuse PC01','','Pate courte','',1);
@@ -57,7 +57,15 @@ public sealed class SnapshotDb : IDisposable
 
     public static string Text(DateTime t) => t.ToString("yyyy-MM-dd HH:mm:ss");
 
-    public SqliteConnection Open() => new($"Data Source={_path}");
+    // For writing test rows: one row per statement, so no sync to disk after
+    // each (a day of snapshots took ~20 s, past the CI time limit in all).
+    public SqliteConnection Open()
+    {
+        var c = new SqliteConnection($"Data Source={_path}");
+        c.Open();
+        c.Execute("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF;");
+        return c;
+    }
 
     public IDbConnectionFactory Factory => new SqliteConnectionFactory(_path);
 

@@ -1,0 +1,89 @@
+@* « Mis à jour à 01:16 » and a button; reads the page again every Seconds
+   while it is shown (not while the session is locked, the tab is hidden or
+   Paused). OnRefresh is a quiet read (SpigaPage.Refresh): it answers false
+   when it could not read, the figures shown then stay. *@
+@implements IDisposable
+@inject UserSession Session
+@inject TimeProvider Clock
+@inject IJSRuntime JS
+
+<span class="refreshed">
+    <span class="@(_failed ? "warn" : "")">@(_failed ? $"Actualisation impossible, chiffres de {At:HH:mm}" : $"Mis à jour à {At:HH:mm}")</span>
+    <button type="button" class="icon-btn @(_busy ? "busy" : "")" title="Actualiser maintenant" aria-label="Actualiser maintenant"
+            disabled="@_busy" @onclick="ReadAsync">@Icons.Svg("refresh")</button>
+</span>
+
+@code {
+    // When the figures shown were read (the page sets it after each read).
+    [Parameter, EditorRequired] public DateTime At { get; set; }
+    [Parameter, EditorRequired] public Func<Task<bool>> OnRefresh { get; set; } = () => Task.FromResult(true);
+    [Parameter] public int Seconds { get; set; } = 60;
+    [Parameter] public bool Paused { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private bool _busy, _failed;
+    private DateTime _shownAt;
+
+    protected override void OnInitialized() => _ = LoopAsync();
+
+    // Read again by the page itself (another period): the failure is over.
+    protected override void OnParametersSet()
+    {
+        if (At != _shownAt)
+            _failed = false;
+        _shownAt = At;
+    }
+
+    private async Task LoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, Seconds)), Clock);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+                await InvokeAsync(async () =>
+                {
+                    if (!Paused && !Session.IsLocked && Session.Actor != null && await VisibleAsync())
+                        await ReadAsync();
+                });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task<bool> VisibleAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<bool>("spigaShell.visible");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private async Task ReadAsync()
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        StateHasChanged();
+        try
+        {
+            _failed = !await OnRefresh();
+        }
+        finally
+        {
+            _busy = false;
+        }
+        if (!_stop.IsCancellationRequested)
+            StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+}

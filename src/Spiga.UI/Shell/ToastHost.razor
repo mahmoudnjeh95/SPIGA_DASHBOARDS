@@ -1,0 +1,59 @@
+@* The messages of Feedback, fixed over the page at every scroll position.
+   Two live regions, always present (a region added together with its text is
+   not read out): successes politely, errors at once. *@
+@implements IDisposable
+@inject Feedback Feedback
+@inject IJSRuntime JS
+
+<div class="toasts" @ref="_el" popover="manual">
+    <div class="toasts-in" role="status" aria-live="polite">
+        @foreach (var t in _toasts.Where(t => !Urgent(t)))
+        {
+            <ToastItem @key="t.Id" Toast="t" />
+        }
+    </div>
+    <div class="toasts-in" role="alert" aria-live="assertive">
+        @foreach (var t in _toasts.Where(Urgent))
+        {
+            <ToastItem @key="t.Id" Toast="t" />
+        }
+    </div>
+</div>
+
+@code {
+    private ElementReference _el;
+    private IReadOnlyList<Toast> _toasts = Array.Empty<Toast>();
+    private long _raised;
+
+    private static bool Urgent(Toast t) => t.Kind is ToastKind.Error or ToastKind.Warning;
+
+    protected override void OnInitialized()
+    {
+        _toasts = Feedback.Toasts;
+        Feedback.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        _toasts = Feedback.Toasts;
+        StateHasChanged();
+    });
+
+    // A new message goes above any window opened meanwhile (top layer).
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var last = _toasts.Count == 0 ? 0 : _toasts.Max(t => t.Id);
+        if (last <= _raised && !(_toasts.Count == 0 && _raised > 0))
+            return;
+        _raised = last;
+        try
+        {
+            await JS.InvokeVoidAsync("spigaShell.toasts", _el, _toasts.Count > 0);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
+    }
+
+    public void Dispose() => Feedback.Changed -= OnChanged;
+}

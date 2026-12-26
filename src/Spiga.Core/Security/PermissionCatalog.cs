@@ -34,6 +34,9 @@ public static class Perm
     public const string OuvrirDashboard = "conditionnement:dashboard";
     // The note shown on every screen of the site: over the whole plant.
     public const string NoteEcran = "conditionnement:note";
+    // Choosing which accepted target a machine is really on (« Cibles à vérifier »).
+    // Adding a target to the list is ParametresPoste.
+    public const string CibleChoisir = "conditionnement:cible";
     public const string ParametresPoste = "parametres:administrer";
 
     // Pointage (attendance sheets of the packaging service).
@@ -43,8 +46,15 @@ public static class Perm
     public const string PointageAnciens = "pointage:anciens";
     // Heures supplémentaires: interdire, limite mensuelle, statistiques.
     public const string HeuresSup = "pointage:heures-sup";
+    // The same screen, read only (HeuresSup opens it too).
+    public const string HeuresSupVoir = "pointage:heures-sup-voir";
     public const string ReferentielsSaisir = "referentiels:saisir";
     public const string Polyvalence = "rh-nominatif:polyvalence";
+
+    // Qualification des arrêts, apart from the planning board (PlanifierArrets):
+    // a chef d'équipe gives a cause to the stops of the own team and plans nothing.
+    public const string QualifierArrets = "maintenance:qualifier";
+    public const string PlanifierArrets = "maintenance:saisir";
 
     // Responsables: cover several teams (or all). Without it an account is
     // bound to one team and sees the postes of that team only.
@@ -107,6 +117,9 @@ public static class PermissionCatalog
         Add(Modules.Conditionnement, "tv", "Ouvrir SPIGA TV (écran TV)", "Les diapositives seules, plein écran ; avec « Tableau de bord détaillé », sur toute l'usine");
         Add(Modules.Conditionnement, "note", "Modifier la note de l'écran", "Bandeau affiché sur tous les écrans du site : sur toute l'usine");
 
+        Add(Modules.Conditionnement, "cible", "Choisir la bonne cible d'une machine",
+            "Quand la cible reçue n'est pas dans Paramètres › Cadences, ou ne correspond pas au poids des paquets : choisir parmi les cibles acceptées. En ajouter une demande « Modifier les paramètres du poste »");
+
         View(Modules.Rendement); Export(Modules.Rendement);
 
         View(Modules.Silos);
@@ -118,7 +131,8 @@ public static class PermissionCatalog
         View(Modules.Qualite); Export(Modules.Qualite);
 
         View(Modules.Maintenance);
-        Add(Modules.Maintenance, "saisir", "Qualifier les arrêts, planifier", "Planification, plans de maintenance");
+        Add(Modules.Maintenance, "qualifier", "Qualifier les arrêts", "Donner leur cause aux arrêts et déclarer une panne ; un compte rattaché à une équipe : ses postes seulement");
+        Add(Modules.Maintenance, "saisir", "Planifier les arrêts et la maintenance", "Planification, règles de maintenance préventive");
         Add(Modules.Maintenance, "valider", "Valider les interventions");
         Export(Modules.Maintenance);
 
@@ -133,12 +147,14 @@ public static class PermissionCatalog
         Add(Modules.Pointage, "saisir", "Pointer son équipe", "Feuille du poste de son équipe, d'hier ou d'aujourd'hui");
         Add(Modules.Pointage, "corriger", "Corriger un pointage validé", "Avec un motif, gardé dans l'historique de la feuille");
         Add(Modules.Pointage, "anciens", "Pointer et corriger avant hier", "Sans ce droit : uniquement les postes d'hier et d'aujourd'hui");
+        Add(Modules.Pointage, "heures-sup-voir", "Consulter les heures supplémentaires",
+            "Heures par personne, limite, interdictions et dérogations, sans rien changer ; avec « Consulter les feuilles de pointage »");
         Add(Modules.Pointage, "heures-sup", "Gérer les heures supplémentaires",
             "Chef de production : interdire des personnes, fixer la limite mensuelle par personne, statistiques par personne");
 
         View(Modules.SaisieDechets, "Consulter les saisies");
         Add(Modules.SaisieDechets, "saisir", "Saisir les déchets emballage", "Par machine ; créer, modifier et soumettre à nouveau ses brouillons");
-        Add(Modules.SaisieDechets, "produit", "Saisir les déchets produit", "Par secteur ; le périmètre doit couvrir tout le secteur (pas limité à des machines)");
+        Add(Modules.SaisieDechets, "produit", "Saisir les déchets produit", "Par secteur ; le périmètre doit couvrir toutes les machines du secteur");
         Add(Modules.SaisieDechets, "autres-postes", "Saisir pour un autre poste",
             "Sans ce droit : uniquement le poste en cours de son équipe (ou son dernier poste)");
         Add(Modules.SaisieDechets, "valider", "Valider ou renvoyer les saisies d'autrui", "Renvoyer = retourner à l'auteur avec un commentaire");

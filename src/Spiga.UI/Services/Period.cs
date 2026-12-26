@@ -12,6 +12,9 @@ public enum PeriodKind
     Custom,
     Last3Months,
     Last12Months,
+    // The whole month before this one (payroll). Not among the usual choices
+    // of PeriodPicker: a screen asks for it (Kinds).
+    LastMonth,
 }
 
 // A period of the screens, in production days: a production day runs from
@@ -37,6 +40,7 @@ public sealed record Period(PeriodKind Kind, DateTime CustomFrom, DateTime Custo
             PeriodKind.Yesterday => (today.AddDays(-1), today.AddDays(-1)),
             PeriodKind.Last7Days => (today.AddDays(-6), today),
             PeriodKind.Month => (new DateTime(today.Year, today.Month, 1), today),
+            PeriodKind.LastMonth => (new DateTime(today.Year, today.Month, 1).AddMonths(-1), new DateTime(today.Year, today.Month, 1).AddDays(-1)),
             PeriodKind.Last3Months => (today.AddMonths(-3).AddDays(1), today),
             PeriodKind.Last12Months => (today.AddYears(-1).AddDays(1), today),
             _ => (CustomFrom.Date, (CustomTo < CustomFrom ? CustomFrom : CustomTo).Date),
@@ -48,8 +52,41 @@ public sealed record Period(PeriodKind Kind, DateTime CustomFrom, DateTime Custo
     public (DateTime From, DateTime To) Range(DateTime now)
     {
         var (first, last) = Days(now);
-        return (first.AddHours(DayStartHour), last.AddDays(1).AddHours(DayStartHour));
+        return RangeOf(first, last);
     }
+
+    // The same for a day range chosen by dates (services, exports): the one
+    // way to turn production days into times.
+    public static (DateTime From, DateTime To) RangeOf(DateTime firstDay, DateTime lastDay)
+        => SpigaDashboards.App.ViewModels.PeriodRanges.DayRange(firstDay, lastDay);
+
+    // Said under a title or a total: what a "day" is on this screen.
+    public const string DayRule = "journées de production, de 06 h à 06 h";
+
+    // Another kind, starting from the days shown: « Dates » opens on them.
+    public Period As(PeriodKind kind, DateTime now)
+    {
+        if (kind != PeriodKind.Custom || Kind == PeriodKind.Custom)
+            return this with { Kind = kind };
+        var (first, last) = Days(now);
+        return new Period(PeriodKind.Custom, first, last);
+    }
+
+    // Dates typed by the user: never after today, the other end follows when
+    // they cross.
+    public Period WithFrom(DateTime day, DateTime now)
+    {
+        var from = Min(day.Date, Shifts.ProductionDate(now));
+        return this with { CustomFrom = from, CustomTo = CustomTo < from ? from : CustomTo };
+    }
+
+    public Period WithTo(DateTime day, DateTime now)
+    {
+        var to = Min(day.Date, Shifts.ProductionDate(now));
+        return this with { CustomTo = to, CustomFrom = CustomFrom > to ? to : CustomFrom };
+    }
+
+    private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
     // Calendar days (midnight to midnight), for timestamps such as the audit trail.
     // A period that includes the poste in progress reaches the present
@@ -79,9 +116,9 @@ public sealed record Period(PeriodKind Kind, DateTime CustomFrom, DateTime Custo
                 => $"Aujourd'hui : journée du {from.ToString("dddd d MMMM yyyy", French)}, poste de nuit en cours",
             PeriodKind.Today => "Aujourd'hui, " + from.ToString("dddd d MMMM yyyy", French),
             PeriodKind.Yesterday => "Hier, " + from.ToString("dddd d MMMM yyyy", French),
-            PeriodKind.Month => from.ToString("MMMM yyyy", French),
+            PeriodKind.Month or PeriodKind.LastMonth => from.ToString("MMMM yyyy", French),
             _ when from == last => from.ToString("dddd d MMMM yyyy", French),
-            _ => $"du {from.ToString("d MMM", French)} au {last.ToString("d MMM yyyy", French)}",
+            _ => $"du {from.ToString(from.Year == last.Year ? "d MMM" : "d MMM yyyy", French)} au {last.ToString("d MMM yyyy", French)}",
         };
     }
 
@@ -91,6 +128,7 @@ public sealed record Period(PeriodKind Kind, DateTime CustomFrom, DateTime Custo
         PeriodKind.Yesterday => "Hier",
         PeriodKind.Last7Days => "7 jours",
         PeriodKind.Month => "Mois",
+        PeriodKind.LastMonth => "Mois précédent",
         PeriodKind.Last3Months => "3 mois",
         PeriodKind.Last12Months => "12 mois",
         _ => "Dates",

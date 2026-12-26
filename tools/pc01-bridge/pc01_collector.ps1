@@ -1,5 +1,5 @@
 <#
-  pc01_collector.ps1  --  read-only collector for the PC01 checkweigher (192.168.2.35).
+  pc01_collector.ps1  --  read-only collector for the PC01 checkweigher (10.16.36.135).
 
   WHY: PC01 was reflashed with newer WinMachLite firmware whose port-5001 supervisor
   can be READ (GETSTATUS/PRODREQ/LOTTOREQ) but not driven (GETRECIPESLIST returns
@@ -23,7 +23,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Ip          = '192.168.2.35',
+  [string]$Ip          = '10.16.36.135',
   [int]   $Port        = 5001,
   [string]$Line        = 'PC01',
   [string]$CodeName    = 'PC01PROD',                    # 8-char production name -> codice_articolo

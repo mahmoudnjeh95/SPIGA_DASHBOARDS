@@ -1,0 +1,45 @@
+@* The last minute before the inactivity lock. Any click or key is enough to
+   stay; nothing typed is lost either way. *@
+@implements IDisposable
+@inject UserSession Session
+
+<Dialog Open="true" Title="Êtes-vous toujours là ?" Size="small" Alert="true" ShowClose="false" OnClose="Session.Touch">
+    <ChildContent>
+        <p class="dlg-impact">Sans activité, la session se verrouille dans <b class="num">@Left s</b>. La page et ce que vous avez saisi seront gardés.</p>
+    </ChildContent>
+    <Actions>
+        <button type="button" class="bar acc" autofocus @onclick="Session.Touch">Rester connecté</button>
+    </Actions>
+</Dialog>
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+
+    private int Left => Math.Max(0, (int)Math.Ceiling(Session.TimeBeforeLock.TotalSeconds));
+
+    protected override void OnInitialized() => _ = CountAsync();
+
+    private async Task CountAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+                await InvokeAsync(() =>
+                {
+                    StateHasChanged();
+                    if (Session.TimeBeforeLock <= TimeSpan.Zero)
+                        Session.CheckInactivity();
+                });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+}

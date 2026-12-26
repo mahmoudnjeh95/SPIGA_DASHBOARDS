@@ -1,6 +1,6 @@
 # PC01 collector — reads the weigher directly, feeds the dashboard
 
-**Live since 16/11/2026.** PC01 ("STV C PC", 192.168.2.35) was reflashed with newer
+**Live since 16/11/2026.** PC01 ("STV C PC", 10.16.36.135) was reflashed with newer
 WinMachLite firmware whose port-5001 supervisor can be **read** but not **driven**:
 `GETRECIPESLIST` returns `SOR__EOR` (empty), `RESETPRODCMD_` resets the socket. So
 StatsViewer can connect and read PC01 but can **never start/record a production** on it,
@@ -58,7 +58,7 @@ nothing changes. Otherwise it lists the problems and asks before running
 - Reinstall:   `powershell -File install_pc01_collector.ps1`  (needs elevation for the task)
 - **Remove / restore StatsViewer on PC01** (e.g. after Stiavelli fixes the firmware):
   `powershell -File install_pc01_collector.ps1 -Uninstall`  → deletes the task and restores
-  PC01's StatsViewer IP to 192.168.2.35. Then re-enable PC01 in StatsViewer.
+  PC01's StatsViewer IP to 10.16.36.135. Then re-enable PC01 in StatsViewer.
 
 ## When Stiavelli fixes the firmware
 Run `-Uninstall`, re-enable PC01 in StatsViewer, and StatsViewer resumes normally. Keep

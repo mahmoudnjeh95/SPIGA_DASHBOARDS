@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Spiga.Core.Plant;
 using Spiga.Core.Security;
 using SpigaDashboards.App.Data;
@@ -14,7 +13,11 @@ public sealed record MachineFigures(PlantMachine Machine, KpiSummary Kpi, double
     public bool HasProduction => Kpi.TotalBags > 0;
 }
 
-public sealed record MachineState(bool Connected, bool Running, DateTime? LastData, string? Product);
+public sealed record MachineState(bool Connected, bool Running, DateTime? LastData, string? Product)
+{
+    // The planned break going on (Paramètres > Pauses), whatever the machine does.
+    public DateTime? BreakUntil { get; init; }
+}
 
 // Read-only access to the production database (Stiavelli "stats"):
 // machines, team roster, KPIs. Also the plant referential the core
@@ -24,12 +27,6 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
 {
     private IReadOnlyList<PlantMachine>? _machines;
     private DateTime _machinesLoadedAt;
-
-    // Lots read from stats, kept a few seconds: the overview, Mon poste and
-    // Conditionnement ask for the same machines and period one after the
-    // other (and several sessions at once); the query is the slow part.
-    private static readonly TimeSpan LotsLifetime = TimeSpan.FromSeconds(20);
-    private readonly ConcurrentDictionary<string, (DateTime At, Task<List<ProductionBucket>> Lots)> _lots = new();
 
     public AppSettings Settings => settings;
 
@@ -138,36 +135,11 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
         Actor actor, string permission, IReadOnlyCollection<PlantMachine> machines, DateTime from, DateTime to, int? shiftId)
     {
         var sectorOf = machines.ToDictionary(m => m.Id, m => m.Sector);
-        var lots = await SharedLotsAsync(machines.Select(m => m.Id).OrderBy(id => id, StringComparer.Ordinal).ToList(), from, to);
+        var lots = await repository.GetLotsForMachinesAsync(sectorOf.Keys, from, to);
         return lots
             .Where(l => shiftId == null || l.ShiftId == shiftId)
             .Where(l => sectorOf.TryGetValue(l.MachineId, out var sector) && actor.Allows(permission, sector, l.MachineId, teams.TeamOf(l)))
             .ToList();
-    }
-
-    private async Task<List<ProductionBucket>> SharedLotsAsync(List<string> machineIds, DateTime from, DateTime to)
-    {
-        var now = Now;
-        var key = $"{string.Join(",", machineIds)}|{from:O}|{to:O}";
-        if (_lots.Count > 64)
-            foreach (var old in _lots.Where(e => now - e.Value.At >= LotsLifetime).ToList())
-                _lots.TryRemove(old);
-        // Started on the thread pool, not on the asking session's Blazor
-        // context: other sessions await the same task and must not wait
-        // behind that session's work (or for a session that has closed).
-        Task<List<ProductionBucket>> Query() => Task.Run(() => repository.GetLotsForMachinesAsync(machineIds, from, to));
-        var entry = _lots.AddOrUpdate(key,
-            _ => (now, Query()),
-            (_, cached) => now - cached.At < LotsLifetime && !cached.Lots.IsFaulted ? cached : (now, Query()));
-        try
-        {
-            return await entry.Lots;
-        }
-        catch
-        {
-            _lots.TryRemove(new KeyValuePair<string, (DateTime, Task<List<ProductionBucket>>)>(key, entry));
-            throw;
-        }
     }
 
     public MachineFigures Figures(PlantMachine machine, IReadOnlyCollection<ProductionBucket> lots)
@@ -175,7 +147,7 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
         var mine = lots.Where(l => l.MachineId == machine.Id).ToList();
         var trsBand = settings.TrsBandFor(machine.Id);
         var weightBand = settings.WeightBandFor(machine.Id);
-        var kpi = KpiCalculator.Summarize(mine, KpiCalculator.AvailabilityPercent(mine), trsBand, weightBand);
+        var kpi = KpiCalculator.HidePending(KpiCalculator.Summarize(mine, KpiCalculator.AvailabilityPercent(mine), trsBand, weightBand), mine);
         return new MachineFigures(machine, kpi, settings.TrsTarget(machine.Id),
             trsBand.Severity(kpi.TrsPercent), KpiCalculator.WeightDeviationSeverity(kpi.WeightDeviationPercent, weightBand));
     }
@@ -183,13 +155,21 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
     public static KpiSummary Total(IReadOnlyCollection<ProductionBucket> lots)
         => KpiCalculator.Summarize(lots, KpiCalculator.AvailabilityPercent(lots));
 
+    // Null without anything measured (shown N/D): 0 % would read as a
+    // machine stopped all along.
+    public static double? Availability(KpiSummary? k)
+        => k is null or { TotalBags: 0, AvailabilityPercent: 0, QualityPercent: null } ? null : k.AvailabilityPercent;
+
     public async Task<MachineState?> StateAsync(string machineId)
     {
         var status = await repository.GetLatestStatusAsync(machineId);
         return status == null
             ? null
-            : new MachineState(status.IsConnected, status.IsConnected && status.BeltRunning, status.Timestamp,
-                status.CurrentProduction?.ProductName);
+            : new MachineState(status.IsConnected, status.IsConnected && status.BeltRunning,
+                // No snapshot at all: no date, never 01/01/0001.
+                status.Timestamp == default ? null : status.Timestamp,
+                status.CurrentProduction?.ProductName)
+            { BreakUntil = BreakSchedule.CurrentEnd(BreakSchedule.DayWindows(settings.PlannedBreaks), Now) };
     }
 
     // Lines stopped right now, each with the start of its stop (same rules
@@ -197,10 +177,11 @@ public sealed class PlantData(ProductionRepository repository, AppSettings setti
     public Task<IReadOnlyDictionary<string, OngoingStop>> OngoingStopsAsync()
         => OngoingStopService.GetAsync(repository, settings);
 
-    public double AverageTrsTarget(IEnumerable<PlantMachine> machines)
+    // Null without a machine: no target rather than an invented one.
+    public double? AverageTrsTarget(IEnumerable<PlantMachine> machines)
     {
         var targets = machines.Select(m => settings.TrsTarget(m.Id)).ToList();
-        return targets.Count == 0 ? AppSettings.DefaultTrsTarget : targets.Average();
+        return targets.Count == 0 ? null : targets.Average();
     }
 
     public void ForgetMachines() => _machines = null;

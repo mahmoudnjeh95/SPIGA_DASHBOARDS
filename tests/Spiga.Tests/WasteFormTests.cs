@@ -82,3 +82,34 @@ public class WasteFormTests
         Assert.Equal((new DateTime(2026, 11, 13), new DateTime(2026, 11, 20)), week.CalendarRange(morning));
     }
 }
+
+public class WasteWordingTests
+{
+    private static WasteFormCheck Produit(string qty, string unit)
+        => WasteFormCheck.Of(new WasteFormInput(WasteKind.Produit, "Couscous", qty, unit, "Démarrage de ligne", ""));
+
+    [Fact]
+    public void A_quantity_in_tonnes_is_always_asked_and_the_unit_is_named_only_where_it_can_be_chosen()
+    {
+        Assert.True(Produit("4", WasteUnits.Tonne).AsksConfirmation);
+        Assert.False(Produit("4", WasteUnits.Tonne).Unusual);
+        Assert.False(Produit("4", WasteUnits.Kg).AsksConfirmation);
+        Assert.True(Produit("5001", WasteUnits.Kg).AsksConfirmation);
+        Assert.DoesNotContain("unité", Produit("100001", WasteUnits.Kg).QuantityError);
+        Assert.Contains("unité", Produit("101", WasteUnits.Tonne).QuantityError);
+    }
+
+    [Fact]
+    public void Open_entries_are_counted_with_one_list_of_names()
+    {
+        Assert.Null(WasteStatuses.Open(0, 0));
+        Assert.Equal("3 à valider", WasteStatuses.Open(3, 0));
+        Assert.Equal("1 renvoyée", WasteStatuses.Open(0, 1));
+        Assert.Equal("3 à valider · 2 renvoyées", WasteStatuses.Open(3, 2));
+        Assert.Equal("1 à valider · 1 renvoyée", WasteStatuses.Open(new[]
+        {
+            new WasteEntry { Status = WasteStatus.Brouillon }, new WasteEntry { Status = WasteStatus.Renvoyee },
+            new WasteEntry { Status = WasteStatus.Validee }, new WasteEntry { Status = WasteStatus.Annulee },
+        }));
+    }
+}

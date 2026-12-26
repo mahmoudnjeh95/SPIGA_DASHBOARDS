@@ -1,0 +1,16 @@
+@* « Voir l'historique »: what the journal d'audit holds on one object
+   (Target, as the entries name it) or on a whole module. Only for those who
+   may open the journal. *@
+@inject UserSession Session
+
+@if (AuditTrailService.CanRead(Session.Actor))
+{
+    <a class="link" href="@Href">Voir l'historique</a>
+}
+
+@code {
+    [Parameter] public string? Target { get; set; }
+    [Parameter] public string? Module { get; set; }
+
+    private string Href => "admin/audit?" + (Target != null ? "objet=" + Uri.EscapeDataString(Target) : "module=" + Uri.EscapeDataString(Module ?? ""));
+}

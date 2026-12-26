@@ -845,7 +845,7 @@ public partial class SettingsViewModel : ObservableObject
             AppLogger.Log("Base applicative injoignable après changement de connexion : " + ex);
         }
         _sharedSettings.Reset();
-        var shared = await _sharedSettings.PushAsync(_sharedAtOpen);
+        var shared = await _sharedSettings.PushAsync(_sharedAtOpen, _author);
         SharedSettingsMessage = shared.Message;
         // Saved: a second Enregistrer compares with what is now in the base.
         if (shared.Outcome == SharedSaveOutcome.Saved)

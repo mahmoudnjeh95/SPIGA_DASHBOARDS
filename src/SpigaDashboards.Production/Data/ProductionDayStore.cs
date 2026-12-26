@@ -17,9 +17,10 @@ namespace SpigaDashboards.App.Data;
 // Per machine and day, what that query returned (before the nominal rates
 // and empty bag weights of Paramètres, applied on reading). A stored day is
 // used while its fingerprint still matches, checked with two light queries
-// on the day: its snapshots (count, last row, total bags; StatsViewer
-// catching up late changes them), its lots (uploaded late), the planned
-// stops of Planification, the planned breaks and the product table. Any
+// on the day: its snapshots (count, last row, total bags, targets; StatsViewer
+// catching up late or a correction changes them), its lots (uploaded late), the planned
+// stops of Planification, the line's silences (ProductionSilence), the
+// planned breaks and the product table. Any
 // trouble (table missing, no rights, server down): the day is read from the
 // production database as before.
 public partial class ProductionRepository
@@ -27,7 +28,10 @@ public partial class ProductionRepository
     // Bump when the bucket query or its constants change: every stored day
     // is then read again once.
     // 2: no media_totale after a target change (DropMixedRunAveragesAsync).
-    private const int StoredDayVersion = 2;
+    // 3: time without any snapshot counted as stopped (ProductionSilence).
+    // 4: the targets are part of the fingerprint: a target corrected in stats
+    //    afterwards (RIC2, 10 g of 09/12/2026 set to 500 g) is read again.
+    private const int StoredDayVersion = 4;
 
     // The application database has no ProductionDayCache (older version) or
     // refused it: not tried again until ResetConnections.
@@ -48,6 +52,7 @@ public partial class ProductionRepository
         public long N { get; set; }
         public long Last { get; set; }
         public long Total { get; set; }
+        public long Targets { get; set; }
     }
 
     private sealed class StoredRow
@@ -192,7 +197,8 @@ VALUES (@source, @machineId, @day, @size, @weights, @fingerprint, @data, @savedA
         using var connection = _connectionFactory.CreateConnection();
         var snapshots = (await connection.QueryAsync<DayMark>($@"
 SELECT p.numero_linea AS MachineId, CAST(COUNT(*) AS BIGINT) AS N, CAST(MAX(p.progressivo) AS BIGINT) AS Last,
-       CAST(SUM(CAST(COALESCE(p.totale_confezioni, 0) AS BIGINT)) AS BIGINT) AS Total
+       CAST(SUM(CAST(COALESCE(p.totale_confezioni, 0) AS BIGINT)) AS BIGINT) AS Total,
+       CAST(SUM(CAST(COALESCE(p.peso_netto_impostato, 0) AS BIGINT)) AS BIGINT) AS Targets
 FROM produzione p
 WHERE {string.Format(lineFilter, "p.numero_linea")} AND p.tempo_fine >= @readFrom AND p.tempo_fine < @readTo
 GROUP BY p.numero_linea", parameters))
@@ -209,6 +215,7 @@ GROUP BY SUBSTRING(l.ID_produzione, 1, 4)", parameters))
 
         var products = await ProductsHashAsync(connection, d);
         var planned = await LoadPlannedStopsAsync(readFrom, readTo);
+        var silences = await SilenceMarksAsync(ids, from, to);
         var breaks = string.Join(",", BreakSchedule.DayWindows(_settings.PlannedBreaks).Select(w => $"{w.Start}-{w.End}"));
         var common = string.Join("|", StoredDayVersion, size, includeWeights, _settings.DataStartDate.ToString("O", CultureInfo.InvariantCulture),
             breaks, products);
@@ -222,7 +229,8 @@ GROUP BY SUBSTRING(l.ID_produzione, 1, 4)", parameters))
                 .Where(w => string.Equals(w.MachineId.Trim(), id, StringComparison.OrdinalIgnoreCase))
                 .Select(w => $"{w.Start:yyyyMMddHHmmss}-{w.End:yyyyMMddHHmmss}")
                 .Order(StringComparer.Ordinal));
-            var text = string.Join("|", common, id.ToUpperInvariant(), s?.N ?? 0, s?.Last ?? 0, s?.Total ?? 0, l?.N ?? 0, l?.Total ?? 0, windows);
+            var text = string.Join("|", common, id.ToUpperInvariant(), s?.N ?? 0, s?.Last ?? 0, s?.Total ?? 0, s?.Targets ?? 0, l?.N ?? 0, l?.Total ?? 0, windows,
+                silences.GetValueOrDefault(id, ""));
             result[id] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
         }
         return result;
@@ -251,6 +259,8 @@ GROUP BY SUBSTRING(l.ID_produzione, 1, 4)", parameters))
     private static string SourceOf(IDbConnectionFactory factory)
     {
         string id;
+        // The copy holds the same data: the days stored serve both.
+        factory = StatsLiveConnectionFactory.OriginalOf(factory);
         using (var connection = factory.CreateConnection())
         {
             var text = connection.ConnectionString;

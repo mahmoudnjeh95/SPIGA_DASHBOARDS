@@ -6,7 +6,7 @@
    added later in the référentiel gets the generic tag until it has a picture. *@
 @if (Artwork.Motif(Reason) is { } src)
 {
-    <span class="motif-art has-file @Class" style="width:@(Size)px;height:@(Size)px"><img src="@src" alt="" width="@Size" height="@Size" draggable="false" onerror="this.parentNode.classList.remove('has-file');this.remove()" />@((MarkupString)Svg(Reason))</span>
+    <span class="motif-art has-file @Class" style="width:@(Size)px;height:@(Size)px"><img src="@src" alt="" width="@Size" height="@Size" draggable="false" data-sp-fallback />@((MarkupString)Svg(Reason))</span>
 }
 else
 {

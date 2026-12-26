@@ -17,6 +17,14 @@ public readonly record struct TrsBand(double Target, double OrangeFrom)
     public static TrsBand Average(IReadOnlyCollection<TrsBand> bands)
         => bands.Count == 0 ? Default : new(bands.Average(b => b.Target), bands.Average(b => b.OrangeFrom));
 
+    // The target to show for a group: none without a machine in it, never the
+    // default one, which would be nobody's.
+    public static double? TargetOf(IReadOnlyCollection<TrsBand> bands) => bands.Count == 0 ? null : Average(bands).Target;
+
+    // The colour of a TRS against that target.
+    public static KpiSeverity SeverityOf(double? target, double? trsPercent)
+        => target is { } t ? ForTarget(t).Severity(trsPercent) : KpiSeverity.Unknown;
+
     public KpiSeverity Severity(double? trsPercent) => trsPercent switch
     {
         null => KpiSeverity.Unknown,

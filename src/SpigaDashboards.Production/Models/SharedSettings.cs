@@ -34,9 +34,23 @@ public class SharedSettings
     // before they existed: kept as they are.
     public List<DashboardLine>? DashboardLines { get; set; }
     public List<SlideSetting>? WebSlides { get; set; }
-    // Stop pop-up of the web dashboard and TV. null = saved by a version
-    // before it could be turned off: kept as it is.
+    // Stop alert of the web dashboard and TV: window, band or hidden. null =
+    // saved by a version before the choice, which only knew on or off
+    // (ShowWebStopAlerts, still written for those versions; null there too =
+    // older still): kept as it is.
+    public StopAlertDisplay? WebStopAlert { get; set; }
     public bool? ShowWebStopAlerts { get; set; }
+
+    // The two together; now = the display in use.
+    public StopAlertDisplay WebStopAlertOver(StopAlertDisplay now) => WebStopAlert ?? ShowWebStopAlerts switch
+    {
+        false => StopAlertDisplay.Hidden,
+        true when now == StopAlertDisplay.Hidden => StopAlertDisplay.Window,
+        _ => now,
+    };
+
+    public void SetWebStopAlert(StopAlertDisplay display)
+        => (WebStopAlert, ShowWebStopAlerts) = (display, display != StopAlertDisplay.Hidden);
 
     public static SharedSettings From(AppSettings settings) => new()
     {
@@ -54,6 +68,7 @@ public class SharedSettings
         StopTicker = settings.StopTicker,
         DashboardLines = settings.DashboardLines,
         WebSlides = settings.WebSlides,
+        WebStopAlert = settings.WebStopAlert,
         ShowWebStopAlerts = settings.ShowWebStopAlerts,
     };
 
@@ -67,6 +82,9 @@ public class SharedSettings
             settings.MachineWeightBands = MachineWeightBands;
         settings.PlannedBreaks = PlannedBreaks;
         settings.StopThresholdMinutes = StopThresholdMinutes;
+        // null = saved by a PC that does not know the earlier rotations: they
+        // are not forgotten.
+        TeamRotation.Earlier ??= settings.TeamRotation.Earlier;
         settings.TeamRotation = TeamRotation;
         settings.DataStartDate = DataStartDate;
         if (Slides != null)
@@ -81,12 +99,33 @@ public class SharedSettings
             settings.DashboardLines = DashboardLines;
         if (WebSlides != null)
             settings.WebSlides = WebSlides;
-        if (ShowWebStopAlerts is bool alerts)
-            settings.ShowWebStopAlerts = alerts;
+        settings.WebStopAlert = WebStopAlertOver(settings.WebStopAlert);
         DashboardLine.Upgrade(settings.DashboardLines, settings.WebSlides);
     }
 
-    public static string Serialize(AppSettings settings) => JsonSerializer.Serialize(From(settings));
+    // What an older version did not save, taken from the settings in use, as
+    // ApplyTo leaves it.
+    public SharedSettings CompletedWith(AppSettings settings)
+    {
+        MachineTrsTolerances ??= settings.MachineTrsTolerances;
+        MachineWeightBands ??= settings.MachineWeightBands;
+        Slides ??= settings.Slides;
+        SlideDurationSeconds ??= settings.SlideDurationSeconds;
+        Colors ??= settings.Colors;
+        StopTicker ??= settings.StopTicker;
+        DashboardLines ??= settings.DashboardLines;
+        WebSlides ??= settings.WebSlides;
+        SetWebStopAlert(WebStopAlertOver(settings.WebStopAlert));
+        TeamRotation.Earlier ??= settings.TeamRotation.Earlier;
+        return Clone();
+    }
+
+    // A copy of its own: changing it changes nothing in use.
+    public SharedSettings Clone() => Deserialize(ToJson())!;
+
+    public string ToJson() => JsonSerializer.Serialize(this);
+
+    public static string Serialize(AppSettings settings) => From(settings).ToJson();
 
     public static SharedSettings? Deserialize(string json)
     {

@@ -1,5 +1,6 @@
 @page "/admin/personnel"
 @inherits SpigaPage
+@inject IJSRuntime JS
 @inject StaffService Staff
 @inject PlantData Plant
 
@@ -21,10 +22,10 @@
 
     <div class="tabrow" role="tablist">
         <button type="button" role="tab" class="tab @(_tab == 0 ? "on" : "")" @onclick="() => _tab = 0">Employés <small>@_employees.Count(e => e.IsActive)</small></button>
-        <button type="button" role="tab" class="tab @(_tab == 1 ? "on" : "")" @onclick="() => _tab = 1">Lignes <small>@_lines.Count</small></button>
+        <button type="button" role="tab" class="tab @(_tab == 1 ? "on" : "")" @onclick="() => _tab = 1">Lignes des chefs d'équipe <small>@_lines.Count</small></button>
     </div>
 
-    <Flash Error="@Error" Info="@Info" />
+    <Flash Error="@Error" />
 
     @if (_tab == 0)
     {
@@ -37,25 +38,23 @@
             <span class="n">Triez en cliquant sur un titre de colonne, filtrez avec les cases sous les titres.</span>
         </div>
 
-        @if (Staff.CanEdit(Actor))
-        {
-            <section class="card">
-                <div class="card-head">
-                    <h2>@(_edit == null ? "Ajouter un employé" : $"Modifier {_edit.FullName}")</h2>
-                    @if (_edit != null)
-                    {
-                        <span class="sp"></span>
-                        <button type="button" class="link" @onclick="NewEmployee">Nouvel employé</button>
-                    }
-                </div>
+        <Dialog Open="_editing" Title="@(_edit == null ? "Ajouter un employé" : $"Modifier {_edit.FullName}")" Size="large" CloseOnBackdrop="!EmployeeDirty" OnClose="CloseEmployeeAsync">
+            <ChildContent>
+                <Flash Error="@Error" />
+                @if (_problems.Count > 0)
+                {
+                    <div class="notice error" role="alert">@FieldError.Summary(_problems.Select(p => p.Message))</div>
+                }
                 <div class="form">
                     <div class="f">
                         <label for="pe-name">Nom et prénom</label>
-                        <input id="pe-name" maxlength="80" placeholder="ex. BEN SAAD Med" @bind="_name" />
+                        <input id="pe-name" autofocus maxlength="80" placeholder="ex. BEN SAAD Med" @bind="_name" @attributes="@(Mark("name", "pe-name"))" />
+                        <FieldError For="pe-name" Text="@Wrong("name")" />
                     </div>
                     <div class="f">
                         <label for="pe-mat">Matricule (facultatif)</label>
-                        <input id="pe-mat" maxlength="20" size="10" @bind="_matricule" />
+                        <input id="pe-mat" maxlength="20" size="10" @bind="_matricule" @attributes="@(Mark("matricule", "pe-mat"))" />
+                        <FieldError For="pe-mat" Text="@Wrong("matricule")" />
                     </div>
                     @if (_edit != null)
                     {
@@ -72,7 +71,6 @@
                                 <small>il reste sur les feuilles des jours d'avant</small>
                             </div>
                         }
-                        <button type="button" class="bar" @onclick="SaveIdentityAsync">Enregistrer</button>
                     }
                 </div>
 
@@ -80,13 +78,14 @@
                 <div class="form">
                     <div class="f">
                         <label for="pe-team">Équipe</label>
-                        <select id="pe-team" @bind="_pTeam">
+                        <select id="pe-team" @bind="_pTeam" @attributes="@(Mark("team", "pe-team"))">
                             <option value="">Choisir…</option>
                             @foreach (var t in Plant.Teams)
                             {
                                 <option value="@t">@t</option>
                             }
                         </select>
+                        <FieldError For="pe-team" Text="@Wrong("team")" />
                     </div>
                     <div class="f">
                         <label for="pe-fn">Fonction</label>
@@ -101,46 +100,41 @@
                     {
                         <div class="f">
                             <label for="pe-machine">Machine</label>
-                            <select id="pe-machine" @bind="_pMachine">
+                            <select id="pe-machine" @bind="_pMachine" @attributes="@(Mark("post", "pe-machine"))">
                                 <option value="">Choisir…</option>
                                 @foreach (var m in _machines)
                                 {
                                     <option value="@m.Id">@m.Name · @Sectors.Label(m.Sector)</option>
                                 }
                             </select>
+                        <FieldError For="pe-machine" Text="@Wrong("post")" />
                         </div>
                     }
                     else if (StaffFunctions.HoldsLine(_pFunction))
                     {
                         <div class="f">
                             <label for="pe-line">Ligne</label>
-                            <select id="pe-line" @bind="_pLine">
+                            <select id="pe-line" @bind="_pLine" @attributes="@(Mark("post", "pe-line"))">
                                 <option value="0">Choisir…</option>
                                 @foreach (var l in _lines.Where(l => l.IsActive))
                                 {
                                     <option value="@l.Id">@l.Name (@string.Join(", ", l.Machines.Select(Plant.NameOf)))</option>
                                 }
                             </select>
+                        <FieldError For="pe-line" Text="@Wrong("post")" />
                         </div>
                     }
                     <div class="f">
                         <label for="pe-from">Date d'effet</label>
-                        <input id="pe-from" type="date" @bind="_pFrom" />
+                        <input id="pe-from" type="date" @bind="_pFrom" @attributes="@(Mark("from", "pe-from"))" />
+                        <FieldError For="pe-from" Text="@Wrong("from")" />
                     </div>
-                    @if (_edit == null)
-                    {
-                        <button type="button" class="bar acc" @onclick="AddAsync">Ajouter l'employé</button>
-                    }
-                    else
-                    {
-                        <button type="button" class="bar acc" @onclick="AddPostingAsync">Enregistrer l'affectation</button>
-                    }
                 </div>
 
                 @if (_edit != null)
                 {
                     <h3 class="pe-sub">Historique des affectations</h3>
-                    <table class="t">
+                    <div class="scroll"><table class="t">
                         <thead><tr><th>Dès le</th><th>Équipe</th><th>Fonction</th><th>Poste</th><th>Par</th><th></th></tr></thead>
                         <tbody>
                             @foreach (var p in _edit.Postings.OrderByDescending(p => p.ValidFrom))
@@ -155,10 +149,32 @@
                                 </tr>
                             }
                         </tbody>
-                    </table>
+                    </table></div>
                 }
-            </section>
-        }
+            </ChildContent>
+            <Actions>
+                @if (_edit != null)
+                {
+                    <HistoryLink Target="@_edit.FullName" />
+                }
+                <span class="nd" style="margin-right:auto">@(_edit != null && IdentityChanged && PostingChanged ? "Le nom et la nouvelle affectation sont enregistrés ensemble." : "")</span>
+                <button type="button" class="bar" @onclick="CloseEmployeeAsync">@(EmployeeDirty ? "Annuler" : "Fermer")</button>
+                <button type="button" class="bar acc" disabled="@(!EmployeeDirty)" @onclick="SaveEmployeeAsync">@(_edit == null ? "Ajouter l'employé" : "Enregistrer")</button>
+            </Actions>
+        </Dialog>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>Employés</h2>
+                @if (Staff.CanEdit(Actor))
+                {
+                    <button type="button" class="bar acc small" @onclick="NewEmployee">Ajouter un employé</button>
+                }
+            </div>
+            <GridTable TItem="Employee" Items="@_employees.Where(e => _showInactive || e.IsActive).ToList()" Columns="EmployeeColumns"
+                       RowClass="@(e => (_edit?.Id == e.Id ? "sel " : "") + (e.IsActive ? "" : "cancelled"))"
+                       Empty="@($"Aucun employé. {(Staff.CanEdit(Actor) ? "Ajoutez-les un par un, ou importez une liste." : "")}")" />
+        </section>
 
         @if (Staff.CanEdit(Actor))
         {
@@ -214,37 +230,29 @@
                 }
             </section>
         }
-
-        <section class="card">
-            <div class="card-head"><h2>Employés</h2></div>
-            <GridTable TItem="Employee" Items="@_employees.Where(e => _showInactive || e.IsActive).ToList()" Columns="EmployeeColumns"
-                       RowClass="@(e => (_edit?.Id == e.Id ? "sel " : "") + (e.IsActive ? "" : "cancelled"))"
-                       Empty="@($"Aucun employé. {(Staff.CanEdit(Actor) ? "Ajoutez-les avec le formulaire ci-dessus." : "")}")" />
-        </section>
     }
     else
     {
-        @if (Staff.CanEdit(Actor))
-        {
-            <section class="card">
-                <div class="card-head">
-                    <h2>@(_lineId == 0 ? "Nouvelle ligne" : $"Modifier la ligne {_lineName}") <small>les machines dont un chef d'équipe a la charge</small></h2>
-                    @if (_lineId != 0)
-                    {
-                        <span class="sp"></span>
-                        <button type="button" class="link" @onclick="NewLine">Nouvelle ligne</button>
-                    }
-                </div>
+        <Dialog Open="_lineEditing" Title="@(_lineId == 0 ? "Nouvelle ligne" : $"Modifier la ligne {_lineRead?.Name}")" Size="large" CloseOnBackdrop="!LineDirty" OnClose="CloseLineAsync">
+            <ChildContent>
+                <Flash Error="@Error" />
+                @if (_problems.Count > 0)
+                {
+                    <div class="notice error" role="alert">@FieldError.Summary(_problems.Select(p => p.Message))</div>
+                }
+                <p class="nd">Les machines dont un chef d'équipe a la charge.</p>
                 <div class="form">
                     <div class="f">
                         <label for="pl-name">Nom</label>
-                        <input id="pl-name" maxlength="40" placeholder="ex. Pâte courte 1" @bind="_lineName" />
+                        <input id="pl-name" autofocus maxlength="40" placeholder="ex. Pâte courte 1" @bind="_lineName" @attributes="@(Mark("name", "pl-name"))" />
+                        <FieldError For="pl-name" Text="@Wrong("name")" />
                     </div>
                     <div class="f">
                         <span>État</span>
                         <label class="check"><input type="checkbox" @bind="_lineActive" /> active</label>
                     </div>
                 </div>
+                <FieldError Text="@Wrong("machines")" />
                 @foreach (var sector in _machines.GroupBy(m => m.Sector))
                 {
                     <div class="f" style="margin-top:10px">
@@ -262,25 +270,38 @@
                         </div>
                     </div>
                 }
-                <div class="form" style="margin-top:12px">
-                    <button type="button" class="bar acc" @onclick="SaveLineAsync">Enregistrer la ligne</button>
-                    @if (_lineId != 0)
-                    {
-                        <button type="button" class="link danger" @onclick="DeleteLineAsync">Supprimer</button>
-                    }
-                </div>
-            </section>
-        }
+            </ChildContent>
+            <Actions>
+                @if (_lineId != 0)
+                {
+                    <button type="button" class="bar danger" @onclick="DeleteLineAsync">Supprimer</button>
+                    <HistoryLink Target="@($"Ligne {_lineRead?.Name}")" />
+                    <span class="sp" style="margin-right:auto"></span>
+                }
+                <button type="button" class="bar" @onclick="CloseLineAsync">@(LineDirty ? "Annuler" : "Fermer")</button>
+                <button type="button" class="bar acc" disabled="@(!LineDirty)" @onclick="SaveLineAsync">Enregistrer la ligne</button>
+            </Actions>
+        </Dialog>
         <section class="card">
-            <div class="card-head"><h2>Lignes</h2></div>
+            <div class="card-head">
+                <h2>Lignes des chefs d'équipe</h2>
+                @if (Staff.CanEdit(Actor))
+                {
+                    <button type="button" class="bar acc small" @onclick="NewLine">Nouvelle ligne</button>
+                }
+            </div>
+            <p class="nd">
+                Les machines dont chaque chef d'équipe a la charge, pour le pointage. Les lignes proposées dans la liste du tableau de bord
+                sont une autre liste : Paramètres › Lignes du tableau de bord.
+            </p>
             @if (_lines.Count == 0)
             {
                 <p class="empty">Aucune ligne. Une ligne regroupe les machines d'un chef d'équipe.</p>
             }
             else
             {
-                var today = Shifts.ProductionDate(Now);
-                <table class="t">
+                var today = Today;
+                <div class="scroll"><table class="t">
                     <thead><tr><th>Ligne</th><th>Machines</th><th>Chefs d'équipe</th><th></th></tr></thead>
                     <tbody>
                         @foreach (var l in _lines)
@@ -288,7 +309,7 @@
                             <tr class="@(l.IsActive ? "" : "cancelled")">
                                 <td>@l.Name @if (!l.IsActive) { <small>inactive</small> }</td>
                                 <td class="n">@string.Join(", ", l.Machines.Select(Plant.NameOf))</td>
-                                <td class="n">@string.Join(", ", _employees.Where(e => e.IsActive && e.Current(today)?.LineId == l.Id).Select(e => $"{e.FullName} ({e.Current(today)!.Team})"))</td>
+                                <td class="n">@string.Join(", ", PeopleOn(l.Id, today))</td>
                                 <td>
                                     @if (Staff.CanEdit(Actor))
                                     {
@@ -298,7 +319,7 @@
                             </tr>
                         }
                     </tbody>
-                </table>
+                </table></div>
             }
         </section>
     }
@@ -312,6 +333,8 @@
     private IReadOnlyList<PlantMachine> _machines = Array.Empty<PlantMachine>();
 
     private Employee? _edit;
+    private bool _editing;
+    private PostingDraft? _draftRead;
     private string _name = "";
     private string _matricule = "";
     private bool _active = true;
@@ -337,12 +360,31 @@
         var added = 0;
         if (await Run(async () => added = await Staff.ImportAsync(Actor, _import), null))
         {
-            var errors = _import.Count(r => !r.Ok);
+            // The lines refused stay in the box, to be corrected and imported again.
+            var refused = _import.Where(r => !r.Ok).Select(r => r.Raw).ToList();
+            var errors = refused.Count;
             _import = null;
-            _importText = "";
+            _importText = string.Join("\n", refused);
             await LoadAsync();
-            Info = $"{Plural.Of(added, "employé importé", "employés importés")}." + (errors > 0 ? $" {Plural.Of(errors, "ligne en erreur non importée", "lignes en erreur non importées")}." : "");
+            if (errors > 0)
+                await PreviewImportAsync();
+            Info = $"{Plural.Of(added, "employé importé", "employés importés")}." + (errors > 0 ? $" {Plural.Of(errors, "ligne en erreur reste", "lignes en erreur restent")} dans la case, à corriger." : "");
         }
+    }
+
+    // The fields refused at the last save of the window that is open.
+    private IReadOnlyList<FieldProblem> _problems = Array.Empty<FieldProblem>();
+    private bool _focusProblem;
+    private string? Wrong(string field) => _problems.FirstOrDefault(p => p.Field == field)?.Message;
+    private IReadOnlyDictionary<string, object>? Mark(string field, string id) => FieldError.Mark(Wrong(field), id);
+
+    private async Task<bool> CheckAsync(Func<Task<IReadOnlyList<FieldProblem>>> check)
+    {
+        _problems = Array.Empty<FieldProblem>();
+        if (!await Run(async () => _problems = await check()))
+            return false;
+        _focusProblem = _problems.Count > 0;
+        return !_focusProblem;
     }
 
     private DateTime Today => Shifts.ProductionDate(Now);
@@ -356,13 +398,16 @@
             e => e.Current(Today) is { } p ? -StaffFunctions.Rank(p.Function) : 9, css: "n"),
         new GridColumn<Employee>("Poste", e => e.Current(Today) is { } p ? Post(p) : "", css: "n"),
         new GridColumn<Employee>("Depuis", e => (e.Current(Today)?.ValidFrom.ToString("dd/MM/yyyy") ?? "")
-                + (e.Postings.Any(x => x.ValidFrom.Date > Today) ? " · changement prévu" : ""),
+                + (e.Postings.Where(x => x.ValidFrom.Date > Today).MinBy(x => x.ValidFrom) is { } next
+                    ? $" · {next.Team}, {StaffFunctions.Label(next.Function)} prévu le {next.ValidFrom:dd/MM/yyyy}" : ""),
             e => e.Current(Today)?.ValidFrom, css: "n nowrap"),
         new GridColumn<Employee>("", e => "", filter: false, sortable: false,
             cell: e => @<span>@if (Staff.CanEdit(Actor)) { <button type="button" class="link" @onclick="() => Edit(e)">Modifier</button> }</span>),
     };
 
     private int _lineId;
+    private bool _lineEditing;
+    private ProductionLine? _lineRead;
     private string _lineName = "";
     private bool _lineActive = true;
     private HashSet<string> _lineMachines = new(StringComparer.OrdinalIgnoreCase);
@@ -374,11 +419,47 @@
             await LoadAsync();
     }
 
-    // Keeps the message of the action that triggered the reload.
+    private bool IdentityChanged => _edit != null
+        && (_name.Trim() != _edit.FullName || _matricule.Trim() != _edit.Matricule || _active != _edit.IsActive || !_active && _inactiveFrom != _edit.InactiveFrom);
+    private bool PostingChanged => _draftRead != null && Draft() != _draftRead;
+    private bool EmployeeDirty => _editing && (_edit == null ? _name.Trim().Length > 0 || _matricule.Trim().Length > 0 || PostingChanged : IdentityChanged || PostingChanged);
+    private bool LineDirty => _lineEditing && (_lineRead == null
+        ? _lineName.Trim().Length > 0 || _lineMachines.Count > 0
+        : _lineName.Trim() != _lineRead.Name || _lineActive != _lineRead.IsActive || !_lineMachines.SetEquals(_lineRead.Machines));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var dirty = EmployeeDirty || LineDirty;
+        if (Dirty != dirty)
+            Dirty = dirty;
+        if (_focusProblem)
+        {
+            _focusProblem = false;
+            await FieldError.FocusFirstAsync(JS);
+        }
+    }
+
+    private Task<bool> GiveUpAsync()
+        => ConfirmAsync("Abandonner les modifications ?", "Ce que vous avez changé n'est pas enregistré.", "Abandonner");
+
+    private async Task CloseEmployeeAsync()
+    {
+        if (!EmployeeDirty || await GiveUpAsync())
+            _editing = false;
+    }
+
+    private async Task CloseLineAsync()
+    {
+        if (!LineDirty || await GiveUpAsync())
+            _lineEditing = false;
+    }
+
+    private IEnumerable<string> PeopleOn(int lineId, DateTime day)
+        => _employees.Where(e => e.IsActive && e.Current(day)?.LineId == lineId).Select(e => $"{e.FullName} ({e.Current(day)!.Team})");
+
     private async Task LoadAsync()
     {
-        var info = Info;
-        await Run(async () =>
+        await Load(async () =>
         {
             _employees = await Staff.EmployeesAsync(Actor);
             _lines = await Staff.LinesAsync(Actor);
@@ -386,7 +467,6 @@
             if (_edit != null)
                 _edit = _employees.FirstOrDefault(e => e.Id == _edit.Id);
         });
-        Info ??= info;
     }
 
     private string Post(EmployeePosting p)
@@ -395,9 +475,20 @@
     private void NewEmployee()
     {
         _edit = null;
-        _name = _matricule = "";
+        _name = _matricule = _pTeam = _pMachine = "";
+        _pFunction = StaffFunction.Conducteur;
+        _pLine = 0;
         _active = true;
-        _pFrom = Shifts.ProductionDate(Now);
+        _pFrom = Today;
+        Opened();
+    }
+
+    private void Opened()
+    {
+        Error = null;
+        _problems = Array.Empty<FieldProblem>();
+        _draftRead = Draft();
+        _editing = true;
     }
 
     private void Edit(Employee e)
@@ -413,35 +504,60 @@
         _pMachine = p?.MachineId ?? "";
         _pLine = p?.LineId ?? 0;
         _pFrom = Shifts.ProductionDate(Now);
+        Opened();
     }
 
     private PostingDraft Draft() => new(_pFrom, _pTeam, _pFunction,
         StaffFunctions.HoldsMachine(_pFunction) ? _pMachine : null, StaffFunctions.HoldsLine(_pFunction) && _pLine != 0 ? _pLine : null);
 
-    private async Task AddAsync()
+    // One button for the whole window: the name and the new posting are never
+    // saved one without the other unnoticed.
+    private async Task SaveEmployeeAsync()
     {
-        if (await Run(() => Staff.AddEmployeeAsync(Actor, new EmployeeDraft(_name, _matricule), Draft()), $"{_name} ajouté."))
+        if (!await CheckAsync(() => Staff.CheckEmployeeAsync(Actor, _edit?.Id ?? 0,
+                _edit == null || IdentityChanged ? new EmployeeDraft(_name, _matricule) : null, _edit == null || PostingChanged ? Draft() : null)))
+            return;
+        if (_edit is not { } edited)
         {
-            _name = _matricule = "";
-            await LoadAsync();
+            if (await Run(() => Staff.AddEmployeeAsync(Actor, new EmployeeDraft(_name, _matricule), Draft()), $"{_name.Trim()} ajouté."))
+            {
+                _editing = false;
+                await LoadAsync();
+            }
+            return;
         }
-    }
-
-    private async Task SaveIdentityAsync()
-    {
-        if (_edit != null && await Run(() => Staff.UpdateEmployeeAsync(Actor, _edit.Id, new EmployeeDraft(_name, _matricule), _active, _inactiveFrom), "Employé enregistré."))
+        var (identity, posting, done) = (IdentityChanged, PostingChanged, false);
+        var saved = await Run(async () =>
+        {
+            if (posting)
+            {
+                await Staff.SavePostingAsync(Actor, edited.Id, Draft());
+                done = true;
+                _draftRead = Draft();
+            }
+            if (identity)
+                await Staff.UpdateEmployeeAsync(Actor, edited.Id, new EmployeeDraft(_name, _matricule), _active, _inactiveFrom);
+        }, posting ? $"{_name.Trim()} : affectation enregistrée à partir du {_pFrom:dd/MM/yyyy}." : $"{_name.Trim()} enregistré.");
+        if (saved)
+            _editing = false;
+        var error = Error;
+        if (saved || done)
             await LoadAsync();
-    }
-
-    private async Task AddPostingAsync()
-    {
-        if (_edit != null && await Run(() => Staff.SavePostingAsync(Actor, _edit.Id, Draft()), $"Affectation enregistrée à partir du {_pFrom:dd/MM/yyyy}."))
-            await LoadAsync();
+        // The posting was written, the name refused: said as it is.
+        if (!saved && done)
+            Error = $"L'affectation est enregistrée, mais pas le reste : {error}";
     }
 
     private async Task DeletePostingAsync(EmployeePosting p)
     {
-        if (_edit != null && await Run(() => Staff.DeletePostingAsync(Actor, _edit.Id, p.Id), "Affectation supprimée."))
+        if (_edit is not { } edited)
+            return;
+        var before = edited.Postings.Where(x => x.Id != p.Id && x.ValidFrom <= p.ValidFrom).MaxBy(x => x.ValidFrom);
+        if (!await ConfirmAsync($"Supprimer l'affectation du {p.ValidFrom:dd/MM/yyyy} ?",
+                before == null ? "C'est la plus ancienne : aucune affectation avant la suivante."
+                    : $"{edited.FullName} reste alors en {before.Team}, {StaffFunctions.Label(before.Function)}, {Post(before)}. Les feuilles de pointage déjà faites ne changent pas."))
+            return;
+        if (await Run(() => Staff.DeletePostingAsync(Actor, edited.Id, p.Id), "Affectation supprimée."))
             await LoadAsync();
     }
 
@@ -451,6 +567,15 @@
         _lineName = "";
         _lineActive = true;
         _lineMachines = new(StringComparer.OrdinalIgnoreCase);
+        LineOpened(null);
+    }
+
+    private void LineOpened(ProductionLine? line)
+    {
+        Error = null;
+        _problems = Array.Empty<FieldProblem>();
+        _lineRead = line;
+        _lineEditing = true;
     }
 
     private void EditLine(ProductionLine l)
@@ -459,6 +584,7 @@
         _lineName = l.Name;
         _lineActive = l.IsActive;
         _lineMachines = new(l.Machines, StringComparer.OrdinalIgnoreCase);
+        LineOpened(l);
     }
 
     private void Toggle(string machine, bool on)
@@ -471,20 +597,27 @@
 
     private async Task SaveLineAsync()
     {
-        ProductionLine? saved = null;
-        if (await Run(async () => saved = await Staff.SaveLineAsync(Actor, _lineId, _lineName, _lineMachines, _lineActive), "Ligne enregistrée."))
+        if (!await CheckAsync(() => Staff.CheckLineAsync(Actor, _lineId, _lineName, _lineMachines)))
+            return;
+        // SH-15: the people posted on it are named before it is switched off.
+        if (_lineRead is { IsActive: true } line && !_lineActive && PeopleOn(line.Id, Today).ToList() is { Count: > 0 } people
+            && !await ConfirmAsync($"Désactiver la ligne « {line.Name} » ?",
+                $"{string.Join(", ", people)} {(people.Count == 1 ? "y reste affecté" : "y restent affectés")} : donnez-leur ensuite une autre ligne dans l'onglet Employés.", "Désactiver"))
+            return;
+        if (await Run(() => Staff.SaveLineAsync(Actor, _lineId, _lineName, _lineMachines, _lineActive), "Ligne enregistrée."))
         {
+            _lineEditing = false;
             await LoadAsync();
-            if (saved != null)
-                EditLine(saved);
         }
     }
 
     private async Task DeleteLineAsync()
     {
+        if (!await ConfirmAsync($"Supprimer la ligne « {_lineRead?.Name} » ?", "Ses machines ne changent pas ; elles peuvent être mises dans une autre ligne."))
+            return;
         if (await Run(() => Staff.DeleteLineAsync(Actor, _lineId), "Ligne supprimée."))
         {
-            NewLine();
+            _lineEditing = false;
             await LoadAsync();
         }
     }

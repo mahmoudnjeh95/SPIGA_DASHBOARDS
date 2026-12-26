@@ -13,7 +13,7 @@ it re-finds the app by process name each time). Paths are relative to the repo r
 - `-Action build` = `dotnet build SpigaDashboards.sln -c Debug`. NU1701/CS0618
   warnings are harmless. Build only if code changed since the last build.
 - Needs `database\spiga_dashboards.db` (found by walking up from the exe;
-  regenerate with `database\generate_seed_data.py` if missing).
+  regenerate with `python database\seed.py` if missing; it replaces the file).
 - `-Action launch` passes `--kiosk`: the classic dashboard window opens directly
   (no-op if already running). The new sign-in/Razor screens are not reachable
   this way: run `src\Spiga.Web` and use a browser instead.

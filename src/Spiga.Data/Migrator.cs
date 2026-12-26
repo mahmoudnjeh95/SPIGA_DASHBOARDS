@@ -21,7 +21,14 @@ public sealed class SchemaUpdateRequiredException(string message) : Exception(me
 
 public sealed partial class Migrator(AppDb db)
 {
-    public const int CurrentVersion = 12;
+    public const int CurrentVersion = 16;
+
+    // Set by MigrateAsync when the database was upgraded by a newer version
+    // of the application than this one (a rollback after a deployment, or a
+    // PC not updated yet). This version then starts anyway, without changing
+    // any table: refusing would turn a rollback, or a PC behind by one
+    // version, into an outage. The host logs it so IT sees it.
+    public string? Warning { get; private set; }
 
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex GoSeparator();
@@ -42,6 +49,16 @@ public sealed partial class Migrator(AppDb db)
             .Select(n => (Name: n, Version: VersionOf(n)))
             .OrderBy(s => s.Version)
             .ToList();
+
+        Warning = null;
+        var databaseVersion = applied.Count == 0 ? 0 : applied.Max();
+        if (databaseVersion > CurrentVersion)
+        {
+            Warning = $"La base {db.DatabaseName} est en version {databaseVersion}, plus récente que cette version de l'application " +
+                      $"(version {CurrentVersion}). Aucune table n'a été modifiée. Mettez l'application à jour : " +
+                      "certaines données récentes peuvent ne pas être prises en compte.";
+            return 0;
+        }
 
         var pending = scripts.Where(s => !applied.Contains(s.Version)).ToList();
         if (pending.Count > 0 && !await CanChangeTablesAsync(connection))
@@ -95,10 +112,18 @@ public sealed partial class Migrator(AppDb db)
                 (WasteKind.Produit, "Vidange / nettoyage"),
                 (WasteKind.Produit, "Autre"),
             };
+            // Counted again with the table held: several PCs starting at the same
+            // moment on a new database each wrote the list. (SQLite's
+            // transaction holds the whole database from its start.)
+            using var transaction = connection.BeginTransaction();
+            var held = db.Provider == AppDbProvider.SqlServer ? " WITH (TABLOCKX, HOLDLOCK)" : "";
+            if (await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM WasteReasons" + held, transaction: transaction) > 0)
+                return;
             var order = 0;
             foreach (var (kind, label) in reasons)
                 await connection.ExecuteAsync("INSERT INTO WasteReasons (Kind, Label, IsActive, SortOrder) VALUES (@kind, @label, 1, @order)",
-                    new { kind = kind.ToString(), label, order = order++ });
+                    new { kind = kind.ToString(), label, order = order++ }, transaction);
+            transaction.Commit();
         }
     }
 

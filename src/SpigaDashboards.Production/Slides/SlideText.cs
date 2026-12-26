@@ -19,6 +19,12 @@ public static class SlideText
     // Same French number format as the tiles (WPF bindings use fr-FR, see App).
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
+    // The target, and what the machine sent when it is not that one.
+    public static string Target(ProductionInfo production)
+        => production.TargetPending ? string.Create(French, $"{production.TargetNetWeight:0} g (cible à vérifier)")
+            : production.ReceivedTarget is { } received ? string.Create(French, $"{production.TargetNetWeight:0} g (reçue {received:0} g)")
+            : string.Create(French, $"{production.TargetNetWeight:0} g");
+
     // web: the web deck's wording, without the product name and the bag
     // count (the screens follow the weight made, not the program's name).
     public static string Production(ProductionInfo? production, IReadOnlyCollection<ProductionBucket> lots, bool web = false)
@@ -36,7 +42,7 @@ public static class SlideText
             ? $"depuis {production.StartTime:HH:mm}"
             : $"depuis le {production.StartTime:dd/MM HH:mm}";
         if (web)
-            return string.Create(French, $"{state} : {production.TargetNetWeight:0} g  ·  {since}  ·  {quality} conformes{weight}").Replace(' ', ' ');
+            return string.Create(French, $"{state} : {Target(production)}  ·  {since}  ·  {quality} conformes{weight}").Replace(' ', ' ');
         return string.Create(French, $"{state} : {production.ProductName} {production.TargetNetWeight:0} g  ·  {since}  ·  ") +
                string.Create(French, $"{production.TotalBags:N0} {(production.TotalBags > 1 ? "sacs" : "sac")}  ·  {quality} conformes{weight}").Replace(' ', ' ');
     }

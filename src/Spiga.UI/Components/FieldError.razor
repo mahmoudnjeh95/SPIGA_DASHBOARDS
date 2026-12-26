@@ -1,0 +1,48 @@
+@* What is wrong with a field, under it. The field itself carries
+   @attributes="FieldError.Mark(text, id)": outlined in red, and the text read
+   with it by a screen reader. *@
+@if (!string.IsNullOrEmpty(Text))
+{
+    <small class="field-err" id="@(For == null ? null : ErrorId(For))">@Text</small>
+}
+
+@code {
+    [Parameter] public string? Text { get; set; }
+    // The id of the field, when it has one.
+    [Parameter] public string? For { get; set; }
+
+    private static string ErrorId(string field) => field + "-err";
+
+    public static IReadOnlyDictionary<string, object>? Mark(string? text, string? id = null)
+    {
+        if (string.IsNullOrEmpty(text))
+            return null;
+        var attributes = new Dictionary<string, object> { ["aria-invalid"] = "true" };
+        if (id != null)
+            attributes["aria-describedby"] = ErrorId(id);
+        return attributes;
+    }
+
+    // Over the form: the text itself when there is only one.
+    public static string Summary(IEnumerable<string> messages)
+    {
+        var all = messages.Distinct().ToList();
+        return all.Count == 1 ? all[0] : $"{all.Count} points à corriger, indiqués sous les champs.";
+    }
+
+    // To call once the marked fields are on screen.
+    public static Task FocusFirstAsync(IJSRuntime js)
+        => FocusAsync(js, "main [aria-invalid=true], dialog[open] [aria-invalid=true]");
+
+    public static async Task FocusAsync(IJSRuntime js, string selector)
+    {
+        try
+        {
+            await js.InvokeVoidAsync("spigaShell.focus", selector);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or JSException)
+        {
+            // No such field, or the page is gone.
+        }
+    }
+}

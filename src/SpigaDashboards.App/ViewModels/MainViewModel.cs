@@ -302,7 +302,7 @@ public partial class MainViewModel : ObservableObject
         }
         var stops = await OngoingStopService.GetAsync(_repository, _settings);
         var open = stops.Values
-            .Where(s => s.IsUnqualified && !_settings.HiddenMachineIds.Contains(s.MachineId))
+            .Where(s => s.NeedsCause && !_settings.HiddenMachineIds.Contains(s.MachineId))
             .OrderBy(s => s.Start)
             .ToList();
         var keys = open.Select(s => $"{s.MachineId}|{s.Start:O}").ToHashSet();

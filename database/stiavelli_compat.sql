@@ -49,29 +49,32 @@ IF COL_LENGTH('dbo.Machines','Sector') < 20
     ALTER TABLE dbo.Machines ALTER COLUMN Sector VARCHAR(20) NOT NULL;
 GO
 -- Real machine roster (IPs confirmed by the client). MachineId must equal
--- produzione.numero_linea. Full sync: inserts new, fixes changed IPs, and
--- removes any machine not in this list (display names edited in the app are kept).
+-- produzione.numero_linea. Inserts new, fixes changed IPs (display names
+-- edited in the app are kept). A machine not in this list is left alone: one
+-- added on site since must not leave the dashboard when the script is run again.
+-- RIC1 / RIC2: the Ricciarelli checkweighers
+-- (configuration-and-workaround-for-ricciarelli-data-collection/README.md).
 MERGE dbo.Machines AS t
 USING (VALUES
-    ('CC01','Controle CC01','CC','Couscous','192.168.2.30'),
-    ('CC02','Controle CC02','CC','Couscous','192.168.2.31'),
-    ('CC03','Controle CC03','CC','Couscous','192.168.2.38'),
-    ('CC04','Controle CC04','CC','Couscous','192.168.2.39'),
-    ('PC01','Peseuse PC01','PC','Pate courte','192.168.2.35'),
-    ('PC02','Peseuse PC02','PC','Pate courte','192.168.2.36'),
-    ('PC03','Peseuse PC03','PC','Pate courte','192.168.2.37'),
-    ('PL01','Ligne PL01','PL','Pate longue','192.168.2.32'),
-    ('PL02','Ligne PL02','PL','Pate longue','192.168.2.33'),
-    ('PL03','Ligne PL03','PL','Pate longue','192.168.2.34')
+    ('CC01','Controle CC01','CC','Couscous','10.16.36.130'),
+    ('CC02','Controle CC02','CC','Couscous','10.16.36.131'),
+    ('CC03','Controle CC03','CC','Couscous','10.16.36.138'),
+    ('CC04','Controle CC04','CC','Couscous','10.16.36.139'),
+    ('PC01','Peseuse PC01','PC','Pate courte','10.16.36.135'),
+    ('PC02','Peseuse PC02','PC','Pate courte','10.16.36.136'),
+    ('PC03','Peseuse PC03','PC','Pate courte','10.16.36.137'),
+    ('PL01','Ligne PL01','PL','Pate longue','10.16.36.132'),
+    ('PL02','Ligne PL02','PL','Pate longue','10.16.36.133'),
+    ('PL03','Ligne PL03','PL','Pate longue','10.16.36.134'),
+    ('RIC1','Ricciarelli RIC1','RIC','Pate','10.16.36.153'),
+    ('RIC2','Ricciarelli RIC2','RIC','Pate','10.16.36.154')
 ) AS s(MachineId,MachineName,MachineType,Sector,IPAddress)
 ON t.MachineId = s.MachineId
 WHEN MATCHED THEN
     UPDATE SET IPAddress = s.IPAddress, MachineType = s.MachineType, Sector = s.Sector
 WHEN NOT MATCHED BY TARGET THEN
     INSERT (MachineId,MachineName,MachineType,Sector,IPAddress,IsActive)
-    VALUES (s.MachineId,s.MachineName,s.MachineType,s.Sector,s.IPAddress,1)
-WHEN NOT MATCHED BY SOURCE THEN
-    DELETE;
+    VALUES (s.MachineId,s.MachineName,s.MachineType,s.Sector,s.IPAddress,1);
 GO
 
 /* ---------- Shifts (real table; reference only) -------------------------
@@ -143,7 +146,7 @@ GO
 /* ---------- MachineStatusLog (legacy) -------------------------------------
    No longer read by the app: connected / belt-running / availability are now
    derived from produzione snapshots (see ProductionRepository). Kept so older
-   installs and tools/status_collector.ps1 don't break. */
+   installs that still run the old status collector don't break. */
 IF OBJECT_ID('dbo.MachineStatusLog','U') IS NULL
 CREATE TABLE dbo.MachineStatusLog (
     LogId       BIGINT IDENTITY(1,1) PRIMARY KEY,

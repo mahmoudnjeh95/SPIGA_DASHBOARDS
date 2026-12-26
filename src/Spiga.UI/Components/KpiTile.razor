@@ -18,7 +18,7 @@
         }
         else
         {
-            <span class="v @Css">@Value</span>
+            <span class="v @Css" style="--len:@Math.Max(4, Value.Length);--word:@Value.Split(' ', '-').Max(w => w.Length)">@Value</span>
         }
         @if (Trend is { } t)
         {

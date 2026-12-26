@@ -22,7 +22,7 @@ namespace SpigaServerSetup;
 /// Collectors checked:
 ///   - PC01 bridge           ("SPIGA - PC01 Collector")        -> install_pc01_collector.ps1
 ///   - Ricciarelli RIC1/RIC2 (two "SPIGA - Ricciarelli ..." )  -> install_ricciarelli_collector.ps1
-/// RIC2 (.54) exits 0 even while its port is closed, so an offline weigher is
+/// RIC2 (.154) exits 0 even while its port is closed, so an offline weigher is
 /// not reported as a fault.
 ///
 ///   SpigaServerSetup.exe          check, ask, fix (elevates itself if needed)

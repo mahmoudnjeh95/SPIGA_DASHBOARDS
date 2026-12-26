@@ -83,7 +83,7 @@ else
         }
         catch (Exception ex)
         {
-            _error = "Document des écrans non lu : " + ex.Message;
+            _error = PlainError.Of(ex, "Document des écrans non lu");
         }
         _read = true;
     }
@@ -119,8 +119,7 @@ else
         }
         catch (Exception ex)
         {
-            SpigaDashboards.App.Services.AppLogger.Log("Document des écrans non importé : " + ex);
-            _error = "Document non importé : " + ex.Message;
+            _error = PlainError.Of(ex, "Document non importé");
         }
         finally
         {
@@ -147,7 +146,7 @@ else
         }
         catch (Exception ex)
         {
-            _error = "Document non retiré : " + ex.Message;
+            _error = PlainError.Of(ex, "Document non retiré");
         }
         finally
         {

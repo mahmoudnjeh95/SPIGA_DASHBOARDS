@@ -20,7 +20,8 @@
   4. "Spiga.Web.dll --update-database" with the admin connection in $env:SPIGA_ADMIN_SQL
      (skipped when empty). Required on this server: the site's own login cannot
      apply table changes, so the site would fail to start on a pending migration.
-  5. Brings the site back, recycles the app pool and checks HealthUrl.
+  5. Brings the site back, recycles the app pool and checks HealthUrl
+     (use http://<server>/health: 200 only once the new version runs).
      On any failure the previous release is put back and the script fails.
 #>
 [CmdletBinding()]
@@ -34,7 +35,12 @@ param(
     # the health check then accepts exactly this certificate and nothing else.
     [string] $CertThumbprint = '',
     [int] $KeepReleases = 5,
-    [int] $HealthTimeoutSeconds = 90
+    [int] $HealthTimeoutSeconds = 90,
+    # The ASP.NET Data Protection keys that encrypt the sign-in kept in every open
+    # browser tab, kiosk and TV. Outside the site folder (mirrored on each deploy)
+    # so open screens stay signed in across a deployment. Must match the site's
+    # Spiga:DataProtection:KeysFolder (default: %ProgramData%\SPIGA\keys).
+    [string] $KeysPath = (Join-Path $env:ProgramData 'SPIGA\keys')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -108,6 +114,12 @@ if (-not (Test-Path "IIS:\AppPools\$AppPool")) { throw "IIS app pool '$AppPool' 
 if (Test-Path (Join-Path $PackagePath 'version.txt')) { Get-Content (Join-Path $PackagePath 'version.txt') | ForEach-Object { Write-Host "   $_" } }
 
 New-Item -ItemType Directory -Force -Path $SitePath | Out-Null
+
+# Data Protection keys: the app pool alone may write them (SYSTEM and
+# Administrators keep access). Done each time, harmless when already set.
+New-Item -ItemType Directory -Force -Path $KeysPath | Out-Null
+& icacls $KeysPath /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "IIS AppPool\$($AppPool):(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls $KeysPath failed (exit $LASTEXITCODE)" }
 $releases = "$($SitePath.TrimEnd('\'))-releases"
 $backup = $null
 

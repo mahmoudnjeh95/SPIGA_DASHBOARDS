@@ -23,7 +23,9 @@ public class ScopeEnforcementTests
         Assert.False(rule.Allows("CC01", Sectors.Couscous));
         // Same scope for the dashboard and its export.
         Assert.True(chef.Covers("conditionnement:exporter", Perm.TableauDetaille));
-        Assert.False(chef.Covers("maintenance:exporter", Perm.TableauDetaille));
+        // The stop sheet too since version 16; the waste export is not a chef's.
+        Assert.True(chef.Covers("maintenance:exporter", Perm.View(Modules.Maintenance)));
+        Assert.False(chef.Covers("dechets:exporter", Perm.TableauDetaille));
         // Station-wide outputs: not for a limited scope.
         Assert.False(chef.CanEverywhere(Perm.TableauDetaille));
 

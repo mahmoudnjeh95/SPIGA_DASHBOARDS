@@ -115,6 +115,11 @@ public partial class ProductionRepository
     // read or written.
     public MachineAccess Access { get; }
 
+    // The same databases, every machine: for what is read once and shared by
+    // every account (OngoingStopService), filtered for each on the way out.
+    internal ProductionRepository ForEveryMachine()
+        => Access.IsRestricted ? new ProductionRepository(_connectionFactory, _appData, _settings) : this;
+
     // Drops pooled connections, which are all dead after a network/server drop
     // and would otherwise make the first queries after a reconnect fail again.
     // Settings may also point at another database now: look for lotto again.
@@ -164,16 +169,47 @@ public partial class ProductionRepository
     // can't flag lines as disconnected when snapshots are seconds apart. Belt
     // running = the counter moved since the production's previous snapshot.
     // Alarm: no source, always false. Also returns the line's current
-    // production (its latest valid snapshot).
+    // production (its latest valid snapshot). The active machines are read
+    // together and shared (LiveFor): a screen asks for them one by one.
     public async Task<MachineStatusSnapshot?> GetLatestStatusAsync(string machineId)
     {
         await OffUiThread.Switch();
         if (!(await Access.FilterAsync(_connectionFactory))(machineId))
             return null;
+        var active = await LiveStatuses.GetAsync(LiveKey, async () =>
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await ReadStatusesAsync((await connection.QueryAsync<string>(
+                "SELECT MachineId FROM Machines WHERE IsActive = 1")).Select(id => id.Trim()).ToList());
+        });
+        if (active.TryGetValue(machineId, out var status))
+            return status;
+        return (await LiveStatuses.GetAsync(LiveKey + "|" + machineId, () => ReadStatusesAsync(new[] { machineId })))[machineId];
+    }
+
+    // One round trip for all of them: the same query per line, sent together.
+    private async Task<IReadOnlyDictionary<string, MachineStatusSnapshot>> ReadStatusesAsync(IReadOnlyList<string> machineIds)
+    {
+        var statuses = new Dictionary<string, MachineStatusSnapshot>(StringComparer.OrdinalIgnoreCase);
+        if (machineIds.Count == 0)
+            return statuses;
         var d = Dialect.For(_connectionFactory.Provider);
         using var connection = _connectionFactory.CreateConnection();
-        var rows = (await connection.QueryAsync<SnapshotRow>(
-            $@"SELECT {d.Top(StatusRows)} RTRIM(p.ID_produzione) AS ProductionId, p.progressivo AS Progressivo,
+        var parameters = new DynamicParameters();
+        for (var i = 0; i < machineIds.Count; i++)
+            parameters.Add("m" + i, Line(machineIds[i]));
+        var read = new List<List<SnapshotRow>>();
+        using (var grids = await connection.QueryMultipleAsync(
+                   string.Join(";\n", machineIds.Select((_, i) => LatestSnapshotsSql(d, "@m" + i))), parameters))
+            foreach (var _ in machineIds)
+                read.Add((await grids.ReadAsync<SnapshotRow>()).ToList());
+        for (var i = 0; i < machineIds.Count; i++)
+            statuses[machineIds[i]] = await StatusOfAsync(connection, machineIds[i], read[i]);
+        return statuses;
+    }
+
+    private static string LatestSnapshotsSql(Dialect d, string line)
+        => $@"SELECT {d.Top(StatusRows)} RTRIM(p.ID_produzione) AS ProductionId, p.progressivo AS Progressivo,
                       p.tempo_fine AS SnapshotTime, p.tempo_inizio AS ProductionStart, COALESCE(p.terminata, 0) AS Terminated,
                       RTRIM(p.codice_articolo) AS ArticleCode, pr.ProductName,
                       COALESCE(p.totale_confezioni, 0)     AS TotalBags,
@@ -185,17 +221,28 @@ public partial class ProductionRepository
                       {d.Now} AS ServerNow
                FROM produzione p
                LEFT JOIN Products pr ON pr.Code = RTRIM(p.codice_articolo)
-               WHERE p.numero_linea = @machineId AND p.tempo_fine >= {d.NowMinus6Hours}
-               ORDER BY p.tempo_fine DESC {d.Limit(StatusRows)}",
-            new { machineId = Line(machineId) }))
+               WHERE p.numero_linea = {line} AND p.tempo_fine >= {d.NowMinus6Hours}
+               ORDER BY p.tempo_fine DESC {d.Limit(StatusRows)}";
+
+    private async Task<MachineStatusSnapshot> StatusOfAsync(IDbConnection connection, string machineId, List<SnapshotRow> snapshots)
+    {
+        var rows = snapshots
             // Ties on tempo_fine (duplicate rows happen) are broken here, so SQL
             // Server reads the index backwards instead of sorting the 6 h range.
             .OrderByDescending(r => r.SnapshotTime)
             .ThenByDescending(r => r.Progressivo)
             .ToList();
 
+        // Silent for 6 hours: the time of its last snapshot all the same, so
+        // that the screens say since when the figures stand still.
         if (rows.Count == 0)
-            return new MachineStatusSnapshot { MachineId = machineId, IsConnected = false };
+            return new MachineStatusSnapshot
+            {
+                MachineId = machineId, IsConnected = false,
+                Timestamp = await connection.ExecuteScalarAsync<DateTime?>(
+                    "SELECT MAX(tempo_fine) FROM produzione WHERE numero_linea = @line AND tempo_fine >= @start",
+                    new { line = Line(machineId), start = _settings.DataStartDate }) ?? default,
+            };
 
         // Never empty in practice: the production with the latest start always keeps a row.
         var valid = rows.Where(r => !IsStray(r, rows)).ToList();
@@ -212,7 +259,7 @@ public partial class ProductionRepository
             var gap = valid.Zip(valid.Skip(1), (a, b) => a.SnapshotTime - b.SnapshotTime)
                 .FirstOrDefault(g => g > TimeSpan.Zero);
             window = gap > TimeSpan.Zero
-                ? TimeSpan.FromSeconds(Math.Clamp(2.5 * gap.TotalSeconds, 120, 7200))
+                ? TimeSpan.FromSeconds(Math.Clamp(2.5 * gap.TotalSeconds, SilentAfter.TotalSeconds, 7200))
                 : TimeSpan.FromHours(1);
         }
 
@@ -225,6 +272,14 @@ public partial class ProductionRepository
             ? latest.TotalBags > previous.TotalBags
             : latest.TotalBags > 0 && latest.ServerNow - latest.Start <= window;
 
+        var received = latest.TargetNetWeight ?? 0;
+        var (target, pending) = ResolveTarget(await TargetRulesAsync(), machineId, received, latest.SnapshotTime, latest.SnapshotTime);
+        latest.TargetNetWeight = target;
+        var production = ToProductionInfo(latest, _settings.FindTare(machineId, target),
+            !await TargetChangedAsync(connection, machineId, latest.ProductionId, latest.SnapshotTime));
+        production.TargetPending = pending;
+        production.ReceivedTarget = TargetRun.Same(received, target) ? null : received;
+
         return new MachineStatusSnapshot
         {
             MachineId = machineId,
@@ -232,10 +287,14 @@ public partial class ProductionRepository
             IsConnected = connected,
             BeltRunning = connected && producing,
             AlarmActive = false,
-            CurrentProduction = ToProductionInfo(latest, _settings.FindTare(machineId, latest.TargetNetWeight ?? 0),
-                !await TargetChangedAsync(connection, machineId, latest.ProductionId, latest.SnapshotTime)),
+            CurrentProduction = production,
         };
     }
+
+    // A machine that has written nothing for this long is « Sans données »
+    // (longer when its PC writes less often than every minute or so). The age
+    // of the data shown on the screens turns orange at the same moment.
+    public static readonly TimeSpan SilentAfter = TimeSpan.FromMinutes(3);
 
     // StatsViewer glitches: on reconnect it writes one row of a PREVIOUS
     // production of the line with every counter at 0 (tempo_inizio months
@@ -402,6 +461,8 @@ public partial class ProductionRepository
         public double SteadyMinutes { get; set; }
         public long MediaBags { get; set; }
         public double MediaWeightSum { get; set; }
+        // Set on reading (ApplyTargets), never stored with a finished day.
+        [System.Text.Json.Serialization.JsonIgnore] public bool TargetPending { get; set; }
     }
 
     private static readonly string[] Counters = { "tot", "sotto", "ok", "sopra", "indet", "metal" };
@@ -609,13 +670,16 @@ iv AS (
 st AS (
     -- Moved: counter up since the production's previous snapshot, a machine
     -- reset (total under half the previous one), or a production started
-    -- inside the interval that already shows bags.
+    -- inside the interval that already shows bags. After a long silence, a
+    -- new production's first bags say nothing of the hours before them: no
+    -- data, as in the TRS (ProductionSilence, MovedAcross).
     SELECT iv.numero_linea, iv.progressivo, iv.t0, iv.t1,
            CASE WHEN iv.tot > iv.prev_tot
                   OR (iv.tot > 0 AND 2 * iv.tot < iv.prev_tot)
-                  OR (iv.prev_tot IS NULL AND iv.tot > 0 AND iv.tempo_inizio >= iv.t0)
                 THEN CASE WHEN {d.Seconds("iv.t0", "iv.t1")} > {MaxIntervalSeconds}
                           THEN {(int)LineState.Unplaced} ELSE {(int)LineState.Producing} END
+                WHEN iv.prev_tot IS NULL AND iv.tot > 0 AND iv.tempo_inizio >= iv.t0
+                 AND {d.Seconds("iv.t0", "iv.t1")} <= {MaxIntervalSeconds} THEN {(int)LineState.Producing}
                 WHEN {d.Seconds("iv.t0", "iv.t1")} > {NoDataSeconds} THEN {(int)LineState.NoData}
                 ELSE {(int)LineState.Stopped} END AS state
     FROM iv
@@ -651,6 +715,22 @@ HAVING MAX(isl.t1) > @from AND MIN(isl.t0) < @to";
         // so the stop shows while it lasts, not only once the line is back.
         // A line that never wrote a snapshot since DataStartDate gets nothing.
         var until = to < DateTime.Now ? to : DateTime.Now;
+
+        // A silence that started before the snapshots read (more than
+        // SnapshotMargin before from) and ended inside the range: the query
+        // has no interval for it (RIC1 silent from 04/12 17:53 to 07/12 11:09,
+        // read for 07/12 only). Ending at or after until, the "no data until
+        // now" below covers it.
+        var readFrom = from - SnapshotMargin < _settings.DataStartDate ? _settings.DataStartDate : from - SnapshotMargin;
+        foreach (var edge in (await EdgesAsync(connection, machineIds, readFrom, readFrom)).Values)
+        {
+            if (edge.Prev is not { } before || edge.Next is not { } back || back.Time >= until || back.Time <= from
+                || (back.Time - before.Time).TotalSeconds <= NoDataSeconds)
+                continue;
+            var state = MovedAcross(before, back) ? LineState.Unplaced : LineState.NoData;
+            segments.Add(new LineSegment { MachineId = edge.MachineId, State = state, StartTime = before.Time, EndTime = back.Time });
+        }
+
         var lastSnapshots = (await connection.QueryAsync<(string MachineId, DateTime? Last)>(new CommandDefinition($@"
 SELECT m.MachineId,
        (SELECT MAX(p.tempo_fine) FROM produzione p
@@ -736,23 +816,51 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
     private static readonly ConcurrentDictionary<string, (DateTime ReadAt, List<ProductionBucket> Buckets)> DayCache = new();
 
     // Settings changed (nominal rates, planned breaks, another base): read again.
-    public static void ClearDayCache() => DayCache.Clear();
+    // The targets and lots looked at for the targets to check as well.
+    public static void ClearDayCache()
+    {
+        ForgetLive();
+        DayCache.Clear();
+        TargetRulesCache.Clear();
+        TargetTimelines.Clear();
+    }
+
+    // The day in progress and the state of the machines, at most this old:
+    // every screen reads them, and StatsViewer writes a snapshot every minute
+    // or so.
+    private static readonly TimeSpan LiveFor = TimeSpan.FromSeconds(20);
+    private static readonly SharedReads<List<ProductionBucket>> LiveBuckets = new(LiveFor);
+    private static readonly SharedReads<IReadOnlyDictionary<string, MachineStatusSnapshot>> LiveStatuses = new(LiveFor);
+
+    // The two databases, and the settings the figures are worked out with.
+    private string LiveKey => TargetKey + "|" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_settings);
+
+    // Something the figures depend on was saved here (cause of a stop, planned
+    // slot, target, Paramètres): whoever saved it sees it at once.
+    internal static void ForgetLive()
+    {
+        LiveBuckets.Clear();
+        LiveStatuses.Clear();
+    }
 
     private async Task<List<ProductionBucket>> QueryDayAsync(
         IReadOnlyList<string> machines, BucketSize size, DateTime from, DateTime to, bool includeWeights)
     {
         var closed = from == from.Date && to == from.AddDays(1) && to + SnapshotMargin <= DateTime.Now;
+        var rules = await TargetRulesAsync();
+        var lines = string.Join(",", machines.Select(m => m.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal));
         if (!closed)
-            return BuildBuckets(await QueryRawAsync(machines, size, from, to, includeWeights), size);
+            return new List<ProductionBucket>(await LiveBuckets.GetAsync(
+                string.Join("|", LiveKey, size, from.ToString("O"), to.ToString("O"), includeWeights, lines, TargetMark(rules, machines, from, to)),
+                () => ReadBucketsAsync(machines, size, from, to, includeWeights, rules, stored: false)));
 
-        var key = string.Join("|", _connectionFactory.Provider, size, from.ToString("yyyyMMdd"), includeWeights,
-            string.Join(",", machines.Select(m => m.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal)));
+        var key = string.Join("|", _connectionFactory.Provider, size, from.ToString("yyyyMMdd"), includeWeights, lines,
+            TargetMark(rules, machines, from, to));
         var now = DateTime.UtcNow;
         if (DayCache.TryGetValue(key, out var hit) && now - hit.ReadAt < DayCacheFor)
             return new List<ProductionBucket>(hit.Buckets);
 
-        var buckets = BuildBuckets(await StoredDayAsync(machines, size, from, includeWeights)
-                                   ?? await QueryRawAsync(machines, size, from, to, includeWeights), size);
+        var buckets = await ReadBucketsAsync(machines, size, from, to, includeWeights, rules, stored: true);
         if (DayCache.Count >= DayCacheMax)
         {
             foreach (var old in DayCache.Where(e => now - e.Value.ReadAt >= DayCacheFor).Select(e => e.Key).ToList())
@@ -810,7 +918,8 @@ FROM Machines m WHERE m.MachineId IN @machineIds",
 
         var readFrom = from - SnapshotMargin < dataStart ? dataStart : from - SnapshotMargin;
         var readTo = to + SnapshotMargin;
-        var planned = PlannedOverlapSql(await LoadPlannedStopsAsync(readFrom, readTo), readFrom, readTo,
+        var plannedWindows = await LoadPlannedStopsAsync(readFrom, readTo);
+        var planned = PlannedOverlapSql(plannedWindows, readFrom, readTo,
             "sc.numero_linea", "sc.e_rel", "sc.dur");
 
         var sql = $@"
@@ -850,7 +959,9 @@ dl AS (
     SELECT g.numero_linea, g.ID_produzione, g.progressivo, g.codice_articolo, g.target, g.media, g.tempo_fine, g.gap,
            {d.SecondOfDay("g.tempo_fine")} AS e_sec,
            {(planned == "0" ? "0" : d.Seconds("@readFrom", "g.tempo_fine"))} AS e_rel,
-           -- Observed time: 0 without a known baseline or past MaxIntervalSeconds.
+           -- Observed time: 0 without a known baseline or past MaxIntervalSeconds
+           -- (a frozen counter across such a silence is added as stopped time
+           -- after this query, see ProductionSilence).
            g.known * CASE WHEN g.gap > {MaxIntervalSeconds} THEN 0 ELSE g.gap END AS dur,
 {deltas}
     FROM g
@@ -948,6 +1059,8 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
         foreach (var p in raw.Parts)
             // CHAR(4) numero_linea comes back padded if a code is ever shorter.
             p.MachineId = p.MachineId.TrimEnd();
+        // Time without any snapshot: stopped, unless planned (ProductionSilence).
+        await AddSilenceAsync(connection, raw, machines, size, from, to, plannedWindows);
         if (includeWeights)
         {
             raw.Lots = await LoadLotsAsync(connection, d, lineFilter, size, parameters, raw.Parts);
@@ -978,22 +1091,24 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
         var parts = raw.Parts;
         var weights = raw.Weights
             ? WeightParts(raw)
-            : new List<(string MachineId, DateTime StartTime, WeightPart Part)>();
+            : new List<(string MachineId, DateTime StartTime, bool Pending, WeightPart Part)>();
 
         var length = size == BucketSize.Hour ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
-        var partsByKey = parts.ToDictionary(p => (p.MachineId, p.StartTime, p.ProductionId, TargetNetWeight: p.TargetNetWeight));
-        var weightsByKey = weights.ToLookup(w => (w.MachineId, w.StartTime, w.Part.ProductionId, TargetNetWeight: w.Part.Target), w => w.Part);
+        var partsByKey = parts.ToDictionary(p => (p.MachineId, p.StartTime, p.ProductionId, p.TargetNetWeight, p.TargetPending));
+        var weightsByKey = weights.ToLookup(w => (w.MachineId, w.StartTime, w.Part.ProductionId, TargetNetWeight: w.Part.Target, TargetPending: w.Pending), w => w.Part);
         var keys = partsByKey.Keys
             .Union(weightsByKey.Select(g => g.Key))
             .OrderBy(k => k.StartTime)
             .ThenBy(k => k.MachineId)
             .ThenBy(k => k.ProductionId)
-            .ThenBy(k => k.TargetNetWeight);
+            .ThenBy(k => k.TargetNetWeight)
+            .ThenBy(k => k.TargetPending);
 
         var buckets = new List<ProductionBucket>();
         foreach (var key in keys)
         {
             var weightParts = weightsByKey[key].ToList();
+            var pending = key.TargetPending;
             // A lot can close in a bucket where its production's counters
             // didn't move: weights only, no counters.
             var p = partsByKey.GetValueOrDefault(key) ?? new BucketPartRow
@@ -1017,6 +1132,7 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
                 // its zero padding (00000000NOUVELLEPROD -> NOUVELLEPROD).
                 ProductName = string.IsNullOrWhiteSpace(p.ProductName) ? ProductionIdParts.DisplayArticle(p.ProductCode) : p.ProductName,
                 TargetNetWeight = p.TargetNetWeight,
+                TargetPending = pending,
                 TotalBags = p.TotalBags,
                 BagsUnderTolerance = p.BagsUnderTolerance,
                 BagsInTolerance = p.BagsInTolerance,
@@ -1033,8 +1149,9 @@ LEFT JOIN Products pr ON pr.Code = a.ProductCode";
 
             // Performance inputs at the production's own nominal rate: a
             // per-article rate in Products wins, otherwise the machine/weight
-            // table from Parametres. Unknown rate (0) = left out of both sides.
-            var rate = p.ArticleRate > 0 ? p.ArticleRate : _settings.FindNominalRate(p.MachineId, p.TargetNetWeight);
+            // table from Parametres. Unknown rate (0) = left out of both sides,
+            // as is a target to check.
+            var rate = pending ? 0 : p.ArticleRate > 0 ? p.ArticleRate : _settings.FindNominalRate(p.MachineId, p.TargetNetWeight);
             b.NominalRate = rate > 0 ? rate : 0;
             if (p.TotalBags > 0 && rate > 0)
             {
@@ -1092,8 +1209,12 @@ ORDER BY l.ora_fine",
             new { machineId = Line(machineId), from, to, readTo = to.AddDays(1) });
 
         var lots = rows.Where(l => l.Target > 0 && l.EndTime > l.StartTime).ToList();
+        var rules = await TargetRulesAsync();
         foreach (var lot in lots)
+        {
+            (lot.Target, lot.TargetPending) = ResolveTarget(rules, machineId, lot.Target, lot.StartTime, lot.EndTime);
             lot.Average -= _settings.FindTare(machineId, lot.Target);
+        }
         return lots;
     }
 
@@ -1105,6 +1226,7 @@ ORDER BY l.ora_fine",
         public double? Target { get; set; }
         public long Bags { get; set; }
         public double WeightSum { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore] public bool TargetPending { get; set; }
     }
 
     // Weight data per (line, bucket, production):
@@ -1169,16 +1291,16 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
 
     // The weight data of the buckets, empty bag weight (Parametres) deducted:
     // the lots, or the sane running averages on the lines with none.
-    private List<(string MachineId, DateTime StartTime, WeightPart Part)> WeightParts(RawBuckets raw)
+    private List<(string MachineId, DateTime StartTime, bool Pending, WeightPart Part)> WeightParts(RawBuckets raw)
     {
-        var result = new List<(string MachineId, DateTime StartTime, WeightPart Part)>();
+        var result = new List<(string MachineId, DateTime StartTime, bool Pending, WeightPart Part)>();
         var linesWithLots = new HashSet<string>();
         foreach (var lot in raw.Lots)
         {
             var target = lot.Target ?? 0;
             linesWithLots.Add(lot.MachineId);
             var tare = _settings.FindTare(lot.MachineId, target);
-            result.Add((lot.MachineId, lot.StartTime, new WeightPart(lot.ProductionId, target, lot.Bags, lot.WeightSum - tare * lot.Bags)));
+            result.Add((lot.MachineId, lot.StartTime, lot.TargetPending, new WeightPart(lot.ProductionId, target, lot.Bags, lot.WeightSum - tare * lot.Bags)));
         }
 
         var parts = raw.Parts;
@@ -1189,7 +1311,7 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         foreach (var p in fallback)
         {
             var tare = _settings.FindTare(p.MachineId, p.TargetNetWeight);
-            result.Add((p.MachineId, p.StartTime,
+            result.Add((p.MachineId, p.StartTime, p.TargetPending,
                 new WeightPart(p.ProductionId, p.TargetNetWeight, p.MediaBags, p.MediaWeightSum - tare * p.MediaBags)));
         }
         return result;
@@ -1267,7 +1389,7 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         await OffUiThread.Switch();
         if (await _location.ModeAsync() != PlantDataMode.Application)
         {
-            using var stats = _connectionFactory.CreateConnection();
+            using var stats = _location.ProductionDatabase.CreateConnection();
             return await stats.QueryFirstOrDefaultAsync<NoteEntry>(
                 @"SELECT NoteId, Content, CreatedAt, IsActive FROM Notes
                   WHERE IsActive = 1 ORDER BY CreatedAt DESC, NoteId DESC");
@@ -1339,7 +1461,7 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         {
             if (statsName == machineName)
                 return;
-            using (var live = _connectionFactory.CreateConnection())
+            using (var live = _location.ProductionDatabase.CreateConnection())
                 await live.ExecuteAsync("UPDATE Machines SET MachineName = @machineName WHERE MachineId = @machineId", new { machineId, machineName });
             await AuditRows.WriteApartAsync(_appData, author, AuditRows.ModuleParametres, AuditRows.MachineRenamed, machineId, statsName, machineName);
             return;

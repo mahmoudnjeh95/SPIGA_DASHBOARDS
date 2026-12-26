@@ -125,7 +125,7 @@ in its state file and starts from the `-Nominal…-LotSize` seed until it sees o
   `-IdleHours` without a pack. Its article is `<nominal>G` (e.g. `400G`).
 - **Lot rows** are written per lot number: complete lots with `completo = 1`, the current
   one updated each minute.
-- **Panel clock.** .54's clock runs about 2.5 minutes slow. The log is written live, so the
+- **Panel clock.** .154's clock runs about 2.5 minutes slow. The log is written live, so the
   collector measures the offset each tick (now − newest entry) and shifts pack times by it
   (`panel clock +150 s` in the log).
 - **Hourly rotation.** ControlTerm moves `MessageLog.txt` to `MessageLog.bak` every hour.
