@@ -1,8 +1,8 @@
 <#
   install_pc01_collector.ps1  --  deploy + register the PC01 collector as an
   auto-starting scheduled task, modeled exactly on the existing "SpigaStatusCollector"
-  task (Administrateur / S4U / Highest, BootTrigger + 1-minute repetition, hidden,
-  one -Once poll per tick). Survives reboot. Re-runnable (idempotent).
+  task (Administrateur / S4U / Highest, hidden, one -Once poll per tick), triggered
+  once at boot plus a time trigger that repeats every minute. Survives reboot. Re-runnable (idempotent).
 
   Also points StatsViewer's PC01 node at a dead IP so StatsViewer never reclaims
   PC01's single 5001 client on restart (reversible: see -Uninstall).
@@ -45,15 +45,16 @@ $action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\WindowsPowerShel
   -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$DeployPs1`" -Once"
 $tBoot = New-ScheduledTaskTrigger -AtStartup
 $tNow  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
-# repeat every 1 minute, effectively forever, on both triggers
+# Repeat every 1 minute, effectively forever, on the time trigger only; it keeps its
+# schedule across reboots. The boot trigger runs once. If it repeated too, every
+# reboot would add a second tick a minute (one per trigger).
 $rep = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration ([TimeSpan]::FromDays(3650))).Repetition
-$tBoot.Repetition = $rep
 $tNow.Repetition  = $rep
 $principal = New-ScheduledTaskPrincipal -UserId 'Administrateur' -LogonType S4U -RunLevel Highest
 $settings  = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
   -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($tBoot,$tNow) -Principal $principal -Settings $settings `
   -Description 'Reads PC01 checkweigher (192.168.2.35) port-5001 supervisor and writes produzione/lotto rows, since its reflashed firmware cannot feed StatsViewer. See tools/pc01-bridge.' | Out-Null
-"registered task: $TaskName (boot + every 1 min, Administrateur/S4U/Highest, hidden)"
+"registered task: $TaskName (once at boot + every 1 min, Administrateur/S4U/Highest, hidden)"
 Start-ScheduledTask -TaskName $TaskName
 "started task now."

@@ -1,7 +1,8 @@
 <#
   install_ricciarelli_collector.ps1 -- deploy + register the Ricciarelli collectors as
-  auto-starting scheduled tasks, modeled exactly on the PC01 collector task
-  (Administrateur / S4U / Highest, BootTrigger + 1-minute repetition, hidden, WITH -Write).
+  auto-starting scheduled tasks, modeled on the PC01 collector task
+  (Administrateur / S4U / Highest, hidden, WITH -Write), triggered once at boot plus a time
+  trigger that repeats every minute.
   RIC2 does one -Once poll per tick. RIC1 runs as -Loop on ONE open connection (its panel
   stops answering after ~1630 connections); its 1-minute trigger only starts it again when
   it has stopped. Registers one task per panel:
@@ -51,7 +52,10 @@ foreach($p in $Panels){
   $tBoot = New-ScheduledTaskTrigger -AtStartup
   $tNow  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
   $rep = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration ([TimeSpan]::FromDays(3650))).Repetition
-  $tBoot.Repetition = $rep; $tNow.Repetition = $rep
+  # Only the time trigger repeats; it keeps its every-minute schedule across reboots.
+  # The boot trigger runs once. If it repeated too, a -Once run (RIC2, ~2 s) would
+  # happen twice a minute after every reboot, one tick per trigger.
+  $tNow.Repetition = $rep
   $principal = New-ScheduledTaskPrincipal -UserId 'Administrateur' -LogonType S4U -RunLevel Highest
   $settings  = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit $p.Limit `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
