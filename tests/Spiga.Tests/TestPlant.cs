@@ -33,7 +33,9 @@ public static class SqliteFiles
 public sealed class FixedClock(DateTime now) : TimeProvider
 {
     public DateTime Now { get; set; } = now;
-    public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
+    // Unspecified: a DateTime.Now given as Now is refused with a zero offset
+    // on a PC that is not on UTC.
+    public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(Now, DateTimeKind.Unspecified), TimeSpan.Zero);
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }
 

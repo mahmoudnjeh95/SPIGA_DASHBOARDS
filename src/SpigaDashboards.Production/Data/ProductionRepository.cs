@@ -115,6 +115,11 @@ public partial class ProductionRepository
     // read or written.
     public MachineAccess Access { get; }
 
+    // The same databases, every machine: for what is read once and shared by
+    // every account (OngoingStopService), filtered for each on the way out.
+    internal ProductionRepository ForEveryMachine()
+        => Access.IsRestricted ? new ProductionRepository(_connectionFactory, _appData, _settings) : this;
+
     // Drops pooled connections, which are all dead after a network/server drop
     // and would otherwise make the first queries after a reconnect fail again.
     // Settings may also point at another database now: look for lotto again.
