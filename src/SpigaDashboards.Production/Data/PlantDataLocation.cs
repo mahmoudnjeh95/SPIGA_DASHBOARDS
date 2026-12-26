@@ -26,8 +26,12 @@ public enum PlantDataMode
     Application,
 }
 
-public sealed class PlantDataLocation(IDbConnectionFactory appData, IDbConnectionFactory live)
+public sealed class PlantDataLocation(IDbConnectionFactory appData, IDbConnectionFactory production)
 {
+    // What 2.0 wrote in stats is read and written there, never in the copy
+    // the web site may read the production from.
+    private readonly IDbConnectionFactory live = StatsLiveConnectionFactory.OriginalOf(production);
+
     public const string SettingKey = "plant-data.location";
 
     // How long a PC may keep the mode it read: the switch waits longer than

@@ -1389,7 +1389,7 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         await OffUiThread.Switch();
         if (await _location.ModeAsync() != PlantDataMode.Application)
         {
-            using var stats = _connectionFactory.CreateConnection();
+            using var stats = _location.ProductionDatabase.CreateConnection();
             return await stats.QueryFirstOrDefaultAsync<NoteEntry>(
                 @"SELECT NoteId, Content, CreatedAt, IsActive FROM Notes
                   WHERE IsActive = 1 ORDER BY CreatedAt DESC, NoteId DESC");
@@ -1461,7 +1461,7 @@ GROUP BY t.MachineId, t.ProductionId, t.StartTime, t.Target", parameters);
         {
             if (statsName == machineName)
                 return;
-            using (var live = _connectionFactory.CreateConnection())
+            using (var live = _location.ProductionDatabase.CreateConnection())
                 await live.ExecuteAsync("UPDATE Machines SET MachineName = @machineName WHERE MachineId = @machineId", new { machineId, machineName });
             await AuditRows.WriteApartAsync(_appData, author, AuditRows.ModuleParametres, AuditRows.MachineRenamed, machineId, statsName, machineName);
             return;

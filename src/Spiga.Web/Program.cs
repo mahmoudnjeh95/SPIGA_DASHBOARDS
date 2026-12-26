@@ -64,7 +64,23 @@ if (appDb.Provider != AppDbProvider.SqlServer)
 builder.Services.AddSingleton(backupMonitor);
 
 builder.Services.AddScoped<ISessionStore, Spiga.Web.BrowserSessionStore>();
-builder.Services.AddSpigaSuivi(appDb, production, productionSettings);
+
+// Local copy of the production database (tools\stats-live), off by default:
+// kept up to date once its connection string is given, read by the screens
+// once Read is true too.
+var statsLive = builder.Configuration.GetSection("Spiga:StatsLive").Get<Spiga.Web.StatsLiveOptions>() ?? new Spiga.Web.StatsLiveOptions();
+var screens = production;
+if (!string.IsNullOrWhiteSpace(statsLive.SqlServer) && production.Provider == DatabaseProvider.SqlServer)
+{
+    var copy = new ConnectionStringFactory(DatabaseProvider.SqlServer, statsLive.SqlServer);
+    var status = new StatsLiveStatus(TimeProvider.System);
+    screens = new StatsLiveConnectionFactory(production, copy, status, statsLive.Read);
+    builder.Services.AddSingleton(statsLive);
+    builder.Services.AddSingleton(status);
+    builder.Services.AddSingleton(new StatsLiveCopy(production, copy, status, TimeProvider.System));
+    builder.Services.AddHostedService<Spiga.Web.StatsLiveTimer>();
+}
+builder.Services.AddSpigaSuivi(appDb, screens, productionSettings);
 builder.Services.AddSingleton<IDesktopBridge, NoDesktop>();
 // Settings saved by the desktop PCs reach the open screens by themselves.
 builder.Services.AddHostedService<Spiga.Web.SharedSettingsTimer>();

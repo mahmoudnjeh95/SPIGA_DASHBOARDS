@@ -259,6 +259,8 @@ GROUP BY SUBSTRING(l.ID_produzione, 1, 4)", parameters))
     private static string SourceOf(IDbConnectionFactory factory)
     {
         string id;
+        // The copy holds the same data: the days stored serve both.
+        factory = StatsLiveConnectionFactory.OriginalOf(factory);
         using (var connection = factory.CreateConnection())
         {
             var text = connection.ConnectionString;
