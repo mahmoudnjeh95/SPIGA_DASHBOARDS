@@ -151,7 +151,8 @@ public sealed class StatsLiveCopyTests : IDisposable
 
     // The collectors update their lots in place: the open one at every poll
     // (its end moves), and the start of one already closed (RIC2). A
-    // weigher's clock may run ahead, and RIC2 writes each snapshot twice.
+    // weigher's clock may run ahead. Two snapshots of one line may also have
+    // the same time: both are copied.
     [Fact]
     public async Task Lots_changed_in_place_and_rows_written_twice_are_copied_as_they_are()
     {
