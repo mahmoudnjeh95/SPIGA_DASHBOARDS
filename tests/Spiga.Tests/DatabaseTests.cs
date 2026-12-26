@@ -433,11 +433,9 @@ public class DatabaseTests
         var stored = (await app.Users.GetAsync(admin.User.Id))!;
         Assert.Equal(app.Clock.Now, stored.CreatedAt);
         Assert.Null(stored.LockedUntil);
-        stored.LockedUntil = new DateTime(2026, 11, 17, 10, 14, 59);
-        await app.Users.UpdateAsync(stored);
+        await app.Users.LockAsync(stored.Id, new DateTime(2026, 11, 17, 10, 14, 59));
         Assert.Equal(new DateTime(2026, 11, 17, 10, 14, 59), (await app.Users.GetAsync(admin.User.Id))!.LockedUntil);
-        stored.LockedUntil = DataScope.Forever;
-        await app.Users.UpdateAsync(stored);
+        await app.Users.LockAsync(stored.Id, DataScope.Forever);
         Assert.Equal(DataScope.Forever, (await app.Users.GetAsync(admin.User.Id))!.LockedUntil);
     }
 

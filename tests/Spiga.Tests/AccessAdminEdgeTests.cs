@@ -345,8 +345,7 @@ public class AccessAdminEdgeTests
         // The built-in administrator leaves (account disabled in the database):
         // the custom role is now the only one that administers.
         var stored = (await app.Users.GetAsync(admin.User.Id))!;
-        stored.IsActive = false;
-        await app.Users.UpdateAsync(stored);
+        await app.Users.SetProfileAsync(stored.Id, stored.DisplayName, isActive: false);
 
         await Assert.ThrowsAsync<RuleViolationException>(() => app.Admin.UpdateRoleAsync(second, custom.Id,
             new RoleChange("Admin site", "", false, rights, Array.Empty<int>())));

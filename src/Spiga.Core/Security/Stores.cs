@@ -28,8 +28,25 @@ public interface IUserStore
     // create an administrator). Null when an account already exists.
     Task<int?> InsertFirstAsync(AppUser user);
 
-    // The account row only (sign-in counters, password, name, state).
-    Task UpdateAsync(AppUser user);
+    // Each change writes its own columns only: an account read a moment ago
+    // and saved whole would undo what somebody else changed meanwhile (a
+    // theme saved over a deactivation).
+    Task SetProfileAsync(int userId, string displayName, bool isActive);
+    Task SetThemeAsync(int userId, string theme);
+    Task SetLastLoginAsync(int userId, DateTime at);
+
+    // onlyIfHash: saved only while the account still has that password.
+    // changedAt null: the date is left as it is. False when nothing was saved.
+    Task<bool> SetPasswordAsync(int userId, string passwordHash, bool mustChange, DateTime? changedAt = null, string? onlyIfHash = null);
+
+    // One more wrong password, counted by the database: the attempts so far.
+    Task<int> AddFailedAttemptAsync(int userId);
+
+    // Locks the account and starts the count again.
+    Task LockAsync(int userId, DateTime until);
+
+    // No wrong password counted, not locked.
+    Task ClearFailuresAsync(int userId);
 
     Task SetAssignmentsAsync(int userId, IReadOnlyList<RoleAssignment> assignments);
 }

@@ -217,16 +217,45 @@ public sealed class UserStore(AppDb db) : IUserStore
         return id;
     }
 
-    public async Task UpdateAsync(AppUser user)
+    public Task SetProfileAsync(int userId, string displayName, bool isActive)
+        => SetAsync("DisplayName = @displayName, IsActive = @isActive", new { userId, displayName, isActive, now = DateTime.Now });
+
+    public Task SetThemeAsync(int userId, string theme)
+        => SetAsync("Theme = @theme", new { userId, theme, now = DateTime.Now });
+
+    public Task SetLastLoginAsync(int userId, DateTime at)
+        => SetAsync("LastLoginAt = @at", new { userId, at, now = DateTime.Now });
+
+    public async Task<bool> SetPasswordAsync(int userId, string passwordHash, bool mustChange, DateTime? changedAt = null, string? onlyIfHash = null)
+        => await SetAsync(
+            "PasswordHash = @passwordHash, MustChangePassword = @mustChange" + (changedAt == null ? "" : ", PasswordChangedAt = @changedAt"),
+            new { userId, passwordHash, mustChange, changedAt, onlyIfHash, now = DateTime.Now },
+            onlyIfHash == null ? "" : " AND PasswordHash = @onlyIfHash") > 0;
+
+    public async Task<int> AddFailedAttemptAsync(int userId)
     {
         await OffUiThread.Switch();
         using var c = await db.OpenAsync();
-        await c.ExecuteAsync(
-            @"UPDATE Users SET DisplayName = @DisplayName, PasswordHash = @PasswordHash, MustChangePassword = @MustChangePassword,
-                     IsActive = @IsActive, FailedAttempts = @FailedAttempts, LockedUntil = @LockedUntil, Theme = @Theme,
-                     LastLoginAt = @LastLoginAt, PasswordChangedAt = @PasswordChangedAt, UpdatedAt = @UpdatedAt
-              WHERE Id = @Id",
-            Params(user));
+        // The update keeps the row locked until the commit: two attempts at
+        // once are counted one after the other.
+        using var t = c.BeginTransaction();
+        await c.ExecuteAsync("UPDATE Users SET FailedAttempts = FailedAttempts + 1, UpdatedAt = @now WHERE Id = @userId", new { userId, now = DateTime.Now }, t);
+        var count = await c.ExecuteScalarAsync<long>("SELECT FailedAttempts FROM Users WHERE Id = @userId", new { userId }, t);
+        t.Commit();
+        return (int)count;
+    }
+
+    public Task LockAsync(int userId, DateTime until)
+        => SetAsync("LockedUntil = @until, FailedAttempts = 0", new { userId, until, now = DateTime.Now });
+
+    public Task ClearFailuresAsync(int userId)
+        => SetAsync("LockedUntil = NULL, FailedAttempts = 0", new { userId, now = DateTime.Now });
+
+    private async Task<int> SetAsync(string columns, object args, string condition = "")
+    {
+        await OffUiThread.Switch();
+        using var c = await db.OpenAsync();
+        return await c.ExecuteAsync($"UPDATE Users SET {columns}, UpdatedAt = @now WHERE Id = @userId{condition}", args);
     }
 
     public async Task SetAssignmentsAsync(int userId, IReadOnlyList<RoleAssignment> assignments)
