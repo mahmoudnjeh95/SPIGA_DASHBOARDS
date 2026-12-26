@@ -92,7 +92,7 @@ public sealed class BackupMonitor(BackupMonitorOptions options, AppDbOptions app
         if (options.LocalDatabases.Count > 0 && appDb.Provider == AppDbProvider.SqlServer)
             found.AddRange(await ReadHistoryAsync(AppData.ConnectionFor(appDb), options.LocalDatabases, db => db));
         if (!string.IsNullOrWhiteSpace(options.RemoteDatabase) && production.Provider == DatabaseProvider.SqlServer)
-            found.AddRange(await ReadHistoryAsync(production, [options.RemoteDatabase], db => db + " (PC Stiavelli)"));
+            found.AddRange(await ReadHistoryAsync(StatsLiveConnectionFactory.OriginalOf(production), [options.RemoteDatabase], db => db + " (PC Stiavelli)"));
         if (!string.IsNullOrWhiteSpace(options.CopyFolder))
             found.Add(ReadCopyFolder(options.CopyFolder, options.CopyPattern));
         return found;
