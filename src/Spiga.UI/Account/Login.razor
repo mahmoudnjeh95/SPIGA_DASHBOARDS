@@ -2,6 +2,7 @@
 @inject UserSession Session
 @inject ClientInfo Client
 @inject DemoMode Demo
+@inject SpigaDashboards.App.Services.TeamScheduleService Teams
 
 <div class="gate @(_greeting != null ? "gate-leave" : "")">
     <form class="gate-card" @onsubmit="SubmitAsync">
@@ -48,7 +49,7 @@
         {
             <div class="demo-accounts" role="group" aria-label="Comptes de démonstration">
                 <span>Ouvrir la démonstration comme</span>
-                @foreach (var (login, label) in DemoMode.Accounts)
+                @foreach (var (login, label) in DemoMode.Accounts(Teams.GetCurrentTeam(DateTime.Now)))
                 {
                     <button type="button" class="bar" disabled="@(_busy || _greeting != null)" @onclick="() => OpenAsync(login)">@label</button>
                 }

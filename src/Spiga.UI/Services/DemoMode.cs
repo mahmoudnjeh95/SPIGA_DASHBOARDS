@@ -9,13 +9,19 @@ public sealed record DemoMode(bool Enabled)
     // (database/seed_application.py). They exist in the demonstration only.
     public const string Password = "Admin2026secure";
 
-    public static readonly IReadOnlyList<(string Login, string Label)> Accounts = new[]
+    // The chef and the operator are the ones of the team on duty: another
+    // team's would open « Mon poste » on nothing. team: "Equipe B".
+    public static IReadOnlyList<(string Login, string Label)> Accounts(string team)
     {
-        ("direction", "Direction"),
-        ("prod", "Resp. production"),
-        ("chef.a", "Chef d'équipe"),
-        ("oper.a", "Opérateur"),
-    };
+        var letter = team.Length > 0 && char.ToUpperInvariant(team[^1]) is >= 'A' and <= 'D' ? char.ToUpperInvariant(team[^1]) : 'A';
+        return
+        [
+            ("direction", "Direction"),
+            ("prod", "Resp. production"),
+            ($"chef.{char.ToLowerInvariant(letter)}", $"Chef d'équipe {letter}"),
+            ($"oper.{char.ToLowerInvariant(letter)}", $"Opérateur équipe {letter}"),
+        ];
+    }
 
     // The demonstration has the address of the real site (/demo beside /):
     // the browser gives both the same storage. A name of its own, so that

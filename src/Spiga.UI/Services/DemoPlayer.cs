@@ -54,6 +54,7 @@ public sealed class DemoPlayer(string package, string folder, TimeProvider clock
         }
         using (var application = Open(Application))
         {
+            Run(application, null, "PRAGMA journal_mode = WAL");
             Run(application, null, "CREATE TABLE DemoProgress (Step INTEGER NOT NULL)");
             Run(application, null, "INSERT INTO DemoProgress VALUES (0)");
             Run(application, null, "CREATE TABLE DemoKeys (Key TEXT NOT NULL PRIMARY KEY, Id INTEGER NOT NULL)");

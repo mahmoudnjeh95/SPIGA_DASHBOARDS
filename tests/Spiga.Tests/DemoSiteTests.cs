@@ -63,6 +63,14 @@ public sealed class DemoSiteTests : IDisposable
         Assert.Equal("demo.spiga.session", new DemoMode(true).StorageKey("spiga.session"));
     }
 
+    // Whatever the moment, the operator offered is at work.
+    [Theory]
+    [InlineData("Equipe B", "chef.b", "oper.b")]
+    [InlineData("Equipe D", "chef.d", "oper.d")]
+    [InlineData("", "chef.a", "oper.a")]
+    public void Accounts_are_of_the_team_on_duty(string team, string chef, string oper)
+        => Assert.Equal(["direction", "prod", chef, oper], DemoMode.Accounts(team).Select(a => a.Login));
+
     // ---------- the data that move ----------
 
     private const string Insert = "INSERT INTO Entries (Text, Version) VALUES (@text, 1)";
@@ -133,6 +141,41 @@ public sealed class DemoSiteTests : IDisposable
         Assert.Equal(2, Read<int>(player.Application, "SELECT COUNT(*) FROM Entries WHERE Version = 2"));
     }
 
+    // A page is reading (a long statistic) while the rows are written, and
+    // others come and go: none of them waits nor fails.
+    [Fact]
+    public async Task Readers_never_fail_while_the_rows_are_played()
+    {
+        var player = Player(Package("p1"));
+        player.Install();
+        foreach (var file in new[] { player.Production, player.Application })
+            Assert.Equal("wal", Read<string>(file, "PRAGMA journal_mode"));
+
+        using var slow = new SqliteConnection($"Data Source={player.Production};Pooling=False;Default Timeout=1");
+        slow.Open();
+        using var rows = slow.ExecuteReader("SELECT * FROM produzione");
+        Assert.True(rows.Read());
+
+        using var stop = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            var reads = 0;
+            for (; !stop.IsCancellationRequested; reads++)
+            {
+                using var c = new SqliteConnection($"Data Source={player.Production};Pooling=False;Default Timeout=1");
+                c.ExecuteScalar<int>("SELECT COUNT(*) FROM produzione");
+            }
+            return reads;
+        })).ToList();
+        for (var minute = 1; minute <= 60; minute++)
+        {
+            _clock.Now = T0.AddMinutes(minute);
+            Assert.Equal(1, (await player.AdvanceAsync()).Snapshots);
+        }
+        stop.Cancel();
+        Assert.All(await Task.WhenAll(readers), reads => Assert.True(reads > 0));
+    }
+
     [Fact]
     public async Task What_was_typed_on_the_screens_stays()
     {
@@ -189,7 +232,9 @@ public sealed class DemoSiteTests : IDisposable
         // Each key inserted by a step is a row really there: none was refused.
         var keys = Read<int>(timeline, $"SELECT COUNT(*) FROM DemoStep WHERE Key IS NOT NULL AND At <= '{now}'");
         Assert.Equal(keys, Read<int>(player.Application, "SELECT COUNT(*) FROM DemoKeys"));
-        Assert.Equal(2, Read<int>(player.Application, "SELECT COUNT(DISTINCT ShiftId) FROM AttendanceSheets WHERE ProductionDate LIKE '2026-12-29%'"));
+        // The night and the morning are over and pointed; the afternoon, in progress, is left to do.
+        Assert.Equal("2026-12-28/3,2026-12-29/1", Read<string>(player.Application, "SELECT group_concat(Poste) FROM (SELECT substr(ProductionDate, 1, 10) || '/' || ShiftId Poste" +
+            " FROM AttendanceSheets WHERE ProductionDate >= '2026-12-29' OR (ProductionDate LIKE '2026-12-28%' AND ShiftId = 3) ORDER BY 1)"));
         Assert.True(Read<int>(player.Application, "SELECT COUNT(*) FROM WasteEntries WHERE CreatedAt > '2026-12-29'") > 5);
         Assert.Equal(0, Read<int>(player.Application, "SELECT COUNT(*) FROM AttendanceSheets s WHERE NOT EXISTS (SELECT 1 FROM AttendanceLines l WHERE l.SheetId = s.Id)"));
     }
