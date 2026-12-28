@@ -75,7 +75,8 @@ dialog.dlg.fab-dlg { width: min(1240px, calc(100vw - 32px)); }
 .fab-todo-h small { color: var(--fg3); font-size: 12px; }
 .fab-todo-h em { font-style: normal; font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; }
 .fab-causes { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 7px; }
-.fab-cause { min-height: 44px; padding: 4px 10px; text-align: left; line-height: 1.2; border: 1px solid var(--line); border-radius: 10px; background: var(--btn); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .2s var(--ease), border-color .2s var(--ease); }
+.fab-cause { display: flex; align-items: center; min-height: 44px; padding: 4px 10px; text-align: left; line-height: 1.2; border: 1px solid var(--line); border-radius: 10px; background: var(--btn); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .2s var(--ease), border-color .2s var(--ease); }
+.fab-cause .cause-dot { flex: none; }
 .fab-cause:hover { background: var(--hover); border-color: var(--accent); }
 .fab-cause:active { scale: .96; }
 .fab-cause.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-fg); }
@@ -127,10 +128,11 @@ dialog.dlg.fab-dlg { width: min(1240px, calc(100vw - 32px)); }
 .fab-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .fab-num { display: flex; flex-direction: column; gap: 6px; min-width: 0; --nc: var(--line); }
 .fab-num.ok { --nc: var(--ok); } .fab-num.warn { --nc: var(--warn); } .fab-num.bad { --nc: var(--bad); }
-.fab-num label { font-size: 15px; font-weight: 700; }
+.fab-num label { font-size: 15px; font-weight: 700; color: var(--fg); }
 .fab-num-box { display: flex; align-items: center; height: 76px; border: 2px solid var(--nc); border-radius: 14px; background: var(--bg); padding-right: 16px; transition: border-color .2s, box-shadow .2s; }
 .fab-num-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
 .fab-num-box input { flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 36px; font-weight: 800; padding: 0 8px 0 16px; font-variant-numeric: tabular-nums; }
+.fab-num-box input:is(:focus, :focus-visible) { outline: none; box-shadow: none; } /* the box shows the focus */
 .fab-num-box input::placeholder { color: var(--fg3); opacity: .35; }
 .fab-num-box > span { font-size: 19px; font-weight: 700; color: var(--fg3); }
 .fab-num small { min-height: 17px; font-size: 13px; color: var(--fg3); }

@@ -36,15 +36,15 @@
             <span class="fab-m"><small>Arrêts</small><b>@FabText.Minutes(Kpi.StopMinutes)</b><small>dispo. @Fmt.Pct(Kpi.Dispo, 0)</small></span>
         }
         <span class="fab-m">
-            <small>Tonnage</small><b>@FabText.Tonnes(Kpi.Tonnes)</b>
-            <small title="@(Live == null ? "Objectif de la période" : "Objectif à cette heure")">obj. @FabText.Tonnes(TargetT)</small>
+            <small>Tonnage</small><b>@(Kpi.OpenMinutes > 0 ? FabText.Tonnes(Kpi.Tonnes) : Fmt.Missing)</b>
+            <small title="@(Live == null ? "Objectif de la période" : "Objectif à cette heure")">@(Kpi.OpenMinutes > 0 ? "obj. " + FabText.Tonnes(TargetT) : "aucun poste")</small>
         </span>
         <span class="fab-m">
             <small>Humidité</small><b class="@FabText.HumidityCss(Humidity, Line.HumidityMax)">@Fmt.Pct(Humidity)</b>
             <small>limite @Fmt.Pct(Line.HumidityMax)</small>
         </span>
     </span>
-    <span class="fab-bar @(Reached >= 100 ? "ok" : Reached >= 90 ? "warn" : "bad")" title="@($"{Fmt.Pct(Reached, 0)} de l'objectif")" aria-hidden="true"><i style="width:@(Math.Min(100, Reached).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span>
+    <span class="fab-bar @(TargetT <= 0 ? "" : Reached >= 100 ? "ok" : Reached >= 90 ? "warn" : "bad")" title="@($"{Fmt.Pct(Reached, 0)} de l'objectif")" aria-hidden="true"><i style="width:@(Math.Min(100, Reached).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span>
 
     <span class="fab-foot">
         @if (Last is { } p)

@@ -31,7 +31,11 @@
         <div class="row">
             <section class="fab-pane" style="flex:3 1 460px">
                 <h3>Postes du @Day.ToString("dddd d MMMM", Fmt.French) <small>touchez un poste pour voir sa courbe</small></h3>
-                <div class="scroll">
+                @if (_postes.Count == 0)
+                {
+                    <p class="empty">Aucun poste@(Team == null ? "" : $" de {Team}") ce jour.</p>
+                }
+                <div class="scroll" hidden="@(_postes.Count == 0)">
                     <table class="t">
                         <thead><tr><th>Poste</th><th>Produit</th><th class="r">Tonnage</th><th class="r">Arrêts</th><th class="r">Humidité</th><th class="r">Déchets</th><th class="r">TRS</th></tr></thead>
                         <tbody>

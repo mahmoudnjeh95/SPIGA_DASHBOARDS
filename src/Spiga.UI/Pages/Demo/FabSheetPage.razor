@@ -151,7 +151,7 @@
         }
         else
         {
-            <div class="notice info" role="status">Choisissez un poste dans le tableau.</div>
+            <div class="notice info" role="status">@(Actor.Team is { } team && !_sheets.Values.Any(Mine) ? $"{team} ne travaille pas ce jour : choisissez un autre jour." : "Choisissez un poste dans le tableau.")</div>
         }
     </div>
 </RequireAccess>
@@ -323,8 +323,14 @@
                     return Task.CompletedTask;
                 }
             }
+            // Nothing left to type: the last day the team worked (it may be resting).
             _day = Fab.Today;
             Read();
+            for (var back = 1; back <= 4 && !_sheets.Values.Any(Mine); back++)
+            {
+                _day = Fab.Today.AddDays(-back);
+                Read();
+            }
             Pick(_sheets.Values.FirstOrDefault(Mine));
             return Task.CompletedTask;
         });

@@ -87,7 +87,7 @@
 
     @if (_postes.Count == 0)
     {
-        <div class="notice info" role="status">Aucun poste ne correspond à ces filtres pour l'instant.</div>
+        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre équipe ({resting}) sur cette période : l'état des lignes reste visible." : "Aucun poste ne correspond à ces filtres pour l'instant.")</div>
     }
 
     <div class="fab-grid">
