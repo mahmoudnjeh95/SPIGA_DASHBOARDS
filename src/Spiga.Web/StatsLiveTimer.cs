@@ -1,5 +1,6 @@
 using SpigaDashboards.App.Data;
 using SpigaDashboards.App.Services;
+using Spiga.UI.Services;
 
 namespace Spiga.Web;
 
@@ -13,7 +14,7 @@ internal sealed class StatsLiveOptions
 }
 
 // Keeps the local copy of stats up to date as long as the site runs.
-internal sealed class StatsLiveTimer(StatsLiveCopy copy, StatsLiveStatus status, StatsLiveOptions options) : BackgroundService
+internal sealed class StatsLiveTimer(StatsLiveCopy copy, StatsLiveStatus status, StatsLiveOptions options, SiteStart start) : BackgroundService
 {
     // A first copy that failed reads everything again: not every 30 s.
     private static readonly TimeSpan AfterFailedLoad = TimeSpan.FromMinutes(10);
@@ -25,6 +26,7 @@ internal sealed class StatsLiveTimer(StatsLiveCopy copy, StatsLiveStatus status,
         string? logged = null;
         try
         {
+            await start.WhenReadyAsync(stop);
             while (true)
             {
                 var loaded = true;

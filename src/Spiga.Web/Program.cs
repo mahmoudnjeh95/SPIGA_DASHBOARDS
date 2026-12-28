@@ -85,6 +85,9 @@ builder.Services.AddSingleton<IDesktopBridge, NoDesktop>();
 // Settings saved by the desktop PCs reach the open screens by themselves.
 builder.Services.AddHostedService<Spiga.Web.SharedSettingsTimer>();
 
+SiteStart? start = null;
+builder.Services.AddSingleton(_ => start!);
+
 var app = builder.Build();
 
 // IT: "dotnet Spiga.Web.dll --update-database [--switch-plant-data]" applies a version's table
@@ -112,17 +115,25 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
-var migrator = app.Services.GetRequiredService<Migrator>();
-await migrator.MigrateAsync();
-if (migrator.Warning != null)
-    app.Logger.LogWarning("{Warning}", migrator.Warning);
-// What versions up to 2.0 wrote in stats (planning, shared settings, note):
-// copied once into the application database, stats being only read now.
-await AppData.ImportLegacyAsync(production, appDb);
+// Before the first page. Tried again as long as the application database does
+// not answer (SQL Server still starting after a restart of the server).
+start = new SiteStart(async () =>
+{
+    await app.Services.GetRequiredService<AppDb>().CheckReachableAsync();
+    var migrator = app.Services.GetRequiredService<Migrator>();
+    await migrator.MigrateAsync();
+    if (migrator.Warning != null)
+        app.Logger.LogWarning("{Warning}", migrator.Warning);
+    // What versions up to 2.0 wrote in stats (planning, shared settings, note):
+    // copied once into the application database, stats being only read now.
+    await AppData.ImportLegacyAsync(production, appDb);
 
-// The site's shared settings (nominal rates, TRS targets, teams), as the
-// desktop dashboard pulls them (application database).
-await new SharedSettingsSync(new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, new SettingsService()).PullAsync();
+    // The site's shared settings (nominal rates, TRS targets, teams), as the
+    // desktop dashboard pulls them (application database).
+    await new SharedSettingsSync(new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, new SettingsService()).PullAsync();
+}, retryEvery: TimeSpan.FromSeconds(5));
+// Well under the 2 minutes IIS leaves a site to start.
+await start.BeginAsync(patience: TimeSpan.FromSeconds(30), app.Lifetime.ApplicationStopping);
 
 // Browser security headers on every answer (pages, scripts, files):
 //  - the Content-Security-Policy lets the page run only the site's own
@@ -144,6 +155,22 @@ app.Use(async (context, next) =>
     headers["Referrer-Policy"] = "same-origin";
     headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
     await next();
+});
+
+// Not ready: every address answers 503, /health included (the deployment
+// script and the open pages wait for its 200).
+app.Use(async (context, next) =>
+{
+    if (start.IsReady)
+    {
+        await next();
+        return;
+    }
+    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.RetryAfter = "5";
+    context.Response.ContentType = "text/html; charset=utf-8";
+    await context.Response.WriteAsync(SiteStart.Page);
 });
 
 if (!app.Environment.IsDevelopment())

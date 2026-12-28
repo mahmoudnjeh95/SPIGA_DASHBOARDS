@@ -3,7 +3,7 @@ using Spiga.UI.Services;
 namespace Spiga.Web;
 
 // Runs SharedSettingsWatch every 30 s as long as the site runs.
-internal sealed class SharedSettingsTimer(SharedSettingsWatch watch) : BackgroundService
+internal sealed class SharedSettingsTimer(SharedSettingsWatch watch, SiteStart start) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(30);
 
@@ -12,6 +12,7 @@ internal sealed class SharedSettingsTimer(SharedSettingsWatch watch) : Backgroun
         using var timer = new PeriodicTimer(Every);
         try
         {
+            await start.WhenReadyAsync(stop);
             while (await timer.WaitForNextTickAsync(stop))
                 await watch.CheckAsync();
         }
