@@ -7,7 +7,7 @@ namespace Spiga.UI.Demo;
 // production lines, simulated. Everything is worked out from the line and the
 // time: nothing is stored, the figures follow the clock for ever, and two
 // screens asking for the same poste always show the same. No figure, client or
-// order here is real; the line names are those of the client's example sheet.
+// order here is real; the line names are examples.
 public static class Ateliers
 {
     public const string Couscous = "Couscous";
@@ -96,7 +96,7 @@ public sealed record SiteDay(DateTime Date, int Accidents, int NearMisses, doubl
 public sealed record MonthForecast(string Atelier, double TargetT, double DoneT, double RemainingT, int DaysLeft, double RequiredTpd, double RecentTpd,
     double LowT, double CentralT, double HighT)
 {
-    // OK, TENDU, ACCÉLÉRER, HORS DE PORTÉE: the client's words and thresholds.
+    // OK, TENDU, ACCÉLÉRER, HORS DE PORTÉE: required pace / pace of the last 7 days.
     public double Effort => RemainingT <= 0 ? 0 : RecentTpd > 0 ? RequiredTpd / RecentTpd : 99;
     public string Status => RemainingT <= 0 ? "ATTEINT" : Effort > 1.3 ? "HORS DE PORTÉE" : Effort > 1 ? "ACCÉLÉRER" : Effort > 0.9 ? "TENDU" : "OK";
 }
@@ -125,16 +125,17 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
         Coude = A("PC-COU", "Coude", Ateliers.Courtes), Spaghetti5 = A("PL-SP5", "Spaghetti n°5", Ateliers.Longues), Spaghetti7 = A("PL-SP7", "Spaghetti n°7", Ateliers.Longues),
         Tagliatelle = A("PL-TAG", "Tagliatelle", Ateliers.Longues);
 
+    // Together about 430 t a day, what the packaging lines of the demonstration data pack.
     public IReadOnlyList<FabLine> Lines { get; } = new[]
     {
-        new FabLine("FCC1", "Ligne Couscous 1", Ateliers.Couscous, 1.15, 85, 12.0, 24, new[] { Moyen, Fin }),
-        new FabLine("FCC2", "Ligne Couscous 2", Ateliers.Couscous, 1.15, 85, 12.0, 24, new[] { Fin, Moyen }),
-        new FabLine("FCC3", "Ligne Couscous 3", Ateliers.Couscous, 1.05, 85, 12.0, 22, new[] { Moyen, Mesfouf }),
-        new FabLine("FCC4", "Ligne Couscous 4", Ateliers.Couscous, 0.95, 82, 12.0, 20, new[] { Gros, Moyen }),
-        new FabLine("FPC1", "Ligne Pâtes Courtes 1", Ateliers.Courtes, 1.25, 86, 12.5, 26, new[] { Penne, Torsades }),
-        new FabLine("FPC2", "Ligne Pâtes Courtes 2", Ateliers.Courtes, 1.25, 86, 12.5, 26, new[] { Coquillettes, Coude }),
-        new FabLine("FPL1", "Ligne Pâtes Longues 1", Ateliers.Longues, 1.05, 84, 12.5, 22, new[] { Spaghetti5, Spaghetti7 }),
-        new FabLine("FPL2", "Ligne Pâtes Longues 2", Ateliers.Longues, 1.05, 84, 12.5, 22, new[] { Spaghetti7, Tagliatelle }),
+        new FabLine("FCC1", "Ligne Couscous 1", Ateliers.Couscous, 2.6, 85, 12.0, 54, new[] { Moyen, Fin }),
+        new FabLine("FCC2", "Ligne Couscous 2", Ateliers.Couscous, 2.6, 85, 12.0, 54, new[] { Fin, Moyen }),
+        new FabLine("FCC3", "Ligne Couscous 3", Ateliers.Couscous, 2.4, 85, 12.0, 50, new[] { Moyen, Mesfouf }),
+        new FabLine("FCC4", "Ligne Couscous 4", Ateliers.Couscous, 2.2, 82, 12.0, 46, new[] { Gros, Moyen }),
+        new FabLine("FPC1", "Ligne Pâtes Courtes 1", Ateliers.Courtes, 3.4, 86, 12.5, 70, new[] { Penne, Torsades }),
+        new FabLine("FPC2", "Ligne Pâtes Courtes 2", Ateliers.Courtes, 3.4, 86, 12.5, 70, new[] { Coquillettes, Coude }),
+        new FabLine("FPL1", "Ligne Pâtes Longues 1", Ateliers.Longues, 2.1, 84, 12.5, 44, new[] { Spaghetti5, Spaghetti7 }),
+        new FabLine("FPL2", "Ligne Pâtes Longues 2", Ateliers.Longues, 2.1, 84, 12.5, 44, new[] { Spaghetti7, Tagliatelle }),
     };
 
     // Cause, weight, shortest and longest minutes.
@@ -333,6 +334,10 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
     private DateTime MonthStart => new(Today.Year, Today.Month, 1);
     private int DaysInMonth => DateTime.DaysInMonth(Today.Year, Today.Month);
 
+    // An article's target over the whole month: it does not move with the time of the day.
+    private double PlannedT(FabArticle article, FabLine? line = null)
+        => Enumerable.Range(0, DaysInMonth).Sum(d => Lines.Where(l => (line == null || l == line) && ArticleOf(l, MonthStart.AddDays(d)) == article).Sum(l => l.DayTargetT));
+
     public IReadOnlyList<SageOrder> Orders()
     {
         var month = Postes(MonthStart, Today);
@@ -341,10 +346,10 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
             var p = g.First();
             var rnd = Rnd("OF" + g.Key);
             var made = g.Sum(x => x.Tonnes);
-            var projected = made / Math.Max(1, (Today - MonthStart).TotalDays + 1) * DaysInMonth;
+            var planned = PlannedT(p.Article, p.Line);
             var export = rnd.NextDouble() < 0.3;
             return new SageOrder(g.Key, p.Article, p.Line.Id, p.Line.Name, export ? "Export" : "Local", export ? $"EXP-{rnd.Next(101, 109)}" : null,
-                Math.Ceiling(projected * (0.96 + rnd.NextDouble() * 0.2) / 10) * 10, made, g.Where(x => x.ProductionDate == Today).Sum(x => x.Tonnes),
+                Math.Ceiling(planned * (0.98 + rnd.NextDouble() * 0.2) / 10) * 10, made, g.Where(x => x.ProductionDate == Today).Sum(x => x.Tonnes),
                 MonthStart, MonthStart.AddDays(DaysInMonth - 1));
         }).OrderBy(o => o.LineName).ThenBy(o => o.No).ToList();
     }
@@ -369,8 +374,7 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
         => Postes(MonthStart, Today).GroupBy(p => p.Article).Select(g =>
         {
             var made = g.Sum(p => p.Tonnes) * 0.8;
-            var projected = made / Math.Max(1, (Today - MonthStart).TotalDays + 1) * DaysInMonth;
-            return new LocalNeed(g.Key, Math.Round(projected * (0.88 + Rnd("N" + g.Key.Code).NextDouble() * 0.3) / 5) * 5, made);
+            return new LocalNeed(g.Key, Math.Round(PlannedT(g.Key) * 0.8 * (0.92 + Rnd("N" + g.Key.Code).NextDouble() * 0.3) / 5) * 5, made);
         }).OrderByDescending(n => n.NeedT).ToList();
 
     public IReadOnlyList<MonthForecast> Forecasts()

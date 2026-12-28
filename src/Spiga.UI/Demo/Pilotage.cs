@@ -31,7 +31,7 @@ public static class Pilotage
     public static PilotLevel Below(double value, double good, double bad)
         => value < bad ? PilotLevel.Rouge : value < good ? PilotLevel.Orange : PilotLevel.Vert;
 
-    // Tonnage against its target: the thresholds of the client's workbook.
+    // Tonnage against its target: green, orange, red.
     public static PilotLevel OfTarget(double percent) => Below(percent, 100, 90);
 
     public static PilotLevel OfTrs(double? trs, double target) => trs is { } t ? Below(t, target, target * 0.93) : PilotLevel.Vert;
