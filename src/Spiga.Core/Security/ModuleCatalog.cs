@@ -84,7 +84,7 @@ public static class ModuleCatalog
             Permission: Perm.TableauDetaille),
         new NavItem("poste", "Mon poste", null, Modules.SaisieDechets, "poste", true, Permission: Perm.DechetsSaisir),
 
-        new NavItem("fabrication", "Lignes de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication", true, DemoOnly: true),
+        new NavItem("fabrication", "Lignes de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/lignes", true, DemoOnly: true),
         new NavItem("fab-arrets", "Arrêts de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/arrets", true, DemoOnly: true),
         new NavItem("fab-fiche", "Fiche de poste", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/fiche", true, DemoOnly: true),
         new NavItem("daily", "Daily 30 min", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/daily", true, DemoOnly: true),
