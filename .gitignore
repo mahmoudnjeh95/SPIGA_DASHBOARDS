@@ -51,3 +51,6 @@ mahmoud_db.csv
 
 # Collector / script logs
 tools/*.log
+
+# Data package of the demonstration site (database/demo_package.py)
+demo-data.zip

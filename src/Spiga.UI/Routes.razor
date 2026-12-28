@@ -12,6 +12,7 @@
 @inject NavigationManager Nav
 @inject SpigaDashboards.App.Models.AppSettings StationSettings
 @inject UiState Ui
+@inject DemoMode Demo
 @inject Feedback Feedback
 @inject UnsavedChanges Unsaved
 @inject IJSRuntime JS
@@ -126,6 +127,10 @@
     @if (_ready)
     {
         <LeaveGuard />
+    }
+    @if (Demo.Enabled)
+    {
+        <div class="demo-badge" role="note">DÉMONSTRATION · données simulées</div>
     }
 </div>
 

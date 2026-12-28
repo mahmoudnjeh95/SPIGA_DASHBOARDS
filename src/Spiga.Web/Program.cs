@@ -13,18 +13,36 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 // No "Server: Kestrel" banner (under IIS, see deploy/web.config for IIS's own).
 builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 
+// Demonstration site (/demo beside the real one): simulated data, never the
+// plant's databases. Its settings file is its own too.
+var demo = builder.Configuration.GetSection("Spiga:Demo").Get<DemoOptions>() ?? new DemoOptions();
+demo.Check(new[] { "Spiga:Production:SqlServer", "Spiga:AppDatabase:SqlServer", "Spiga:AppDatabase:AdminSqlServer", "Spiga:StatsLive:SqlServer" }
+    .Select(k => KeyValuePair.Create(k, builder.Configuration[k])));
+DemoPlayer? player = null;
+if (demo.Enabled)
+{
+    Environment.SetEnvironmentVariable("SPIGA_SETTINGS_DIR", Path.Combine(demo.DataFolder, "settings"));
+    player = new DemoPlayer(Path.Combine(AppContext.BaseDirectory, demo.Package), demo.DataFolder, TimeProvider.System);
+    builder.Services.AddSingleton(player);
+    builder.Services.AddHostedService<Spiga.Web.DemoTimer>();
+    builder.Services.AddAntiforgery(o => o.Cookie.Name = ".Spiga.Demo.Antiforgery");
+}
+builder.Services.AddSingleton(new DemoMode(demo.Enabled));
+
 // The sign-in kept in each browser tab (and a remembered TV) is encrypted
 // with ASP.NET Data Protection keys. They are kept in a fixed folder outside
 // the site, so a deployment or an app pool recycle does not make every open
 // kiosk, TV and user session unreadable (back to the sign-in screen).
 // Never inside the site folder: the deployment mirrors that folder.
 var keysFolder = builder.Configuration["Spiga:DataProtection:KeysFolder"];
-if (string.IsNullOrWhiteSpace(keysFolder))
+if (demo.Enabled)
+    keysFolder = Path.Combine(demo.DataFolder, "keys");
+else if (string.IsNullOrWhiteSpace(keysFolder))
     keysFolder = OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SPIGA", "keys")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SPIGA", "keys");
 var dataProtection = builder.Services.AddDataProtection()
-    .SetApplicationName("SPIGA Suivi Production")
+    .SetApplicationName(demo.Enabled ? "SPIGA Suivi Production - Demonstration" : "SPIGA Suivi Production")
     .PersistKeysToFileSystem(Directory.CreateDirectory(keysFolder));
 if (OperatingSystem.IsWindows())
     dataProtection.ProtectKeysWithDpapi(protectToLocalMachine: true);
@@ -44,7 +62,7 @@ else
 {
     // Development: database\spiga_dashboards.db, or another copy (a demo
     // replayed to the present day) given in Spiga:Production:SqliteFile.
-    var sqliteFile = builder.Configuration["Spiga:Production:SqliteFile"];
+    var sqliteFile = player?.Production ?? builder.Configuration["Spiga:Production:SqliteFile"];
     production = new SqliteConnectionFactory(string.IsNullOrWhiteSpace(sqliteFile) ? DatabasePathResolver.ResolveSqlitePath() : sqliteFile);
 }
 
@@ -53,7 +71,7 @@ else
 var appConnection = builder.Configuration["Spiga:AppDatabase:SqlServer"];
 var appDb = !string.IsNullOrWhiteSpace(appConnection)
     ? new AppDbOptions { Provider = AppDbProvider.SqlServer, ConnectionString = appConnection }
-    : AppDbOptions.ForSqliteFile(builder.Configuration["Spiga:AppDatabase:SqliteFile"]
+    : AppDbOptions.ForSqliteFile(player?.Application ?? builder.Configuration["Spiga:AppDatabase:SqliteFile"]
         ?? Path.Combine(Path.GetDirectoryName(DatabasePathResolver.ResolveSqlitePath())!, "spiga_suivi.db"));
 
 // Administrators' backup alert: what tools\db-backup backs up on this server
@@ -119,6 +137,12 @@ if (args.Contains("--update-database", StringComparer.OrdinalIgnoreCase))
 // not answer (SQL Server still starting after a restart of the server).
 start = new SiteStart(async () =>
 {
+    // Demonstration: its databases, caught up to now.
+    if (player != null)
+    {
+        player.Install();
+        await player.AdvanceAsync();
+    }
     await app.Services.GetRequiredService<AppDb>().CheckReachableAsync();
     var migrator = app.Services.GetRequiredService<Migrator>();
     await migrator.MigrateAsync();
@@ -134,6 +158,23 @@ start = new SiteStart(async () =>
 }, retryEvery: TimeSpan.FromSeconds(5));
 // Well under the 2 minutes IIS leaves a site to start.
 await start.BeginAsync(patience: TimeSpan.FromSeconds(30), app.Lifetime.ApplicationStopping);
+
+// Under IIS the application's path (/demo) comes with the request. Elsewhere,
+// to try the site under a path: Spiga:PathBase.
+if (app.Configuration["Spiga:PathBase"] is { Length: > 0 } pathBase)
+{
+    app.UsePathBase(pathBase);
+    app.UseRouting();
+}
+// "/demo" is not under "/demo/", which every link of the page starts from.
+app.Use(async (context, next) =>
+{
+    var request = context.Request;
+    if (request.PathBase.HasValue && !request.Path.HasValue && HttpMethods.IsGet(request.Method))
+        context.Response.Redirect(request.PathBase + "/" + request.QueryString);
+    else
+        await next();
+});
 
 // Browser security headers on every answer (pages, scripts, files):
 //  - the Content-Security-Policy lets the page run only the site's own

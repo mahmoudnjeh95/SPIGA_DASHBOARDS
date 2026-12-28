@@ -57,6 +57,26 @@ defined once, in `database/plant.py`. `database/live_seed.py` alone keeps
 existing data alive; `database/generate_seed_data.py` builds the production
 database from a real export instead.
 
+### Demonstration site (/demo)
+
+A second copy of the web site, beside the live one, with simulated data that
+move by themselves: `Spiga:Demo:Enabled` and `Spiga:Demo:DataFolder`, off by
+default. It reads and writes SQLite files in that folder only, and does not
+start when a SQL Server connection is given. A push to `demo-release` tests,
+builds and installs it (`.github/workflows/deploy-demo.yml`,
+`deploy/Deploy-SpigaDemo.ps1`; `-Remove` takes it away).
+
+`database/demo_package.py` makes the data: the plant of `seed.py` up to now and
+what happens to it during the next 21 days, which the site plays row by row at
+its time (`DemoPlayer.cs`), after a stop too. After that nothing moves: push
+again for a new period, which also replaces what was typed. To try it here:
+
+```powershell
+dotnet publish src/Spiga.Web -c Release -o C:\temp\demo
+python database/demo_package.py --out C:\temp\demo\demo-data.zip
+cd C:\temp\demo; .\Spiga.Web.exe --urls http://127.0.0.1:5078 --Spiga:PathBase=/demo --Spiga:Demo:Enabled=true --Spiga:Demo:DataFolder=C:\temp\demo-data
+```
+
 On the first start, with an empty application database, the application
 asks for the first administrator account. On a dev PC the application
 database is `database/spiga_suivi.db` (created automatically, not in git).

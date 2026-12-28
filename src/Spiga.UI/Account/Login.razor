@@ -1,6 +1,8 @@
 @inject AuthService Auth
 @inject UserSession Session
 @inject ClientInfo Client
+@inject DemoMode Demo
+@inject SpigaDashboards.App.Services.TeamScheduleService Teams
 
 <div class="gate @(_greeting != null ? "gate-leave" : "")">
     <form class="gate-card" @onsubmit="SubmitAsync">
@@ -43,6 +45,16 @@
                 <span>Se connecter</span>
             }
         </button>
+        @if (Demo.Enabled)
+        {
+            <div class="demo-accounts" role="group" aria-label="Comptes de démonstration">
+                <span>Ouvrir la démonstration comme</span>
+                @foreach (var (login, label) in DemoMode.Accounts(Teams.GetCurrentTeam(DateTime.Now)))
+                {
+                    <button type="button" class="bar" disabled="@(_busy || _greeting != null)" @onclick="() => OpenAsync(login)">@label</button>
+                }
+            </div>
+        }
         <p class="gate-foot">Poste @Client.Workstation · mot de passe oublié : un administrateur peut le réinitialiser.</p>
     </form>
 </div>
@@ -66,6 +78,13 @@
     {
         if (firstRender)
             await _loginInput.FocusAsync();
+    }
+
+    // Demonstration site: one of its accounts, in one tap.
+    private Task OpenAsync(string login)
+    {
+        (_login, _password) = (login, DemoMode.Password);
+        return SubmitAsync();
     }
 
     private async Task SubmitAsync()

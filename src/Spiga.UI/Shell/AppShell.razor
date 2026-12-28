@@ -263,7 +263,7 @@
     // ---------- the menu as the user left it (this browser, this account) ----------
 
     private const string MiniMark = "*";
-    private string MenuKey => $"spiga.menu.{Session.Actor?.User.Id}";
+    private string MenuKey => Demo.StorageKey($"spiga.menu.{Session.Actor?.User.Id}");
 
     private async Task ReadMenuAsync()
     {

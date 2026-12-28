@@ -1,0 +1,100 @@
+# Demonstration site (simulated data) -- http://10.16.37.251/demo
+#
+#   Push to demo-release -> test, publish with a fresh package of simulated data,
+#                           then install it beside the live site through the
+#                           self-hosted runner. Nothing else starts this.
+#
+# The live site has its own workflow (web-ci-cd.yml), which this one never touches.
+# The data covers 45 days before the build and 21 days after it: push again (an
+# empty commit is enough) for a new period. That replaces what was typed in the
+# demonstration. To take it away: deploy/Deploy-SpigaDemo.ps1 -Remove on the server.
+
+name: Demonstration site
+
+on:
+  push:
+    branches: [demo-release]
+
+concurrency:
+  group: spiga-demo-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Build & test
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore
+        run: |
+          dotnet restore src/Spiga.Web/Spiga.Web.csproj
+          dotnet restore tests/Spiga.Tests/Spiga.Tests.csproj
+
+      - name: Test
+        run: dotnet test tests/Spiga.Tests/Spiga.Tests.csproj -c Release --no-restore
+
+      - name: Publish Spiga.Web and the simulated data
+        shell: pwsh
+        run: |
+          dotnet publish src/Spiga.Web/Spiga.Web.csproj -c Release --no-restore -o publish `
+            -p:SourceRevisionId=${{ github.sha }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Same as the live package: only the Windows x64/x86 native libraries.
+          Get-ChildItem publish/runtimes -Directory |
+            Where-Object Name -NotIn 'win', 'win-x64', 'win-x86' |
+            Remove-Item -Recurse -Force
+          # The rows carry the plant's local time; this machine is on UTC.
+          $now = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'W. Central Africa Standard Time').ToString('yyyy-MM-dd HH:mm')
+          python -B database/demo_package.py --out publish/demo-data.zip --now $now
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "commit=${{ github.sha }}`nref=${{ github.ref_name }}`nrun=${{ github.run_number }}`nbuilt=$((Get-Date).ToUniversalTime().ToString('u'))" |
+            Set-Content publish/version.txt
+
+      # Only carries the build to the next job (GitHub's storage quota).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spiga-demo
+          path: publish
+          retention-days: 1
+
+  deploy:
+    name: Install at /demo
+    needs: build
+    runs-on: [self-hosted, windows, spiga-iis]
+    timeout-minutes: 15
+    environment:
+      name: demo
+      url: http://10.16.37.251/demo/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+          sparse-checkout-cone-mode: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: spiga-demo
+          path: ${{ runner.temp }}\spiga-demo
+
+      - name: Install
+        shell: powershell
+        run: ./deploy/Deploy-SpigaDemo.ps1 -PackagePath "${{ runner.temp }}\spiga-demo"

@@ -2421,3 +2421,10 @@ small.field-err, .t td small.field-err, .f small.field-err { display: block; mar
     .pick-list { flex-basis: 100%; max-width: none; }
     .pick-list .rolelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
+
+/* ---------- demonstration site (DemoMode) ---------- */
+.demo-badge { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 9000; pointer-events: none; white-space: nowrap;
+    padding: 3px 12px; border-radius: 999px; background: var(--brand-yellow); color: #1B1F26; font-size: 11px; font-weight: 700; letter-spacing: .04em; box-shadow: var(--shadow-sm); opacity: .92; }
+.demo-accounts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.demo-accounts > span { grid-column: 1 / -1; color: var(--fg2); font-size: 13px; }
+.gate-card .demo-accounts .bar { min-height: 44px; font-size: 14px; }

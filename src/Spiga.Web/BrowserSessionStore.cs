@@ -7,11 +7,12 @@ namespace Spiga.Web;
 // a reload keeps the sign-in, closing the tab ends it. A TV remembered on
 // this device ("Garder cet écran TV connecté") goes to localStorage instead,
 // encrypted the same way: it survives the browser and the TV being closed.
-public sealed class BrowserSessionStore(ProtectedSessionStorage storage, ProtectedLocalStorage device) : ISessionStore
+public sealed class BrowserSessionStore(ProtectedSessionStorage storage, ProtectedLocalStorage device, DemoMode demo) : ISessionStore
 {
-    private const string Key = "spiga.session";
-    private const string ModeKey = "spiga.mode";
-    private const string DeviceKey = "spiga.tv-device";
+    // The demonstration shares the browser's storage with the real site: names of its own.
+    private readonly string Key = demo.StorageKey("spiga.session");
+    private readonly string ModeKey = demo.StorageKey("spiga.mode");
+    private readonly string DeviceKey = demo.StorageKey("spiga.tv-device");
 
     private sealed record Stored(int UserId, DateTime LastActivity);
     private sealed record StoredDevice(int UserId, string Stamp);
