@@ -95,13 +95,8 @@ def replace(new, path):
             os.remove(path + suffix)
 
 
-def build(folder, days, seed, reset, now=None):
-    now = (now or datetime.now()).replace(second=0, microsecond=0)
-    production = os.path.join(folder, plant.PRODUCTION_FILE)
-    application = os.path.join(folder, plant.APPLICATION_FILE)
-    check_folder(folder)
-    check_existing(production, application, reset)
-
+def imagine(now, days, seed, ahead=5):
+    """The plant up to `now`, nothing written yet."""
     # The staff and the maintenance first: an absent conducteur nobody
     # replaced and a preventive maintenance stop the line.
     start = plant.midnight(now) - timedelta(days=days)
@@ -109,7 +104,17 @@ def build(folder, days, seed, reset, now=None):
     maintenance = seed_application.Maintenance(now, start, seed)
     absent = [Stop(line, at, at + timedelta(minutes=20), "OPERATEUR",
                    comment="Conducteur absent, attente d'un remplaçant") for line, at in staff.uncovered]
-    history = seed_production.build(now, days, seed, maintenance.stops + absent)
+    return seed_production.build(now, days, seed, maintenance.stops + absent, ahead), staff, maintenance
+
+
+def build(folder, days, seed, reset, now=None):
+    now = (now or datetime.now()).replace(second=0, microsecond=0)
+    production = os.path.join(folder, plant.PRODUCTION_FILE)
+    application = os.path.join(folder, plant.APPLICATION_FILE)
+    check_folder(folder)
+    check_existing(production, application, reset)
+
+    history, staff, maintenance = imagine(now, days, seed)
 
     # Beside the real files, then swapped in: a seed that fails leaves the
     # databases as they were.

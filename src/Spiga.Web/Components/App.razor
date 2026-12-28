@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <base href="/" />
+    <base href="@BaseHref" />
     <link rel="stylesheet" href="_content/Spiga.UI/spiga.css?v=@V" />
     <link rel="stylesheet" href="_content/Spiga.UI/spiga-tv.css?v=@V" />
     <link rel="icon" type="image/png" href="_content/Spiga.UI/img/cds-icon.png" />
@@ -46,6 +46,9 @@
     [CascadingParameter] public HttpContext? HttpContext { get; set; }
 
     [Inject] private IWebHostEnvironment Env { get; set; } = default!;
+
+    // "/", or "/demo/" for the application of that name under the site.
+    private string BaseHref => HttpContext?.Request.PathBase + "/";
 
     // Development only: ?ecran=kiosk or ?ecran=tv shows the screen modes of
     // the desktop application (no sign-in) to test them in a browser. Never

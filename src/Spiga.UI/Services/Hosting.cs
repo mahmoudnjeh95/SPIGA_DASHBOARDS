@@ -271,6 +271,8 @@ public static class SpigaServices
         // Administrators' backup alert: the web site gives what to check
         // (Spiga:BackupMonitor); elsewhere nothing is checked.
         services.TryAddSingleton(new BackupMonitorOptions());
+        // The demonstration site says so before calling this.
+        services.TryAddSingleton(new DemoMode(false));
         services.AddSingleton(sp => new BackupMonitor(sp.GetRequiredService<BackupMonitorOptions>(), appDb, production, sp.GetRequiredService<TimeProvider>()));
 
         services.AddScoped<ClientInfo>();

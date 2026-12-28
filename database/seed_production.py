@@ -223,10 +223,10 @@ class History:
         self.poste_kg = defaultdict(float)    # (line, day, shift) -> kg packed
 
 
-def make_orders(rnd, start, now):
-    """Orders back to back on each line, from the first day to 5 days ahead."""
+def make_orders(rnd, start, now, ahead=5):
+    """Orders back to back on each line, from the first day to `ahead` days ahead."""
     orders = []
-    horizon = plant.midnight(now) + timedelta(days=5)
+    horizon = plant.midnight(now) + timedelta(days=ahead)
     for line, cfg in LINES.items():
         articles, index = cfg["articles"], rnd.randint(0, len(cfg["articles"]) - 1)
         t = start + timedelta(hours=rnd.choice([0, 1, 2, 3]))
@@ -277,14 +277,15 @@ def staged_targets(now):
     ]
 
 
-def build(now, days, seed, fixed_stops=()):
+def build(now, days, seed, fixed_stops=(), ahead=5):
     """The history of the last `days` days. fixed_stops: stops decided
-    elsewhere (preventive maintenance, conducteur absent and not replaced)."""
+    elsewhere (preventive maintenance, conducteur absent and not replaced).
+    ahead: days of orders already planned."""
     rnd = random.Random(seed)
     now = now.replace(second=0, microsecond=0)
     start = plant.midnight(now) - timedelta(days=days)
     history = History(now, start)
-    history.orders = make_orders(rnd, start, now)
+    history.orders = make_orders(rnd, start, now, ahead)
     fine_from = now - timedelta(hours=FINE_HOURS)
     fine_from -= timedelta(minutes=fine_from.minute % 5)
     quiet, targets = silences(now), staged_targets(now)
