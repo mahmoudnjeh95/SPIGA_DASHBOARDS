@@ -43,6 +43,17 @@ public sealed class AppDb(AppDbOptions options)
         return sqlite;
     }
 
+    // Throws when the database does not answer. Outside the connection pool:
+    // after a failure, the pool refuses new tries for up to a minute.
+    public async Task CheckReachableAsync()
+    {
+        if (options.Provider != AppDbProvider.SqlServer)
+            return;
+        await using var sql = new SqlConnection(
+            new SqlConnectionStringBuilder(options.ConnectionString) { Pooling = false, ConnectTimeout = 10 }.ConnectionString);
+        await sql.OpenAsync();
+    }
+
     private static readonly HashSet<string> WalFiles = new(StringComparer.OrdinalIgnoreCase);
 
     // WAL: readers no longer wait for a writer (the dashboard, the Suivi
