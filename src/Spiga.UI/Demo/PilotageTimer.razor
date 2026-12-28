@@ -1,0 +1,73 @@
+@* The 30 minutes of the Daily, cut in five sections. A component of its
+   own: only it is drawn again every second. *@
+@implements IDisposable
+
+<section class="card pl-timer @(_running ? "on" : "") @(Elapsed.TotalMinutes >= 30 ? "over" : "")" aria-label="Minuteur de la réunion">
+    <div class="pl-clock">
+        <b class="num" role="timer">@Clock(Elapsed)</b>
+        <small>@Said</small>
+    </div>
+    <div class="pl-steps">
+        @foreach (var s in Steps)
+        {
+            var done = Math.Clamp((Elapsed.TotalMinutes - s.From) / (s.To - s.From), 0, 1);
+            <button type="button" class="pl-step @(IsNow(s) ? "now" : done >= 1 ? "past" : "")" style="flex-grow:@(s.To - s.From)"
+                    title="Aller à « @s.Name »" @onclick="() => OnGo.InvokeAsync(s.Anchor)">
+                <span class="nm">@s.Name</span><small>@s.From – @s.To min</small>
+                <i><u style="width:@((done * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></u></i>
+            </button>
+        }
+    </div>
+    <div class="pl-btns">
+        <button type="button" class="bar @(_running ? "" : "acc")" @onclick="Toggle">@(_running ? "Pause" : _before > TimeSpan.Zero ? "Reprendre" : "Démarrer")</button>
+        @if (Elapsed > TimeSpan.Zero)
+        {
+            <button type="button" class="bar" @onclick="Reset">Remettre à zéro</button>
+        }
+    </div>
+</section>
+
+@code {
+    private sealed record Step(string Name, int From, int To, string Anchor);
+
+    private static readonly Step[] Steps =
+    {
+        new("Sécurité", 0, 3, "pl-voyants"), new("Hier par ligne", 3, 10, "pl-hier"), new("Demain", 10, 20, "pl-demain"),
+        new("Actions", 20, 27, "pl-actions"), new("Décisions", 27, 30, "pl-actions"),
+    };
+
+    [Parameter] public EventCallback<string> OnGo { get; set; }
+    [Inject] private TimeProvider Time { get; set; } = default!;
+
+    private bool _running;
+    private long _since;
+    private TimeSpan _before;
+    private ITimer? _timer;
+
+    private TimeSpan Elapsed => _before + (_running ? Time.GetElapsedTime(_since) : TimeSpan.Zero);
+    private bool IsNow(Step s) => Elapsed > TimeSpan.Zero && Elapsed.TotalMinutes >= s.From && Elapsed.TotalMinutes < s.To;
+
+    private string Said => Elapsed == TimeSpan.Zero ? "30 minutes, 5 temps"
+        : Elapsed.TotalMinutes >= 30 ? "Temps dépassé"
+        : $"reste {Clock(TimeSpan.FromMinutes(30) - Elapsed)}";
+
+    private static string Clock(TimeSpan t) => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
+
+    private void Toggle()
+    {
+        if (_running)
+            _before = Elapsed;
+        _running = !_running;
+        _since = Time.GetTimestamp();
+        _timer?.Dispose();
+        _timer = _running ? Time.CreateTimer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)) : null;
+    }
+
+    private void Reset()
+    {
+        _timer?.Dispose();
+        (_timer, _running, _before) = (null, false, TimeSpan.Zero);
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

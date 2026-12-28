@@ -1,9 +1,167 @@
 @page "/pilotage/commandes"
+@using Spiga.UI.Demo
 @inherits SpigaPage
 @inject DemoMode Demo
-@inject Spiga.UI.Demo.FabricationDemo Fab
+@inject FabricationDemo Fab
 
-@if (Demo.Enabled)
+@* Preview of the next phase: orders read from Sage beside what the lines made.
+   Nothing is connected yet: orders and clients are made up. *@
+@if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
 {
-    <div class="head"><div><span class="pre">Pilotage</span><h1>OF et commandes (Sage)</h1></div></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Cet aperçu est réservé au site de démonstration.</p></div>
+}
+else
+{
+    var today = Fab.Today;
+    var late = _exports.Count(e => e.State(today) == ExportState.EnRetard);
+    var risk = _exports.Count(e => e.State(today) == ExportState.ARisque);
+    <link rel="stylesheet" href="@Pilotage.Css" />
+    <div class="head">
+        <div>
+            <span class="pre">Pilotage</span><h1>OF et commandes</h1>
+            <p>Les OF viennent de Sage, l'avancement vient des lignes, en direct.</p>
+        </div>
+        <div class="pl-day"><span class="chip warn pl-sage">Aperçu : liaison Sage simulée</span><AutoRefresh At="_at" OnRefresh="RefreshAsync" /></div>
+    </div>
+
+    <div class="row">
+        <KpiTile Label="OF ouverts" Value="@_orders.Count.ToString()" Sub="@($"{Plural.Of(_orders.Count(o => o.TodayT > 0), "OF", "OF")} en production aujourd'hui")" />
+        <KpiTile Label="Reste à fabriquer" Hint="OF du mois" Value="@T0(_orders.Sum(o => o.RemainingT))" Sub="@($"{T0(_orders.Sum(o => o.ProducedT))} faites sur {T0(_orders.Sum(o => o.LaunchedT))} lancées")" />
+        <KpiTile Label="Commandes export en retard" Value="@late.ToString()" Css="@(late > 0 ? "bad" : "ok")" Sub="@($"reste {T0(_exports.Where(e => e.State(today) == ExportState.EnRetard).Sum(e => e.RemainingT))} à produire")" />
+        <KpiTile Label="Commandes export à risque" Value="@risk.ToString()" Css="@(risk > 0 ? "warn" : "ok")" Sub="rythme trop faible pour la date" />
+        <KpiTile Label="Besoin local couvert" Value="@Fmt.Pct(Cover, 0)" Css="@(Cover >= _elapsed ? "ok" : Cover >= _elapsed - 5 ? "warn" : "bad")" Sub="@($"{Fmt.Pct(_elapsed, 0)} du mois écoulé")" />
+    </div>
+
+    <div class="row">
+        <section class="card" style="flex:7 1 640px">
+            <div class="card-head"><h2>Commandes export <small>les plus urgentes d'abord</small></h2></div>
+            <div class="scroll">
+                <table class="t pl-exp">
+                    <thead><tr><th>Commande</th><th>Atelier</th><th>Avancement</th><th class="r">Reste</th><th>Date prévue</th><th>État</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in _exports)
+                        {
+                            var (text, css) = Pilotage.Of(e.State(today));
+                            <tr>
+                                <td>@e.No<small>@e.Client · @e.Country</small></td>
+                                <td class="n nowrap">@e.Atelier</td>
+                                <td class="pg"><span><PilotageProgress Percent="e.Percent" Css="@css" /><b>@Fmt.Pct(e.Percent, 0)</b></span></td>
+                                <td class="r">@(e.RemainingT > 0 ? T0(e.RemainingT) : "—")</td>
+                                <td class="n">@(e.Due is { } d ? d.ToString("dd/MM/yyyy") : "à fixer")<small>@When(e, today)</small></td>
+                                <td><span class="chip @css">@text</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="card" style="flex:5 1 440px">
+            <div class="card-head"><h2>Besoin local du mois <small>fait, et ce qu'il faudrait à ce jour</small></h2></div>
+            <div class="pl-needs">
+                @foreach (var n in _needs)
+                {
+                    var p = n.NeedT > 0 ? n.DoneT / n.NeedT * 100 : 100;
+                    var css = p >= _elapsed ? "ok" : p >= _elapsed - 5 ? "warn" : "bad";
+                    <div class="pl-need">
+                        <b>@n.Article.Name</b>
+                        <PilotageProgress Percent="p" Mark="_elapsed" Css="@css" />
+                        <span class="q @css">@Fmt.Pct(p, 0)</span>
+                        <small>@T0(n.DoneT) / @T0(n.NeedT)</small>
+                    </div>
+                }
+            </div>
+            <p class="nd">Trait vertical : part du mois écoulée. À gauche du trait, l'article est en retard sur le besoin.</p>
+        </section>
+    </div>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>Ordres de fabrication <small>@Plural.Of(Shown.Count, "OF", "OF")</small></h2>
+            <div class="segs" role="group" aria-label="Atelier">
+                <button type="button" class="seg @(_atelier == null ? "on" : "")" aria-pressed="@(_atelier == null)" @onclick="() => _atelier = null">Tous</button>
+                @foreach (var a in Ateliers.All)
+                {
+                    <button type="button" class="seg @(_atelier == a ? "on" : "")" aria-pressed="@(_atelier == a)" @onclick="() => _atelier = a">@a</button>
+                }
+            </div>
+        </div>
+        <div class="scroll">
+            <table class="t pl-of">
+                <thead><tr><th>OF</th><th>Article</th><th>Ligne</th><th>Destination</th><th class="r">Lancé</th><th class="r">Aujourd'hui</th><th>Avancement</th><th class="r">Reste</th></tr></thead>
+                <tbody>
+                    @foreach (var o in Shown)
+                    {
+                        <tr @key="o.No">
+                            <td class="nowrap">@o.No</td>
+                            <td>@o.Article.Name</td>
+                            <td class="n nowrap">@o.LineName</td>
+                            <td class="n nowrap">@o.Destination</td>
+                            <td class="r">@T0(o.LaunchedT)</td>
+                            <td class="r">@(o.TodayT > 0 ? Fmt.Num(o.TodayT, 1) + Fmt.Nbsp + "t" : "—")</td>
+                            <td class="pg"><span><PilotageProgress Percent="o.Percent" Css="@(o.RemainingT <= 0 ? "ok" : "")" /><b>@Fmt.Pct(o.Percent, 0)</b></span></td>
+                            <td class="r">@T0(o.RemainingT)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card">
+        <SpigaChart Title="Lancé et réalisé par article" Key="pl-sage-articles" Height="250" Labels="_byArticle.Select(a => a.Name).ToList()" Format="@(x => Fmt.Num(x, 0) + " t")"
+                    Series="@(new[] {
+                        new ChartSeries("Lancé", _byArticle.Select(a => (double?)Math.Round(a.Launched)).ToList(), "var(--off)"),
+                        new ChartSeries("Réalisé", _byArticle.Select(a => (double?)Math.Round(a.Made)).ToList(), "var(--bar)") })" />
+    </section>
+}
+
+@code {
+    private IReadOnlyList<SageOrder> _orders = Array.Empty<SageOrder>();
+    private IReadOnlyList<ExportOrder> _exports = Array.Empty<ExportOrder>();
+    private IReadOnlyList<LocalNeed> _needs = Array.Empty<LocalNeed>();
+    private IReadOnlyList<(string Name, double Launched, double Made)> _byArticle = Array.Empty<(string, double, double)>();
+    private double _elapsed;
+    private DateTime _at;
+    private string? _atelier;
+
+    private double Cover => _needs.Sum(n => n.NeedT) is > 0 and var need ? _needs.Sum(n => Math.Min(n.DoneT, n.NeedT)) / need * 100 : 100;
+    private IReadOnlyList<SageOrder> Shown => _orders.Where(o => _atelier == null || o.Article.Atelier == _atelier).ToList();
+
+    protected override void OnInitialized() => Read();
+
+    private Task<bool> RefreshAsync() => Refresh(() =>
+    {
+        Read();
+        return Task.CompletedTask;
+    });
+
+    private void Read()
+    {
+        if (!Demo.Enabled)
+            return;
+        var length = DateTime.DaysInMonth(Fab.Today.Year, Fab.Today.Month);
+        _elapsed = Math.Clamp((length - Pilotage.DaysLeft(Fab)) / length * 100, 0, 100);
+        _orders = Fab.Orders();
+        _exports = Fab.Exports().OrderBy(e => Rank(e.State(Fab.Today))).ThenBy(e => e.Due ?? DateTime.MaxValue).ToList();
+        _needs = Fab.Needs();
+        _byArticle = _orders.GroupBy(o => o.Article.Name).Select(g => (g.Key, g.Sum(o => o.LaunchedT), g.Sum(o => o.ProducedT))).OrderByDescending(a => a.Item2).ToList();
+        _at = Now;
+    }
+
+    private static int Rank(ExportState s) => s switch
+    {
+        ExportState.EnRetard => 0, ExportState.ARisque => 1, ExportState.Bloquee => 2, ExportState.Planifiee => 3, _ => 4,
+    };
+
+    private static string When(ExportOrder e, DateTime today)
+    {
+        if (e.Due is not { } due)
+            return e.Remark ?? "";
+        if (e.RemainingT <= 0)
+            return "terminée";
+        var days = (int)(due.Date - today.Date).TotalDays;
+        return days < 0 ? $"{Plural.Of(-days, "jour")} de retard" : days == 0 ? "aujourd'hui" : $"dans {Plural.Of(days, "jour")}";
+    }
+
+    private static string T0(double t) => Fmt.Num(t, 0) + Fmt.Nbsp + "t";
 }

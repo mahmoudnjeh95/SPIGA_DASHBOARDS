@@ -1,9 +1,343 @@
 @page "/pilotage/daily"
+@using Spiga.UI.Demo
 @inherits SpigaPage
 @inject DemoMode Demo
-@inject Spiga.UI.Demo.FabricationDemo Fab
+@inject FabricationDemo Fab
+@inject IJSRuntime JS
 
-@if (Demo.Enabled)
+@* Preview of the next phase: the client's « DAILY_30MIN » sheet, ready when
+   the meeting starts. Simulated lines (FabricationDemo). *@
+@if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
 {
-    <div class="head"><div><span class="pre">Pilotage</span><h1>Daily 30 min</h1></div></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Cet aperçu est réservé au site de démonstration.</p></div>
+}
+else if (_v is { } v)
+{
+    <link rel="stylesheet" href="@Pilotage.Css" />
+    <div class="head">
+        <div>
+            <span class="pre">Pilotage</span><h1>Daily 30 min</h1>
+            <p>Revue du @Long(v.Day) · les trois postes</p>
+        </div>
+        <div class="pl-day">
+            <span class="chip acc">Aperçu · lignes simulées</span>
+            <button type="button" class="bar small" @onclick="() => Show(v.Day.AddDays(-1))" aria-label="Jour précédent">‹</button>
+            <button type="button" class="bar small" @onclick="() => Show(Yesterday)" disabled="@(v.Day == Yesterday)">Hier</button>
+            <button type="button" class="bar small" @onclick="() => Show(v.Day.AddDays(1))" disabled="@(v.Day >= Yesterday)" aria-label="Jour suivant">›</button>
+        </div>
+    </div>
+
+    <PilotageTimer OnGo="GoAsync" />
+
+    <div class="pl-lights" id="pl-voyants" @ref="_lights">
+        @foreach (var l in v.Lights)
+        {
+            <section class="card pl-light @Pilotage.Class(l.Level)">
+                <span class="lamp">@Icons.Svg(l.Icon)</span>
+                <div>
+                    <h2>@l.Name</h2>
+                    <b>@(l.Level == PilotLevel.Vert ? "Rien à discuter" : Plural.Of(l.Open.Count(), "point"))</b>
+                </div>
+                <span class="word">@Pilotage.Word(l.Level)</span>
+            </section>
+        }
+    </div>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>À discuter <small>les rouges, puis les oranges ; le reste est au vert</small></h2>
+        </div>
+        @if (!v.Lights.Any(l => l.Open.Any()))
+        {
+            <p class="empty">Tout est au vert.</p>
+        }
+        <div class="pl-points">
+            @foreach (var (light, p) in v.Lights.SelectMany(l => l.Open.Select(p => (l.Name, p))).OrderByDescending(x => x.p.Level))
+            {
+                <div class="pl-point @Pilotage.Class(p.Level)">
+                    <span class="dot @Pilotage.Class(p.Level)" title="@Pilotage.Word(p.Level)"></span>
+                    <div><b>@p.Title</b><small>@light · @p.Detail</small></div>
+                    <PilotageSource Kind="p.Source" />
+                    <button type="button" class="bar small" @onclick="() => OpenAction(p.Title)">Créer une action</button>
+                </div>
+            }
+        </div>
+    </section>
+
+    <div class="row" id="pl-hier" @ref="_lines">
+        <section class="card" style="flex:7 1 720px">
+            <div class="card-head">
+                <h2>Résultats par ligne <small>06 h à 06 h, trois postes</small></h2>
+                <span class="pl-legend">Tonnage et déchets <PilotageSource Kind="PilotSource.Fiche" /> TRS et arrêts <PilotageSource Kind="PilotSource.Automatique" /></span>
+            </div>
+            <div class="scroll">
+                <table class="t pl-lines">
+                    <thead><tr><th>Ligne</th><th class="r">Tonnage</th><th class="r">% cible</th><th class="r">TRS</th><th>D · P · Q</th><th class="r">Arrêts</th><th>Cause principale</th><th class="r">Déchets</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in v.Rows)
+                        {
+                            <tr>
+                                <td>@r.Line.Name</td>
+                                <td class="r">@Fmt.Num(r.Kpi.Tonnes, 1)&nbsp;t</td>
+                                <td class="r @Pilotage.Class(Pilotage.OfTarget(r.TargetPercent))">@Fmt.Pct(r.TargetPercent, 0)</td>
+                                <td class="r @Pilotage.Class(Pilotage.OfTrs(r.Kpi.Trs, r.Line.TrsTarget))" title="cible @Fmt.TargetPct(r.Line.TrsTarget)">@Fmt.Pct(r.Kpi.Trs)</td>
+                                <td class="n nowrap">@Factor(r.Kpi.Dispo) · @Factor(r.Kpi.Perf) · @Factor(r.Kpi.Qualite)</td>
+                                <td class="r">@Fmt.Num(r.Kpi.StopMinutes)&nbsp;min</td>
+                                <td class="n">@if (r.Cause is { } c) { <text>@c.Cause <small>@Fmt.Num(c.Minutes) min en @Plural.Of(c.Count, "arrêt")</small></text> } else { <text>Aucun arrêt</text> }</td>
+                                <td class="r @(r.Kpi.WastePercent > 2 ? "bad" : r.Kpi.WastePercent > 1.5 ? "warn" : "")">@Fmt.SharePct(r.Kpi.WastePercent)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td>Usine</td>
+                            <td class="r">@Fmt.Num(v.Total.Tonnes, 1)&nbsp;t</td>
+                            <td class="r @Pilotage.Class(Pilotage.OfTarget(v.TotalPercent))">@Fmt.Pct(v.TotalPercent, 0)</td>
+                            <td class="r">@Fmt.Pct(v.Total.Trs)</td>
+                            <td class="n nowrap">@Factor(v.Total.Dispo) · @Factor(v.Total.Perf) · @Factor(v.Total.Qualite)</td>
+                            <td class="r">@Fmt.Num(v.Total.StopMinutes)&nbsp;min</td>
+                            <td class="n">@(v.Cause is { } t ? t.Cause : "")</td>
+                            <td class="r">@Fmt.SharePct(v.Total.WastePercent)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+        <div class="pl-col" style="flex:4 1 380px">
+            <section class="card">
+                <div class="card-head"><h2>De la semoule au produit fini <small>simulé</small></h2></div>
+                <div class="pl-flow">
+                    <div><small>Semoule</small><b>@T(v.Site.SemolinaT)</b><PilotageSource Kind="PilotSource.Jour" /></div>
+                    <span class="loss"><b>−@T(v.Site.SemolinaT - v.Total.Tonnes)</b><small>@Fmt.SharePct((v.Site.SemolinaT - v.Total.Tonnes) / v.Site.SemolinaT * 100)</small></span>
+                    <div><small>Fabriqué</small><b>@T(v.Total.Tonnes)</b><PilotageSource Kind="PilotSource.Fiche" /></div>
+                    <span class="loss"><b>−@T(v.Total.WasteKg / 1000)</b><small>@Fmt.SharePct(v.Total.WastePercent)</small></span>
+                    <div><small>Bon à emballer</small><b>@T(v.Total.Tonnes - v.Total.WasteKg / 1000)</b><PilotageSource Kind="PilotSource.Automatique" /></div>
+                </div>
+                <p class="nd">Dernière étape, le conditionné : déjà pesé sac par sac, voir <a class="link" href="production/conditionnement">Conditionnement</a>.</p>
+            </section>
+            <section class="card">
+                <SpigaChart Title="Tonnage et cible par ligne" Key="pl-daily-lines" Height="238" Labels="v.Rows.Select(r => Short(r.Line.Name)).ToList()"
+                            Format="@(x => Fmt.Num(x, 1) + " t")"
+                            Series="@(new[] {
+                                new ChartSeries("Cible du jour", v.Rows.Select(r => (double?)r.Line.DayTargetT).ToList(), "var(--off)"),
+                                new ChartSeries("Fabriqué", v.Rows.Select(r => (double?)Math.Round(r.Kpi.Tonnes, 1)).ToList(), "var(--bar)") })" />
+            </section>
+        </div>
+    </div>
+
+    <div class="row" id="pl-demain" @ref="_next">
+        <section class="card" style="flex:1 1 460px">
+            <div class="card-head"><h2>Demain · commandes à surveiller</h2><PilotageSource Kind="PilotSource.Sage" /></div>
+            @foreach (var e in v.Exports)
+            {
+                var (text, css) = Pilotage.Of(e.State(Fab.Today));
+                <div class="pl-line">
+                    <div><b>@e.No · @e.Client</b><small>@e.Country · @e.Atelier · @(e.Due is { } d ? "prévue le " + d.ToString("dd/MM") : e.Remark)</small></div>
+                    <PilotageProgress Percent="e.Percent" Css="@css" />
+                    <span class="q">reste @T(e.RemainingT)</span>
+                    <span class="chip @css">@text</span>
+                </div>
+            }
+            <a class="link" href="pilotage/commandes">Tous les OF et commandes</a>
+        </section>
+        <section class="card" style="flex:1 1 460px">
+            <div class="card-head"><h2>Demain · rythme à tenir</h2><a class="link" href="pilotage/mois">Objectif du mois</a></div>
+            @foreach (var f in v.Month)
+            {
+                <div class="pl-line">
+                    <div><b>@f.Atelier</b><small>@(f.RemainingT <= 0 ? "objectif du mois atteint" : $"il faut {Fmt.Num(f.RequiredTpd, 0)} t/j, réalisé {Fmt.Num(f.RecentTpd, 0)} t/j sur 7 jours")</small></div>
+                    <PilotageProgress Percent="f.DoneT / f.TargetT * 100" Css="@Pilotage.StatusClass(f.Status)" />
+                    <span class="q">reste @T(f.RemainingT)</span>
+                    <span class="chip @Pilotage.StatusClass(f.Status)">@f.Status</span>
+                </div>
+            }
+        </section>
+    </div>
+
+    <section class="card" id="pl-actions" @ref="_todo">
+        <div class="card-head">
+            <h2>Actions <small>@Plural.Of(v.Actions.Count(a => !a.Done), "ouverte") · @v.Actions.Count(IsLate) en retard</small></h2>
+            <button type="button" class="bar acc" @onclick="@(() => OpenAction(""))">Nouvelle action</button>
+        </div>
+        <div class="pl-acts">
+            @foreach (var a in v.Actions)
+            {
+                <div class="pl-act @(a.Done ? "done" : IsLate(a) ? "late" : "")" @key="a.Id">
+                    <label class="tick"><input type="checkbox" checked="@a.Done" @onchange="() => SetDone(a)" aria-label="@($"Action faite : {a.Text}")" /></label>
+                    <div class="tx"><b>@a.Text</b><small>@a.Origin</small></div>
+                    <span class="who">@a.Owner</span>
+                    <span class="due">@(a.Done ? "faite le " + (a.DoneAt ?? Now).ToString("dd/MM") : a.Due.Date == Fab.Today ? "aujourd'hui" : a.Due.ToString("dd/MM"))</span>
+                    <span class="st">
+                        @if (!a.Done && a.Discussed >= 3)
+                        {
+                            <span class="chip bad" title="Discutée @a.Discussed fois : à porter au niveau supérieur">ESCALADE</span>
+                        }
+                        @if (IsLate(a))
+                        {
+                            <span class="chip warn">@Plural.Of((int)(Fab.Today - a.Due.Date).TotalDays, "jour") de retard</span>
+                        }
+                        @if (a.Done)
+                        {
+                            <span class="chip ok">Faite</span>
+                        }
+                    </span>
+                    <button type="button" class="bar small" disabled="@a.Done" title="Reparlée aujourd'hui sans être faite : à la troisième fois, escalade" @onclick="() => Again(a)">Rediscutée (@a.Discussed)</button>
+                </div>
+            }
+        </div>
+    </section>
+
+    <Dialog Open="_edit != null" Title="Nouvelle action" OnClose="() => _edit = null">
+        <ChildContent>
+            @if (_edit is { } e)
+            {
+                <div class="pl-form">
+                    <div class="f"><label for="pl-a-text">Que faut-il faire ?</label><textarea id="pl-a-text" rows="2" autofocus @bind="e.Text" @bind:event="oninput"></textarea></div>
+                    <div class="f"><label for="pl-a-origin">Origine</label><input id="pl-a-origin" @bind="e.Origin" /></div>
+                    <div class="f"><label for="pl-a-owner">Responsable</label><input id="pl-a-owner" list="pl-owners" @bind="e.Owner" @bind:event="oninput" />
+                        <datalist id="pl-owners"><option value="Chef d'équipe" /><option value="Maintenance" /><option value="Planning" /><option value="Production" /><option value="Qualité" /></datalist></div>
+                    <div class="f"><label for="pl-a-due">Échéance</label><input id="pl-a-due" type="date" @bind="e.Due" /></div>
+                </div>
+            }
+        </ChildContent>
+        <Actions>
+            <button type="button" class="bar" @onclick="() => _edit = null">Annuler</button>
+            <button type="button" class="bar acc" disabled="@(string.IsNullOrWhiteSpace(_edit?.Text) || string.IsNullOrWhiteSpace(_edit?.Owner))" @onclick="SaveAction">Ajouter</button>
+        </Actions>
+    </Dialog>
+}
+
+@code {
+    private sealed record Row(FabLine Line, FabKpi Kpi, (string Cause, double Minutes, int Count)? Cause)
+    {
+        public double TargetPercent => Kpi.Tonnes / Line.DayTargetT * 100;
+    }
+
+    private sealed record View(DateTime Day, SiteDay Site, IReadOnlyList<Row> Rows, FabKpi Total, double TotalPercent,
+        (string Cause, double Minutes, int Count)? Cause, IReadOnlyList<PilotLight> Lights, IReadOnlyList<ExportOrder> Exports,
+        IReadOnlyList<MonthForecast> Month)
+    {
+        public IReadOnlyList<DemoAction> Actions { get; set; } = Array.Empty<DemoAction>();
+    }
+
+    private View? _v;
+    private DemoAction? _edit;
+
+    private DateTime Yesterday => Fab.Today.AddDays(-1);
+
+    protected override void OnInitialized()
+    {
+        if (Demo.Enabled)
+            Show(Yesterday);
+    }
+
+    private void Show(DateTime day)
+    {
+        var postes = Fab.Postes(day, day);
+        var stops = Fab.Stops(day, day);
+        var rows = Fab.Lines.Select(l => new Row(l, FabKpi.Of(postes.Where(p => p.Line.Id == l.Id)), Pilotage.MainCause(stops.Where(s => s.LineId == l.Id), Fab.Now))).ToList();
+        var (total, site, month) = (FabKpi.Of(postes), Fab.Day(day), Pilotage.Month(Fab));
+        var percent = total.Tonnes / Fab.Lines.Sum(l => l.DayTargetT) * 100;
+        var exports = Fab.Exports();
+        _v = new View(day, site, rows, total, percent, Pilotage.MainCause(stops, Fab.Now), Lights(rows, percent, site, exports),
+            exports.Where(e => e.State(Fab.Today) is ExportState.EnRetard or ExportState.ARisque or ExportState.Bloquee).OrderBy(e => e.Due ?? DateTime.MaxValue).ToList(), month)
+        {
+            Actions = Fab.Actions(),
+        };
+    }
+
+    private IReadOnlyList<PilotLight> Lights(IReadOnlyList<Row> rows, double percent, SiteDay s, IReadOnlyList<ExportOrder> exports)
+    {
+        List<PilotPoint> safety = new(), quality = new(), delivery = new(), output = new(), staff = new();
+        if (s.Accidents > 0)
+            safety.Add(new(PilotLevel.Rouge, Plural.Of(s.Accidents, "accident"), "cible 0", PilotSource.Jour));
+        if (s.NearMisses > 0)
+            safety.Add(new(PilotLevel.Orange, Plural.Of(s.NearMisses, "presqu'accident"), "cible 0", PilotSource.Jour));
+        if (s.FiveS < 95)
+            safety.Add(new(PilotLevel.Orange, $"5S et hygiène à {Fmt.Pct(s.FiveS, 0)}", "cible 95 %", PilotSource.Jour));
+
+        if (s.BlockedT > 0)
+            quality.Add(new(PilotLevel.Rouge, $"{T(s.BlockedT)} de lots bloqués", "à libérer ou à reprendre", PilotSource.Jour));
+        foreach (var r in rows)
+        {
+            if (r.Kpi.Humidity > r.Line.HumidityMax)
+                quality.Add(new(PilotLevel.Orange, $"{r.Line.Name} : humidité à {Fmt.Pct(r.Kpi.Humidity)}", $"maximum {Fmt.Pct(r.Line.HumidityMax)}", PilotSource.Fiche));
+            if (r.Kpi.WastePercent is > 1.5 and var w)
+                quality.Add(new(w > 2 ? PilotLevel.Rouge : PilotLevel.Orange, $"{r.Line.Name} : {Fmt.SharePct(w)} de déchets", $"cible 1,5 % · {Fmt.Kg(r.Kpi.WasteKg)}", PilotSource.Fiche));
+        }
+
+        foreach (var e in exports)
+            if (e.State(Fab.Today) is ExportState.EnRetard or ExportState.ARisque)
+                delivery.Add(new(e.State(Fab.Today) == ExportState.EnRetard ? PilotLevel.Rouge : PilotLevel.Orange,
+                    $"{e.No} ({e.Client}, {e.Country}) {(e.State(Fab.Today) == ExportState.EnRetard ? "en retard" : "à risque")}",
+                    $"reste {T(e.RemainingT)}, prévue le {e.Due:dd/MM}", PilotSource.Sage));
+
+        if (Pilotage.OfTarget(percent) is not PilotLevel.Vert and var level)
+            output.Add(new(level, $"Usine à {Fmt.Pct(percent, 0)} de la cible du jour", $"{T(rows.Sum(r => r.Kpi.Tonnes))} pour {T(rows.Sum(r => r.Line.DayTargetT))}", PilotSource.Automatique));
+        foreach (var r in rows)
+            if (Pilotage.OfTrs(r.Kpi.Trs, r.Line.TrsTarget) is not PilotLevel.Vert and var trs)
+                output.Add(new(trs, $"{r.Line.Name} : TRS {Fmt.Pct(r.Kpi.Trs)}",
+                    $"cible {Fmt.TargetPct(r.Line.TrsTarget)} · {Fmt.Num(r.Kpi.StopMinutes)} min d'arrêt{(r.Cause is { } c ? ", surtout : " + c.Cause.ToLower(Fmt.French) : "")}", PilotSource.Automatique));
+
+        var present = s.Present * 100.0 / s.Planned;
+        Add(staff, Pilotage.Below(present, 95, 85), $"Effectif à {Fmt.Pct(present, 0)}", $"{s.Present} présents sur {s.Planned} prévus", PilotSource.Automatique);
+        Add(staff, Pilotage.Below(s.SemolinaDays, 5, 3), $"Semoule : {Fmt.Num(s.SemolinaDays, 1)} jours de couverture", "alerte sous 5 jours", PilotSource.Jour);
+        Add(staff, Pilotage.Below(s.PackagingDays, 5, 3), $"Emballages : {Fmt.Num(s.PackagingDays, 1)} jours de couverture", "alerte sous 5 jours", PilotSource.Jour);
+        Add(staff, Pilotage.Below(s.Preventive, 90, 70), $"Préventif réalisé à {Fmt.Pct(s.Preventive, 0)}", "cible 90 %", PilotSource.Automatique);
+
+        return new PilotLight[]
+        {
+            new("Sécurité", "acces", safety), new("Qualité", "check", quality), new("Livraison", "commandes", delivery),
+            new("Productivité", "statistiques-arrets", output), new("Équipe et appro", "absences", staff),
+        };
+    }
+
+    private static void Add(List<PilotPoint> list, PilotLevel level, string title, string detail, PilotSource source)
+    {
+        if (level != PilotLevel.Vert)
+            list.Add(new(level, title, detail, source));
+    }
+
+    // ---------- actions ----------
+
+    private bool IsLate(DemoAction a) => !a.Done && a.Due.Date < Fab.Today;
+
+    private void OpenAction(string origin) => _edit = new DemoAction { Origin = origin, Due = Fab.Today.AddDays(1) };
+
+    private void SaveAction()
+    {
+        if (_edit is not { } e || _v == null)
+            return;
+        Fab.AddAction(string.IsNullOrWhiteSpace(e.Origin) ? "Daily" : e.Origin.Trim(), e.Text.Trim(), e.Owner.Trim(), e.Due);
+        _edit = null;
+        _v.Actions = Fab.Actions();
+        Info = "Action ajoutée.";
+    }
+
+    private void SetDone(DemoAction a)
+    {
+        Fab.SetDone(a.Id, !a.Done);
+        _v!.Actions = Fab.Actions();
+    }
+
+    private static void Again(DemoAction a) => a.Discussed++;
+
+    // ---------- text ----------
+
+    private ElementReference _lights, _lines, _next, _todo;
+
+    // The part of the screen that goes with the section of the meeting.
+    private async Task GoAsync(string anchor)
+        => await JS.InvokeVoidAsync("spigaShell.showOpened", anchor switch
+        {
+            "pl-hier" => _lines,
+            "pl-demain" => _next,
+            "pl-actions" => _todo,
+            _ => _lights,
+        });
+
+    private static string T(double t) => Fmt.Num(t, 1) + Fmt.Nbsp + "t";
+    private static string Factor(double? v) => Fmt.Pct(v, 0);
+    private static string Long(DateTime day) => day.ToString("dddd d MMMM", Fmt.French);
+    private static string Short(string line) => line.Replace("Ligne ", "").Replace("Pâtes ", "");
 }

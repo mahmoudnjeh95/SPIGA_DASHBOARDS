@@ -1,0 +1,22 @@
+@* Where a figure comes from: said beside it, so nobody asks who typed it. *@
+<span class="pl-src @Kind.ToString().ToLowerInvariant()" title="@Tip">@Text</span>
+
+@code {
+    [Parameter, EditorRequired] public PilotSource Kind { get; set; }
+
+    private string Text => Kind switch
+    {
+        PilotSource.Automatique => "Automatique",
+        PilotSource.Fiche => "Fiche de poste",
+        PilotSource.Sage => "Sage",
+        _ => "Saisie du jour",
+    };
+
+    private string Tip => Kind switch
+    {
+        PilotSource.Automatique => "Mesuré ou calculé par l'application, rien à saisir",
+        PilotSource.Fiche => "Saisi une fois par le chef d'équipe en fin de poste",
+        PilotSource.Sage => "Repris de Sage",
+        _ => "Formulaire court rempli une fois par jour",
+    };
+}
