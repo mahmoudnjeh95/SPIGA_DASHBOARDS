@@ -1,0 +1,17 @@
+@* A share as a bar; Mark: where it should be by now. *@
+<span class="pl-prog" role="img" aria-label="@Aria">
+    <span class="fill @Css" style="width:@N(Math.Clamp(Percent, 0, 100))%"></span>
+    @if (Mark is { } m)
+    {
+        <span class="mark" style="left:@N(Math.Clamp(m, 0, 100))%"></span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public double Percent { get; set; }
+    [Parameter] public double? Mark { get; set; }
+    [Parameter] public string Css { get; set; } = "";
+
+    private string Aria => $"{Fmt.Pct(Percent, 0)}{(Mark is { } m ? $", attendu {Fmt.Pct(m, 0)}" : "")}";
+    private static string N(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+}
