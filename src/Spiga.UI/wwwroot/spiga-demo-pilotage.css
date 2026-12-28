@@ -85,6 +85,7 @@
 .pl-act.late .due { color: var(--bad); font-weight: 700; }
 .pl-act .st { display: flex; flex-wrap: wrap; gap: 6px; }
 .pl-act.done b { font-weight: 500; color: var(--fg3); text-decoration: line-through; }
+.pl-act > .bar, .pl-sim .bar { justify-content: center; }
 .pl-form { display: grid; gap: 14px; }
 
 /* month */
@@ -115,7 +116,7 @@
 .pl-sim .res b { font-size: 20px; font-weight: 800; }
 .pl-sim .total .res { grid-column: 4; }
 
-.pl-raise { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 14px; margin-bottom: 10px; border-radius: 12px; background: var(--soft); }
+.pl-raise { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 14px; margin-bottom: 10px; border-radius: 12px; background: var(--accent-soft); }
 .pl-raise label { flex: 0 1 380px; font-size: 14px; color: var(--fg2); }
 .pl-raise label b { color: var(--fg); font-size: 16px; }
 .pl-raise small { font-size: 13px; color: var(--fg2); }
@@ -135,6 +136,7 @@
     .pl-lights { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
     .pl-sim .sim { grid-template-columns: 1fr 1fr; gap: 10px 20px; }
     .pl-sim .total .res { grid-column: auto; }
+    .pl-of .pg { min-width: 110px; width: auto; }
     .pl-act { grid-template-columns: 30px minmax(0, 1fr) auto; }
     .pl-act .who, .pl-act .due, .pl-act .st { grid-column: 2; }
     .pl-act > .bar { grid-row: 1; grid-column: 3; }

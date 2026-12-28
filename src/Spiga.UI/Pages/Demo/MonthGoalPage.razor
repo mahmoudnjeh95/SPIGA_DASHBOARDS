@@ -1,9 +1,251 @@
 @page "/pilotage/mois"
+@using Spiga.UI.Demo
 @inherits SpigaPage
 @inject DemoMode Demo
-@inject Spiga.UI.Demo.FabricationDemo Fab
+@inject FabricationDemo Fab
 
-@if (Demo.Enabled)
+@* Preview of the next phase: the client's « PILOTAGE » sheet (required pace,
+   month-end range, catch-up simulator). Simulated lines (FabricationDemo). *@
+@if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
 {
-    <div class="head"><div><span class="pre">Pilotage</span><h1>Objectif du mois</h1></div></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Cet aperçu est réservé au site de démonstration.</p></div>
+}
+else if (_month.Count > 0)
+{
+    var plant = _month[^1];
+    var css = Pilotage.StatusClass(plant.Status);
+    <link rel="stylesheet" href="@Pilotage.Css" />
+    <div class="head">
+        <div>
+            <span class="pre">Pilotage</span><h1>Objectif du mois</h1>
+            <p>Mois de @Fab.Today.ToString("MMMM yyyy", Fmt.French) · @Days(_left) restants, le reste de la journée compris</p>
+        </div>
+        <div class="pl-day"><span class="chip acc">Aperçu · lignes simulées</span><AutoRefresh At="_at" OnRefresh="RefreshAsync" /></div>
+    </div>
+
+    <section class="card pl-verdict @css">
+        <div>
+            <span class="chip @css">@plant.Status</span>
+            <h2>@Verdict(plant)</h2>
+            <p>Au rythme actuel, le mois finit entre @T0(plant.LowT) et @T0(plant.HighT), pour un objectif de @T0(plant.TargetT).</p>
+        </div>
+        <div class="big"><small>Il faut</small><b>@Fmt.Num(plant.RequiredTpd, 0)<i>t/j</i></b></div>
+        <div class="big"><small>Réalisé sur 7 jours</small><b>@Fmt.Num(plant.RecentTpd, 0)<i>t/j</i></b></div>
+    </section>
+
+    <div class="row">
+        @foreach (var f in _month.Take(_month.Count - 1))
+        {
+            var c = Pilotage.StatusClass(f.Status);
+            <section class="card pl-goal">
+                <div class="card-head"><h2>@f.Atelier</h2><span class="chip @c">@f.Status</span></div>
+                <div class="pace">
+                    <div><small>Il faut</small><b>@Fmt.Num(f.RequiredTpd, 1)</b></div>
+                    <div><small>Réalisé 7 j</small><b>@Fmt.Num(f.RecentTpd, 1)</b></div>
+                    <span>t/j</span>
+                </div>
+                <PilotageProgress Percent="f.DoneT / f.TargetT * 100" Mark="_elapsed" Css="@c" />
+                <p class="nd">@T0(f.DoneT) sur @T0(f.TargetT) · reste @T0(f.RemainingT)</p>
+            </section>
+        }
+    </div>
+    <p class="nd pl-key">Trait vertical : part du mois écoulée (@Fmt.Pct(_elapsed, 0)). Effort = rythme requis ÷ rythme des 7 derniers jours : OK jusqu'à 90 %, TENDU jusqu'à 100 %, ACCÉLÉRER jusqu'à 130 %, HORS DE PORTÉE au-delà.</p>
+
+    <div class="row">
+        <section class="card" style="flex:7 1 620px">
+            <div class="card-head">
+                <h2>Avance ou retard sur l'objectif</h2>
+                <div class="segs" role="group" aria-label="Atelier">
+                    @foreach (var f in _month.Reverse())
+                    {
+                        <button type="button" class="seg @(_shown == f.Atelier ? "on" : "")" aria-pressed="@(_shown == f.Atelier)" @onclick="() => Pick(f.Atelier)">@f.Atelier</button>
+                    }
+                </div>
+            </div>
+            <SpigaChart Title="@($"Cumul fabriqué moins objectif à ce jour · {_shown}")" Key="pl-month-run" Height="300" Labels="_days" Series="_run" Format="@Gap" />
+        </section>
+        <section class="card" style="flex:4 1 380px">
+            <h2>Fourchette de fin de mois</h2>
+            <SpigaChart Title="Écart à l'objectif" Key="pl-month-range" Height="300" Labels="_month.Select(f => f.Atelier).ToList()"
+                        Format="@Gap"
+                        Series="@(new[] {
+                            new ChartSeries("Bas", Gaps(f => f.LowT), "var(--warn)"),
+                            new ChartSeries("Central", Gaps(f => f.CentralT), "var(--bar)"),
+                            new ChartSeries("Haut", Gaps(f => f.HighT), "var(--accent2)") })" />
+        </section>
+    </div>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>Simulateur de rattrapage <small>déplacez les curseurs : la fin de mois se recalcule aussitôt</small></h2>
+            <button type="button" class="bar small" @onclick="ResetSim">Remettre à zéro</button>
+        </div>
+        <div class="pl-raise">
+            <label>Et si l'objectif montait de <b>@Fmt.Pct(_raise, 0)</b>
+                <input type="range" min="0" max="10" step="1" value="0" @key="_round" @oninput="e => _raise = Read(e)" aria-label="Hausse de l'objectif en pour cent" /></label>
+            <small>@(_raise > 0 ? $"L'objectif de l'usine passerait de {T0(plant.TargetT)} à {T0(Goal(plant))}." : $"Une commande de plus ce mois-ci, par exemple. Objectif de l'usine : {T0(plant.TargetT)}.")</small>
+        </div>
+        <div class="pl-sim">
+            @foreach (var s in _sims)
+            {
+                var f = _month.First(x => x.Atelier == s.Atelier);
+                var end = End(f, s);
+                var goal = Goal(f);
+                var ok = end >= goal;
+                var ceiling = Ceiling(f.Atelier);
+                var unreal = Beyond(f, s);
+                <div class="sim">
+                    <div class="nm"><b>@f.Atelier</b><small>rythme actuel @Fmt.Num(f.RecentTpd, 1) t/j</small></div>
+                    <label>Gain <b>+@Fmt.Num(s.Gain, 1) t/j</b>
+                        <input type="range" min="0" max="@MaxGain" step="0.5" value="@Inv(s.StartGain)" @key="s" @oninput="e => s.Gain = Read(e)" aria-label="@($"Gain en tonnes par jour, {f.Atelier}")" /></label>
+                    <label>Pendant <b>@(s.Days >= _left ? "tous les jours restants" : Plural.Of(s.Days, "jour"))</b>
+                        <input type="range" min="0" max="@MaxDays" step="1" value="@s.StartDays" @key="(s, 1)" @oninput="e => s.Days = (int)Read(e)" aria-label="@($"Nombre de jours, {f.Atelier}")" /></label>
+                    <div class="res"><small>Fin de mois</small><b>@T0(end)</b><small>@Fmt.Pct(end / goal * 100) de l'objectif</small></div>
+                    <div class="say">
+                        <span class="chip @(!ok ? "warn" : unreal ? "bad" : "ok")">@(!ok ? "Insuffisant" : unreal ? "Au-delà de la cadence des lignes" : "Objectif couvert")</span>
+                        <small>@(ok ? $"marge de {T0(end - goal)}" : $"il manque {T0(goal - end)}")@(unreal ? $" · maximum des lignes {Fmt.Num(ceiling, 0)} t/j" : "")</small>
+                    </div>
+                    <button type="button" class="bar small" disabled="@(Needed(f) <= 0)" title="Le plus petit gain qui couvre l'objectif, sur tous les jours restants" @onclick="() => Fill(f, s)">Gain nécessaire</button>
+                </div>
+            }
+            @{
+                var sum = _sims.Sum(s => End(_month.First(x => x.Atelier == s.Atelier), s));
+                var beyond = _sims.Any(s => Beyond(_month.First(x => x.Atelier == s.Atelier), s));
+            }
+            <div class="sim total">
+                <div class="nm"><b>Usine</b><small>les trois ateliers</small></div>
+                <div class="res"><small>Fin de mois</small><b>@T0(sum)</b><small>@Fmt.Pct(sum / Goal(plant) * 100) de l'objectif</small></div>
+                <div class="say"><span class="chip @(sum < Goal(plant) ? "warn" : beyond ? "bad" : "ok")">@(sum < Goal(plant) ? "Insuffisant" : beyond ? "Au-delà de la cadence des lignes" : "Objectif couvert")</span>
+                    <small>@(sum >= Goal(plant) ? $"marge de {T0(sum - Goal(plant))}" : $"il manque {T0(Goal(plant) - sum)}")</small></div>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    // Start* is where the cursors are put; the page never moves a cursor that is
+    // being dragged (a late answer of the server would pull it back). A button
+    // that moves them makes a new Sim, thus new cursors.
+    private sealed class Sim(string atelier, double gain, int days)
+    {
+        public string Atelier { get; } = atelier;
+        public double StartGain { get; } = gain;
+        public int StartDays { get; } = days;
+        public double Gain { get; set; } = gain;
+        public int Days { get; set; } = days;
+    }
+
+    private IReadOnlyList<MonthForecast> _month = Array.Empty<MonthForecast>();
+    private List<Sim> _sims = new();
+    private double _left, _elapsed, _raise;
+    private int _round;
+    private DateTime _at;
+    private string _shown = "Usine";
+    private IReadOnlyList<string> _days = Array.Empty<string>();
+    private IReadOnlyList<ChartSeries> _run = Array.Empty<ChartSeries>();
+
+    private const double MaxGain = 60;
+    private int MaxDays => Math.Max(1, (int)Math.Ceiling(_left));
+
+    protected override void OnInitialized()
+    {
+        if (!Demo.Enabled)
+            return;
+        Read();
+        ResetSim();
+    }
+
+    // The simulator keeps what was tried on it.
+    private Task<bool> RefreshAsync() => Refresh(() =>
+    {
+        Read();
+        return Task.CompletedTask;
+    });
+
+    private void Read()
+    {
+        _month = Pilotage.Month(Fab);
+        _left = Pilotage.DaysLeft(Fab);
+        var length = DateTime.DaysInMonth(Fab.Today.Year, Fab.Today.Month);
+        _elapsed = (length - _left) / length * 100;
+        Pick(_shown);
+        _at = Now;
+    }
+
+    private void ResetSim()
+    {
+        _raise = 0;
+        _round++;
+        _sims = Ateliers.All.Select(a => new Sim(a, 0, MaxDays)).ToList();
+    }
+
+    // Cumulated tonnes less the objective spread evenly over the month, day by
+    // day, then the range up to its end. On the tonnes themselves the lines lie
+    // on top of each other: the gap is what is to be read.
+    private void Pick(string atelier)
+    {
+        _shown = atelier;
+        var f = _month.First(x => x.Atelier == atelier);
+        var (first, length) = (new DateTime(Fab.Today.Year, Fab.Today.Month, 1), DateTime.DaysInMonth(Fab.Today.Year, Fab.Today.Month));
+        var byDay = Fab.Postes(first, Fab.Today, atelier: atelier == "Usine" ? null : atelier).GroupBy(p => p.ProductionDate.Day).ToDictionary(g => g.Key, g => g.Sum(p => p.Tonnes));
+        double?[] made = new double?[length], low = new double?[length], high = new double?[length];
+        var sum = 0.0;
+        for (var d = 1; d <= length; d++)
+        {
+            var goal = f.TargetT / length * d;
+            if (d < Fab.Today.Day)
+                made[d - 1] = Math.Round((sum += byDay.GetValueOrDefault(d)) - goal);
+            // From the last whole day: the day going on is part of what is to come.
+            var from = Fab.Today.Day - 1;
+            if (d >= Math.Max(1, from))
+            {
+                var share = from >= length ? 1 : Math.Clamp((double)(d - from) / (length - from), 0, 1);
+                var start = f.DoneT - byDay.GetValueOrDefault(Fab.Today.Day);
+                low[d - 1] = Math.Round(start + (f.LowT - start) * share - goal);
+                high[d - 1] = Math.Round(start + (f.HighT - start) * share - goal);
+            }
+        }
+        _days = Enumerable.Range(1, length).Select(d => d.ToString()).ToList();
+        _run = new[]
+        {
+            new ChartSeries("Réalisé", made, "var(--bar)", ChartKind.Area),
+            new ChartSeries("Projection haute", high, "var(--accent2)", ChartKind.Line),
+            new ChartSeries("Projection basse", low, "var(--warn)", ChartKind.Line),
+            new ChartSeries("Objectif", Enumerable.Repeat((double?)0, length).ToList(), "var(--target)", Reference: true),
+        };
+    }
+
+    // In tonnes above or under the objective: in tonnes made, the bars of a
+    // range a few points wide all look the same.
+    private IReadOnlyList<double?> Gaps(Func<MonthForecast, double> of) => _month.Select(f => (double?)Math.Round(of(f) - f.TargetT)).ToList();
+    private static string Gap(double t) => (t > 0 ? "+" : "") + Fmt.Num(t, 0) + " t";
+
+    // ---------- simulator ----------
+
+    private double End(MonthForecast f, Sim s) => f.DoneT + f.RecentTpd * _left + s.Gain * Math.Min(s.Days, _left);
+    private double Goal(MonthForecast f) => f.TargetT * (1 + _raise / 100);
+    private double Needed(MonthForecast f) => _left <= 0 ? 0 : Math.Max(0, (Goal(f) - f.DoneT) / _left - f.RecentTpd);
+    private bool Beyond(MonthForecast f, Sim s) => s.Days > 0 && s.Gain > 0 && f.RecentTpd + s.Gain > Ceiling(f.Atelier);
+    private double Ceiling(string atelier) => Fab.Lines.Where(l => l.Atelier == atelier).Sum(l => l.NominalTph) * 24;
+
+    private void Fill(MonthForecast f, Sim s)
+        => _sims[_sims.IndexOf(s)] = new Sim(s.Atelier, Math.Min(MaxGain, Math.Ceiling(Needed(f) * 2) / 2), MaxDays);
+
+    private static double Read(ChangeEventArgs e) => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+    private static string Inv(double v) => v.ToString(CultureInfo.InvariantCulture);
+
+    // ---------- text ----------
+
+    private static string Verdict(MonthForecast f)
+        => f.RemainingT <= 0 ? "Objectif atteint : maintenir le rythme"
+            : f.Status switch
+            {
+                "OK" => "L'objectif est à portée au rythme actuel",
+                "TENDU" => "L'objectif tient, avec peu de marge",
+                "ACCÉLÉRER" => $"Il manque {Fmt.Num(f.RequiredTpd - f.RecentTpd, 0)} t/j pour tenir l'objectif",
+                _ => $"Il faut {Fmt.Num(f.RequiredTpd, 0)} t/j contre {Fmt.Num(f.RecentTpd, 0)} réalisées : à arbitrer",
+            };
+
+    private static string T0(double t) => Fmt.Num(t, 0) + Fmt.Nbsp + "t";
+    private static string Days(double d) => Fmt.Num(d, 1) + (d >= 2 ? " jours" : " jour");
 }
