@@ -68,7 +68,7 @@ class Steps:
     def __init__(self):
         self.rows = []
 
-    def add(self, at, sql, key=None, **args):
+    def add(self, at, sql, /, key=None, **args):
         """key: the number given to the inserted row is kept under this name,
         for the statements that follow it (table DemoKeys)."""
         self.rows.append((fmt(at), len(self.rows), key, sql, args))
@@ -393,7 +393,7 @@ DROP INDEX IX_produzione_linea_fine;
         conn.executemany(seed_production.SNAPSHOT_SQL, rows)
         conn.executemany("INSERT INTO lotto VALUES (?,?,?,?)", sorted(lots, key=lambda l: l[1]))
         texts = {}
-        for at, _, key, sql, args in sorted(s for s in ((r[0], r[1], r[2], r[3], r[4]) for r in steps.rows) if s[0] <= fmt(end)):
+        for at, _, key, sql, args in sorted(s for s in steps.rows if s[0] <= fmt(end)):
             if sql not in texts:
                 texts[sql] = len(texts) + 1
                 conn.execute("INSERT INTO DemoSql VALUES (?,?)", (texts[sql], sql))

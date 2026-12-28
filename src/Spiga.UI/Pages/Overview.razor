@@ -210,7 +210,7 @@
         // (an operator: Mon poste).
         if (!Session.Can(Modules.VueEnsemble, AppAction.Voir))
         {
-            var first = ModuleCatalog.Navigation.FirstOrDefault(n => n.Ready && n.IsOpenTo(Session.Can)
+            var first = ModuleCatalog.Navigation.FirstOrDefault(n => n.Ready && !n.DemoOnly && n.IsOpenTo(Session.Can)
                                                                      && (!n.DesktopOnly || Desktop.IsAvailable));
             Nav.NavigateTo(first?.Route ?? "compte", replace: true);
             return;

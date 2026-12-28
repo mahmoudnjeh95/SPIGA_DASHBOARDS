@@ -265,14 +265,15 @@ public static class SpigaServices
         services.TryAddSingleton(sp => new SharedSettingsSync(
             new SharedSettingsRepository(AppData.ConnectionFor(appDb), production), productionSettings, sp.GetRequiredService<SettingsService>()));
         services.AddSingleton<PlantData>();
+        // The demonstration site gives its own DemoMode before calling this.
+        services.TryAddSingleton(new DemoMode(false));
+        services.AddSingleton(sp => new Spiga.UI.Demo.FabricationDemo(sp.GetRequiredService<TimeProvider>(), productionSettings));
         services.AddSingleton(sp => new SharedSettingsWatch(sp.GetRequiredService<SharedSettingsSync>(), productionSettings,
             sp.GetRequiredService<ProductionRepository>(), sp.GetRequiredService<PlantData>()));
         services.AddSingleton<IPlantReferential>(sp => sp.GetRequiredService<PlantData>());
         // Administrators' backup alert: the web site gives what to check
         // (Spiga:BackupMonitor); elsewhere nothing is checked.
         services.TryAddSingleton(new BackupMonitorOptions());
-        // The demonstration site says so before calling this.
-        services.TryAddSingleton(new DemoMode(false));
         services.AddSingleton(sp => new BackupMonitor(sp.GetRequiredService<BackupMonitorOptions>(), appDb, production, sp.GetRequiredService<TimeProvider>()));
 
         services.AddScoped<ClientInfo>();

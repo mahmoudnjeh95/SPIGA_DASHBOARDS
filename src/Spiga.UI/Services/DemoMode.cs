@@ -1,7 +1,8 @@
 namespace Spiga.UI.Services;
 
 // The demonstration site (section Spiga:Demo of the web host): simulated
-// data, a badge on every screen. False everywhere else.
+// data, a badge on every screen and the preview screens of the next phase.
+// False on the live site and in the Windows application.
 public sealed record DemoMode(bool Enabled)
 {
     // The accounts offered at sign-in, all with the password of the demo data

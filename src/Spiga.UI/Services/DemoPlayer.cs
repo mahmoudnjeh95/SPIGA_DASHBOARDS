@@ -38,7 +38,6 @@ public sealed class DemoPlayer(string package, string folder, TimeProvider clock
         // The stamp goes first and comes back last: an installation cut short
         // starts again.
         File.Delete(installed);
-        SqliteConnection.ClearAllPools();
         foreach (var name in Files)
         {
             var path = Path.Combine(folder, name);

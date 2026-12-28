@@ -48,7 +48,7 @@
     [Inject] private IWebHostEnvironment Env { get; set; } = default!;
 
     // "/", or "/demo/" for the application of that name under the site.
-    private string BaseHref => HttpContext?.Request.PathBase + "/";
+    private string BaseHref => HttpContext?.Request.PathBase.Value + "/";
 
     // Development only: ?ecran=kiosk or ?ecran=tv shows the screen modes of
     // the desktop application (no sign-in) to test them in a browser. Never

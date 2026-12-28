@@ -6,8 +6,8 @@
 @inject NavigationManager Nav
 @inject PlantData Plant
 @inject IDesktopBridge Desktop
-@inject UiState Ui
 @inject DemoMode Demo
+@inject UiState Ui
 @inject BackupMonitor Backups
 @inject TargetCheckService Targets
 @inject UnsavedChanges Unsaved
@@ -316,7 +316,7 @@
         });
 
     private IEnumerable<NavItem> Allowed()
-        => ModuleCatalog.Navigation.Where(n => n.IsOpenTo(Session.Can) && (!n.DesktopOnly || Desktop.IsAvailable)
+        => ModuleCatalog.Navigation.Where(n => n.IsOpenTo(Session.Can) && (!n.DesktopOnly || Desktop.IsAvailable) && (!n.DemoOnly || Demo.Enabled)
                                                && (NativePages.FromRoute(n.Route) is not { } page || NativePages.IsAllowed(Session.Actor, page))
                                                && (n.Module != Modules.Audit || Session.Actor?.CanUnrestricted(Perm.View(Modules.Audit)) == true));
 
