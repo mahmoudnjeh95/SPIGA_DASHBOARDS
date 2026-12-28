@@ -157,16 +157,22 @@ public sealed class DemoSiteTests : IDisposable
         Assert.True(rows.Read());
 
         using var stop = new CancellationTokenSource();
-        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        // Threads of their own, all reading before the first row is written:
+        // the other tests may keep the pool busy.
+        using var reading = new CountdownEvent(3);
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Factory.StartNew(() =>
         {
             var reads = 0;
             for (; !stop.IsCancellationRequested; reads++)
             {
                 using var c = new SqliteConnection($"Data Source={player.Production};Pooling=False;Default Timeout=1");
                 c.ExecuteScalar<int>("SELECT COUNT(*) FROM produzione");
+                if (reads == 0)
+                    reading.Signal();
             }
             return reads;
-        })).ToList();
+        }, TaskCreationOptions.LongRunning)).ToList();
+        Assert.True(reading.Wait(TimeSpan.FromSeconds(60)));
         for (var minute = 1; minute <= 60; minute++)
         {
             _clock.Now = T0.AddMinutes(minute);
