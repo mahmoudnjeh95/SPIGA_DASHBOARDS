@@ -1,0 +1,69 @@
+@* One production line: its state now, its pace, its tonnage against the
+   target, its TRS and its humidity. The whole card opens the detail. *@
+<button type="button" class="card fab-card @(Live == null ? "" : Live.Running ? "run" : "stop")" @onclick="OnOpen" aria-label="@($"{Line.Name} : voir le détail")">
+    <span class="fab-top">
+        <span class="fab-id">
+            <b>@Line.Name</b>
+            @if (Live is { } live)
+            {
+                <span class="state"><span class="dot @(live.Running ? "ok" : "bad")"></span>@(live.Running ? "En marche" : "À l'arrêt")</span>
+                <small>
+                    @if (live.Running)
+                    {
+                        <text>depuis @Fmt.Since(live.Since, Now)</text>
+                    }
+                    else
+                    {
+                        <text>depuis @Fmt.Since(live.Since, Now) · <em class="@(live.Stop?.CauseCode == null ? "warn" : "")">@(live.Stop?.Cause ?? "À qualifier")</em></text>
+                    }
+                </small>
+            }
+            else
+            {
+                <small>@Line.Atelier</small>
+            }
+        </span>
+        <FabricationRing Value="Kpi.Trs" Target="Line.TrsTarget" Size="72" />
+    </span>
+
+    <span class="fab-measures">
+        @if (Live != null)
+        {
+            <span class="fab-m"><small>Cadence</small><b class="@(Live.Running ? "" : "bad")">@Fmt.Num(Live.RateTph, 2)</b><small title="Cadence nominale">sur @Fmt.Num(Line.NominalTph, 2) t/h</small></span>
+        }
+        else
+        {
+            <span class="fab-m"><small>Arrêts</small><b>@FabText.Minutes(Kpi.StopMinutes)</b><small>dispo. @Fmt.Pct(Kpi.Dispo, 0)</small></span>
+        }
+        <span class="fab-m">
+            <small>Tonnage</small><b>@FabText.Tonnes(Kpi.Tonnes)</b>
+            <small title="@(Live == null ? "Objectif de la période" : "Objectif à cette heure")">obj. @FabText.Tonnes(TargetT)</small>
+        </span>
+        <span class="fab-m">
+            <small>Humidité</small><b class="@FabText.HumidityCss(Humidity, Line.HumidityMax)">@Fmt.Pct(Humidity)</b>
+            <small>limite @Fmt.Pct(Line.HumidityMax)</small>
+        </span>
+    </span>
+    <span class="fab-bar @(Reached >= 100 ? "ok" : Reached >= 90 ? "warn" : "bad")" title="@($"{Fmt.Pct(Reached, 0)} de l'objectif")" aria-hidden="true"><i style="width:@(Math.Min(100, Reached).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span>
+
+    <span class="fab-foot">
+        @if (Last is { } p)
+        {
+            <b>@p.Article.Name</b><span>@p.OrderNo</span><span>@p.Team</span>
+        }
+    </span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public FabLine Line { get; set; } = default!;
+    [Parameter, EditorRequired] public FabKpi Kpi { get; set; } = default!;
+    [Parameter] public double TargetT { get; set; }
+    // Null: a period that is over.
+    [Parameter] public FabLive? Live { get; set; }
+    [Parameter] public FabPoste? Last { get; set; }
+    [Parameter] public DateTime Now { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+
+    private double Reached => TargetT > 0 ? Kpi.Tonnes / TargetT * 100 : 0;
+    private double? Humidity => Live is { Running: true } l ? l.Humidity : Kpi.Humidity;
+}

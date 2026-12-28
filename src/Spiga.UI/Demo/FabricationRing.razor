@@ -1,0 +1,26 @@
+@* The TRS as a ring filling up to its value, a tick at the target: the
+   ring of the figure tiles, large enough to hold the figure. *@
+@{
+    var pct = Math.Clamp(Value ?? 0, 0, 100);
+    var angle = Math.Clamp(Target, 0, 100) / 100 * 2 * Math.PI - Math.PI / 2;
+}
+<span class="fab-ring @Css" style="width:@(Size)px;height:@(Size)px" role="img" aria-label="@($"TRS {Fmt.Pct(Value)}, cible {Fmt.TargetPct(Target)}")" title="@($"TRS {Fmt.Pct(Value)} · cible {Fmt.TargetPct(Target)}")">
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="track" cx="32" cy="32" r="27" />
+        @if (Value != null)
+        {
+            <circle class="fill" cx="32" cy="32" r="27" pathLength="100" style="--p:@N(pct)" transform="rotate(-90 32 32)" />
+        }
+        <line class="tick" x1="@N(32 + 22 * Math.Cos(angle))" y1="@N(32 + 22 * Math.Sin(angle))" x2="@N(32 + 32 * Math.Cos(angle))" y2="@N(32 + 32 * Math.Sin(angle))" />
+    </svg>
+    <span class="fab-ring-v"><b>@(Value is { } v ? v.ToString("N0", Fmt.French) : "—")</b><small>% TRS</small></span>
+</span>
+
+@code {
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public double Target { get; set; }
+    [Parameter] public int Size { get; set; } = 84;
+
+    private string Css => Fmt.Css(TrsBand.SeverityOf(Target, Value));
+    private static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,28 @@
+@* TRS = disponibilité × performance × qualité, each factor with what it
+   lost, in the words of the Conditionnement screens. *@
+<div class="fab-trs @(Compact ? "compact" : "")">
+    @Factor("Disponibilité", Kpi.Dispo, Kpi.StopMinutes > 0 ? $"{FabText.Minutes(Kpi.StopMinutes)} d'arrêt" : "aucun arrêt")
+    <span class="fab-op" aria-hidden="true">×</span>
+    @Factor("Performance", Kpi.Perf, "cadence réelle / nominale")
+    <span class="fab-op" aria-hidden="true">×</span>
+    @Factor("Qualité", Kpi.Qualite, Kpi.Qualite != null ? $"{Fmt.Kg(Kpi.WasteKg)} de déchets" : "selon les déchets")
+    <span class="fab-op" aria-hidden="true">=</span>
+    <div class="fab-factor total @Fmt.Css(TrsBand.SeverityOf(Target, Kpi.Trs))">
+        <span>TRS</span><b>@Fmt.Pct(Kpi.Trs)</b><small>cible @Fmt.TargetPct(Target)</small>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public FabKpi Kpi { get; set; } = default!;
+    [Parameter] public double Target { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    private static RenderFragment Factor(string name, double? value, string why) => __builder =>
+    {
+        <div class="fab-factor">
+            <span>@name</span><b>@Fmt.Pct(value)</b>
+            <i aria-hidden="true"><i style="width:@(Math.Clamp(value ?? 0, 0, 100).ToString("0.#", CultureInfo.InvariantCulture))%"></i></i>
+            <small>@why</small>
+        </div>
+    };
+}

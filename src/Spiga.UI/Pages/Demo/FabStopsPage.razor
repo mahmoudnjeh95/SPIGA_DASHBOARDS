@@ -1,9 +1,259 @@
 @page "/fabrication/arrets"
+@using Spiga.UI.Demo
 @inherits SpigaPage
 @inject DemoMode Demo
-@inject Spiga.UI.Demo.FabricationDemo Fab
+@inject FabricationDemo Fab
+@inject IPlantReferential Plant
 
 @if (Demo.Enabled)
 {
-    <div class="head"><div><span class="pre">Fabrication</span><h1>Arrêts de fabrication</h1></div></div>
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<RequireAccess Module="@Modules.Conditionnement">
+    <div class="head">
+        <div>
+            <span class="pre">Fabrication</span><h1>Arrêts de fabrication</h1>
+            <p>Détectés automatiquement sur les lignes : il ne reste que la cause à toucher.</p>
+            <span class="page-live">
+                @if (_open > 0)
+                {
+                    <span class="chip bad">@_open en cours</span>
+                }
+                @if (_toQualify.Count > 0)
+                {
+                    <span class="chip warn">@_toQualify.Count à qualifier</span>
+                }
+                <AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="30" Paused="@(!IsLive || _edit != null)" />
+            </span>
+        </div>
+    </div>
+
+    <div class="filters">
+        <PeriodPicker Value="_period" ValueChanged="p => SetAsync(() => _period = p)" Id="fab-stops-period" Kinds="Kinds" />
+        <div class="f">
+            <label for="fab-stops-line">Ligne</label>
+            <select id="fab-stops-line" value="@(_line ?? "")" @onchange="e => SetAsync(() => _line = Text(e))">
+                <option value="">Toutes les lignes</option>
+                @foreach (var atelier in Ateliers.All)
+                {
+                    <optgroup label="@atelier">
+                        @foreach (var l in Fab.Lines.Where(l => l.Atelier == atelier))
+                        {
+                            <option value="@l.Id">@l.Name</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </div>
+        <div class="f">
+            <span>Poste</span>
+            <div class="segs" role="group" aria-label="Poste">
+                <button type="button" class="seg @(_shift == null ? "on" : "")" aria-pressed="@(_shift == null)" @onclick="() => SetAsync(() => _shift = null)">Tous</button>
+                @foreach (var s in Shifts.All)
+                {
+                    <button type="button" class="seg @(_shift == s ? "on" : "")" aria-pressed="@(_shift == s)" @onclick="() => SetAsync(() => _shift = s)">@Shifts.Label(s)</button>
+                }
+            </div>
+        </div>
+        <div class="f">
+            @if (Actor.Team is { } mine)
+            {
+                <span>Votre équipe</span>
+                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Seuls les arrêts de votre équipe sont listés">@mine</span>
+            }
+            else
+            {
+                <label for="fab-stops-team">Équipe</label>
+                <select id="fab-stops-team" value="@(_team ?? "")" @onchange="e => SetAsync(() => _team = Text(e))">
+                    <option value="">Toutes les équipes</option>
+                    @foreach (var t in Plant.Teams)
+                    {
+                        <option value="@t">@t</option>
+                    }
+                </select>
+            }
+        </div>
+        @if (_cause != null)
+        {
+            <div class="f">
+                <span>Cause</span>
+                <button type="button" class="seg on" @onclick="() => _cause = null" aria-label="Retirer le filtre de cause">@CauseLabel(_cause) ✕</button>
+            </div>
+        }
+    </div>
+
+    <Flash Error="@Error" Info="@Info" />
+
+    <div class="row">
+        <KpiTile Label="Temps d'arrêt" Value="@FabText.Minutes(_minutes)" Sub="@Plural.Of(_stops.Count, "arrêt")" />
+        <KpiTile Label="Disponibilité" Value="@Fmt.Pct(_kpi.Dispo)" Sub="@($"sur {FabText.Minutes(_kpi.OpenMinutes)} d'ouverture")" />
+        <KpiTile Label="Durée moyenne" Value="@(_stops.Count == 0 ? Fmt.Missing : FabText.Minutes(_minutes / _stops.Count))" Sub="par arrêt" />
+        <KpiTile Label="Première cause" Value="@(_pareto.FirstOrDefault(p => p.Code != None)?.Label ?? Fmt.Missing)" Sub="@FirstCauseShare" />
+        <KpiTile Label="À qualifier" Value="@_toQualify.Count.ToString()" Css="@(_toQualify.Count == 0 ? "ok" : "warn")"
+                 Sub="@(_toQualify.Count == 0 ? "toutes les causes sont connues" : FabText.Minutes(_toQualify.Sum(s => s.MinutesAt(_readAt))) + " sans cause")" />
+    </div>
+
+    @if (_toQualify.Count > 0)
+    {
+        <section class="card">
+            <div class="card-head">
+                <h2>À qualifier <small>@(CanQualify ? "touchez la cause, c'est enregistré" : "la cause est donnée par le chef d'équipe")</small></h2>
+                @if (_toQualify.Count > Shown)
+                {
+                    <button type="button" class="link" @onclick="() => _all = !_all">@(_all ? "Réduire" : $"Voir les {_toQualify.Count}")</button>
+                }
+            </div>
+            <div class="fab-todo">
+                @foreach (var s in _all ? _toQualify : _toQualify.Take(Shown))
+                {
+                    <article class="fab-todo-item" @key="(s.LineId, s.Start)">
+                        <div class="fab-todo-h">
+                            <span class="dot @(s.End == null ? "bad" : "warn")"></span>
+                            <span><b>@s.LineName</b><small>@Day(s.Start) @s.Start.ToString("HH:mm") → @(s.End?.ToString("HH:mm") ?? "en cours") · @Shifts.Label(s.ShiftId) · @s.Team</small></span>
+                            <em>@FabText.Minutes(s.MinutesAt(_readAt))</em>
+                        </div>
+                        @if (CanQualify)
+                        {
+                            <FabricationCausePicker Label="@($"Cause de l'arrêt de {s.LineName} à {s.Start:HH:mm}")" OnPick="code => QualifyAsync(s, code)" />
+                        }
+                    </article>
+                }
+            </div>
+        </section>
+    }
+
+    @if (_pareto.Count > 0)
+    {
+        <div class="row">
+            <section class="card" style="flex:3 1 520px">
+                <SpigaChart Title="Pareto des causes" Key="fab-pareto" Height="260" YMin="0" Labels="@_pareto.Select(p => p.Label).ToList()" Format="@(v => FabText.Minutes(v))"
+                            OnPick="i => _cause = _cause == _pareto[i].Code ? null : _pareto[i].Code"
+                            Series="@(new[]
+                            {
+                                new ChartSeries("Temps d'arrêt", _pareto.Select(p => (double?)Math.Round(p.Minutes)).ToList(), "var(--bar)"),
+                                new ChartSeries("Cumul", _pareto.Select(p => (double?)Math.Round(p.Cumul, 1)).ToList(), "var(--warn)", ChartKind.Line, ScaleMax: 100, Format: v => Fmt.Pct(v, 0)),
+                            })" />
+                <p class="nd stat-cap">Touchez une cause pour ne voir que ses arrêts dans la liste.</p>
+            </section>
+            <section class="card" style="flex:2 1 360px">
+                <SpigaChart Title="Temps d'arrêt par ligne" Key="fab-stops-line-chart" Height="260" YMin="0" Labels="@_byLine.Select(l => l.Name).ToList()" Format="@(v => FabText.Minutes(v))"
+                            Series="@(new[] { new ChartSeries("Temps d'arrêt", _byLine.Select(l => (double?)Math.Round(l.Minutes)).ToList(), "var(--bar2)") })" />
+            </section>
+        </div>
+    }
+
+    <section class="card">
+        <div class="card-head"><h2>Liste des arrêts <small>@Plural.Of(Listed.Count, "arrêt")@(_cause == null ? "" : " · " + CauseLabel(_cause))</small></h2></div>
+        <GridTable TItem="FabStop" Items="Listed" Columns="_columns" MaxHeight="560px" Empty="Aucun arrêt sur cette période." />
+    </section>
+
+    <Dialog Open="_edit != null" Title="Cause de l'arrêt" OnClose="() => _edit = null">
+        @if (_edit is { } e)
+        {
+            <p class="dlg-impact"><b>@e.LineName</b> · @Day(e.Start) @e.Start.ToString("HH:mm") → @(e.End?.ToString("HH:mm") ?? "en cours") · @FabText.Minutes(e.MinutesAt(_readAt))</p>
+            <FabricationCausePicker All Current="@e.CauseCode" OnPick="code => QualifyAsync(e, code)" />
+        }
+    </Dialog>
+</RequireAccess>
+}
+
+@code {
+    private sealed record Cause(string Code, string Label, double Minutes, double Cumul);
+
+    private const string None = "";
+    private const int Shown = 4;
+    private static readonly PeriodKind[] Kinds = { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.Custom };
+
+    private Period _period = default!;
+    private string? _line, _team, _cause;
+    private int? _shift;
+    private bool _all;
+    private FabStop? _edit;
+    private DateTime _readAt;
+    private IReadOnlyList<FabStop> _stops = Array.Empty<FabStop>();
+    private IReadOnlyList<FabStop> _toQualify = Array.Empty<FabStop>();
+    private List<Cause> _pareto = new();
+    private List<(string Name, double Minutes)> _byLine = new();
+    private FabKpi _kpi = FabKpi.Of(Array.Empty<FabPoste>());
+    private double _minutes;
+    private int _open;
+    private IReadOnlyList<GridColumn<FabStop>> _columns = Array.Empty<GridColumn<FabStop>>();
+
+    private bool CanQualify => Session.Can(Perm.QualifierArrets);
+    private bool IsLive => _period.Days(Now).Last == Fab.Today;
+    private IReadOnlyList<FabStop> Listed => _cause == null ? _stops : _stops.Where(s => (s.CauseCode ?? None) == _cause).ToList();
+    private string FirstCauseShare => _pareto.FirstOrDefault(p => p.Code != None) is { } p && _minutes > 0 ? $"{FabText.Minutes(p.Minutes)} · {Fmt.Pct(p.Minutes / _minutes * 100, 0)} du temps d'arrêt" : "aucun arrêt";
+
+    private static string CauseLabel(string code) => code == None ? "À qualifier" : StopCauses.Label(code);
+    private static string? Text(ChangeEventArgs e) => e.Value as string is { Length: > 0 } t ? t : null;
+    private string Day(DateTime at) => at.Date == Now.Date ? "" : at.ToString("ddd dd/MM", Fmt.French);
+
+    protected override Task OnInitializedAsync()
+    {
+        _period = Period.Today(Now);
+        _team = Session.Actor?.Team;
+        _columns = new[]
+        {
+            new GridColumn<FabStop>("Début", s => s.Start.ToString("dd/MM HH:mm", Fmt.French), s => s.Start, css: "nowrap"),
+            new GridColumn<FabStop>("Ligne", s => s.LineName, css: "nowrap"),
+            new GridColumn<FabStop>("Durée", s => FabText.Minutes(s.MinutesAt(_readAt)), s => s.MinutesAt(_readAt), css: "nowrap", filter: false),
+            new GridColumn<FabStop>("Cause", s => s.Cause, cell: CauseCell),
+            new GridColumn<FabStop>("Poste", s => Shifts.Label(s.ShiftId), s => s.ShiftId, css: "n"),
+            new GridColumn<FabStop>("Équipe", s => s.Team, css: "n"),
+        };
+        return Demo.Enabled && Session.Can(Modules.Conditionnement, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
+    }
+
+    private RenderFragment<FabStop> CauseCell => s => __builder =>
+    {
+        if (CanQualify)
+        {
+            <button type="button" class="fab-cause-cell @(s.CauseCode == null ? "warn" : "")" @onclick="() => _edit = s" title="Changer la cause">
+                <span class="cause-dot @FabText.FamilyClass(s.CauseCode)"></span>@s.Cause@(s.End == null ? " · en cours" : "")
+            </button>
+        }
+        else
+        {
+            <span class="@(s.CauseCode == null ? "warn" : "")"><span class="cause-dot @FabText.FamilyClass(s.CauseCode)"></span>@s.Cause@(s.End == null ? " · en cours" : "")</span>
+        }
+    };
+
+    private Task SetAsync(Action change)
+    {
+        change();
+        _all = false;
+        return Load(ReadAsync);
+    }
+
+    private async Task QualifyAsync(FabStop stop, string code)
+    {
+        if (!CanQualify)
+            return;
+        _edit = null;
+        await Run(async () =>
+        {
+            Fab.Qualify(stop.LineId, stop.Start, code);
+            await ReadAsync();
+        }, $"{stop.LineName}, arrêt de {stop.Start:HH:mm} : {StopCauses.Label(code)}");
+    }
+
+    private async Task ReadAsync()
+    {
+        var (first, last) = _period.Days(Now);
+        var (line, shift, team) = (_line, _shift, _team);
+        var read = await Task.Run(() => (Stops: Fab.Stops(first, last, line, shift, team), Postes: Fab.Postes(first, last, line, shift: shift, team: team)));
+        if ((line, shift, team) != (_line, _shift, _team) || (first, last) != _period.Days(Now))
+            return; // a filter touched meanwhile
+        _readAt = Now;
+        _stops = read.Stops;
+        _kpi = FabKpi.Of(read.Postes);
+        _minutes = _stops.Sum(s => s.MinutesAt(_readAt));
+        _open = _stops.Count(s => s.End == null);
+        _toQualify = _stops.Where(s => s.CauseCode == null).ToList();
+        _byLine = _stops.GroupBy(s => s.LineName).Select(g => (g.Key.Replace("Ligne ", ""), g.Sum(s => s.MinutesAt(_readAt)))).OrderByDescending(g => g.Item2).ToList();
+        var sum = 0.0;
+        _pareto = _stops.GroupBy(s => s.CauseCode ?? None).Select(g => (g.Key, Minutes: g.Sum(s => s.MinutesAt(_readAt)))).OrderByDescending(g => g.Minutes)
+            .Select(g => new Cause(g.Key, CauseLabel(g.Key), g.Minutes, _minutes > 0 ? (sum += g.Minutes) / _minutes * 100 : 0)).ToList();
+        if (_cause != null && _pareto.All(p => p.Code != _cause))
+            _cause = null;
+    }
 }

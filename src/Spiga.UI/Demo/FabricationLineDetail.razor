@@ -1,0 +1,141 @@
+@inject FabricationDemo Fab
+
+@* The detail of one line for a production day: TRS and its three factors,
+   pace and humidity, stops, postes. A poste picked in the table is drawn. *@
+@if (_line != null)
+{
+    <div class="fab-detail">
+        <FabricationTrs Kpi="_kpi" Target="_line.TrsTarget" />
+
+        <div class="row">
+            <section class="fab-pane" style="flex:1 1 420px">
+                <SpigaChart Title="@($"Cadence (t/h) · {_window}")" Key="fab-rate" Height="190" YMin="0" YMax="@(Math.Ceiling(_line.NominalTph * 1.2 * 2) / 2)"
+                            Times="_times" Labels="_labels" Format="@(v => Fmt.Num(v, 2) + " t/h")"
+                            Series="@(new[]
+                            {
+                                new ChartSeries("Cadence", _points.Select(p => p.RateTph).ToList(), "var(--bar)", ChartKind.Area),
+                                new ChartSeries("Nominale", _points.Select(_ => (double?)_line.NominalTph).ToList(), "var(--target)", Reference: true),
+                            })" />
+            </section>
+            <section class="fab-pane" style="flex:1 1 420px">
+                <SpigaChart Title="@($"Humidité (%) · {_window}")" Key="fab-humidity" Height="190" YMin="@(_line.HumidityMax - 1)" YMax="@(_line.HumidityMax + .5)"
+                            Times="_times" Labels="_labels" Format="@(v => Fmt.Pct(v, 1))"
+                            Series="@(new[]
+                            {
+                                new ChartSeries("Humidité", _points.Select(p => p.Humidity).ToList(), "var(--accent2)", ChartKind.Line),
+                                new ChartSeries("Limite", _points.Select(_ => (double?)_line.HumidityMax).ToList(), "var(--bad)", Reference: true),
+                            })" />
+            </section>
+        </div>
+
+        <div class="row">
+            <section class="fab-pane" style="flex:3 1 460px">
+                <h3>Postes du @Day.ToString("dddd d MMMM", Fmt.French) <small>touchez un poste pour voir sa courbe</small></h3>
+                <div class="scroll">
+                    <table class="t">
+                        <thead><tr><th>Poste</th><th>Produit</th><th class="r">Tonnage</th><th class="r">Arrêts</th><th class="r">Humidité</th><th class="r">Déchets</th><th class="r">TRS</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in _postes)
+                            {
+                                var k = p.Kpi;
+                                <tr class="clickable @(_shift == p.ShiftId ? "sel" : "")" tabindex="0" aria-selected="@(_shift == p.ShiftId)" @onclick="() => Pick(p.ShiftId)">
+                                    <td>@Shifts.Label(p.ShiftId)<small>@p.Team</small></td>
+                                    <td class="n">@p.Article.Name<small>@p.OrderNo</small></td>
+                                    <td class="r">@FabText.Tonnes(p.Tonnes)</td>
+                                    <td class="r">@FabText.Minutes(p.StopMinutes)</td>
+                                    <td class="r @FabText.HumidityCss(p.Humidity, _line.HumidityMax)">@Fmt.Pct(p.Humidity)</td>
+                                    <td class="r">@Fmt.Kg(p.WasteKg)</td>
+                                    <td class="r @Fmt.Css(TrsBand.SeverityOf(_line.TrsTarget, k.Trs))">@Fmt.Pct(k.Trs)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            <section class="fab-pane" style="flex:2 1 320px">
+                <h3>Arrêts <small>@Plural.Of(_stops.Count, "arrêt") · @FabText.Minutes(_stops.Sum(s => s.MinutesAt(Fab.Now)))</small></h3>
+                @if (_stops.Count == 0)
+                {
+                    <p class="empty">Aucun arrêt ce jour.</p>
+                }
+                <ul class="fab-stops">
+                    @foreach (var s in _stops)
+                    {
+                        <li>
+                            <span class="cause-dot @FabText.FamilyClass(s.CauseCode)"></span>
+                            <b>@s.Start.ToString("HH:mm") → @(s.End?.ToString("HH:mm") ?? "en cours")</b>
+                            <span class="@(s.CauseCode == null ? "warn" : "")">@s.Cause</span>
+                            <em>@FabText.Minutes(s.MinutesAt(Fab.Now))</em>
+                        </li>
+                    }
+                </ul>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string LineId { get; set; } = "";
+    [Parameter] public DateTime Day { get; set; }
+    // Read again by the page: the same detail, up to now.
+    [Parameter] public DateTime At { get; set; }
+    [Parameter] public string? Team { get; set; }
+
+    private FabLine? _line;
+    private FabKpi _kpi = default!;
+    private IReadOnlyList<FabPoste> _postes = Array.Empty<FabPoste>();
+    private IReadOnlyList<FabStop> _stops = Array.Empty<FabStop>();
+    private IReadOnlyList<FabPoint> _points = Array.Empty<FabPoint>();
+    private IReadOnlyList<DateTime> _times = Array.Empty<DateTime>();
+    private IReadOnlyList<string> _labels = Array.Empty<string>();
+    private int? _shift;
+    private string _window = "";
+    private (string, DateTime) _shown;
+
+    protected override void OnParametersSet()
+    {
+        if (_shown != (LineId, Day))
+            _shift = null;
+        _shown = (LineId, Day);
+        _line = Fab.Line(LineId);
+        _postes = Fab.Postes(Day, Day, LineId, team: Team);
+        _stops = Fab.Stops(Day, Day, LineId, team: Team);
+        _kpi = FabKpi.Of(_postes);
+        Draw();
+    }
+
+    private void Pick(int shift)
+    {
+        _shift = _shift == shift ? null : shift;
+        Draw();
+    }
+
+    // The last eight hours, or the poste picked.
+    private void Draw()
+    {
+        var now = Fab.Now;
+        DateTime from, to;
+        if (_shift is { } shift)
+        {
+            from = Shifts.Start(Day, shift);
+            to = from.AddHours(8);
+            _window = "poste " + Shifts.Label(shift).ToLower(Fmt.French);
+        }
+        else if (Day == Fab.Today)
+        {
+            to = now;
+            from = now.AddHours(-8);
+            _window = "8 dernières heures";
+        }
+        else
+        {
+            from = Shifts.Start(Day, 1);
+            to = from.AddHours(24);
+            _window = "journée";
+        }
+        from = new DateTime(from.Ticks - from.Ticks % TimeSpan.FromMinutes(5).Ticks);
+        _points = Fab.Series(LineId, from, to < now ? to : now);
+        _times = _points.Select(p => p.At).ToList();
+        _labels = _points.Select(p => p.At.ToString("HH:mm")).ToList();
+    }
+}

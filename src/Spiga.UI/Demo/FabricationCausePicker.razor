@@ -1,0 +1,25 @@
+@* The causes in one tap, the most frequent first; the others under « Autre ». *@
+<div class="fab-causes" role="group" aria-label="@Label">
+    @foreach (var code in FabText.QuickCauses)
+    {
+        <button type="button" class="fab-cause @(Current == code ? "on" : "")" aria-pressed="@(Current == code)" @onclick="() => OnPick.InvokeAsync(code)">
+            <span class="cause-dot @FabText.FamilyClass(code)"></span>@StopCauses.Label(code)
+        </button>
+    }
+    @if (All)
+    {
+        @foreach (var cause in StopCauses.All.Where(c => !FabText.QuickCauses.Contains(c.Code) && c.Code is not ("NODATA" or "MICRO" or "NOPLAN")))
+        {
+            <button type="button" class="fab-cause @(Current == cause.Code ? "on" : "")" aria-pressed="@(Current == cause.Code)" @onclick="() => OnPick.InvokeAsync(cause.Code)">
+                <span class="cause-dot @FabText.FamilyClass(cause.Code)"></span>@cause.Label
+            </button>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Cause de l'arrêt";
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public bool All { get; set; }
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+}

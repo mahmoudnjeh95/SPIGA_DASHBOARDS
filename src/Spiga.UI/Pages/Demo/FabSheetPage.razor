@@ -1,9 +1,397 @@
 @page "/fabrication/fiche"
+@using Spiga.UI.Demo
 @inherits SpigaPage
 @inject DemoMode Demo
-@inject Spiga.UI.Demo.FabricationDemo Fab
+@inject FabricationDemo Fab
 
 @if (Demo.Enabled)
 {
-    <div class="head"><div><span class="pre">Fabrication</span><h1>Fiche de poste</h1></div></div>
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<RequireAccess Module="@Modules.Conditionnement">
+    <div class="head">
+        <div>
+            <span class="pre">Fabrication</span><h1>Fiche de poste</h1>
+            <p><b>3 chiffres à saisir</b> : tonnage, humidité, déchets. Tout le reste est rempli automatiquement.</p>
+        </div>
+    </div>
+
+    <Flash Error="@Error" Info="@Info" />
+
+    <div class="fab-sheet">
+        <section class="card fab-list">
+            <div class="fab-day">
+                <button type="button" class="icon-btn" aria-label="Jour précédent" @onclick="() => DayAsync(_day.AddDays(-1))">‹</button>
+                <span><b>@DayLabel</b><small>@_day.ToString("d MMMM yyyy", Fmt.French)</small></span>
+                <button type="button" class="icon-btn" aria-label="Jour suivant" disabled="@(_day >= Fab.Today)" @onclick="() => DayAsync(_day.AddDays(1))">›</button>
+            </div>
+            <table class="fab-matrix">
+                <thead>
+                    <tr>
+                        <th>Ligne</th>
+                        @foreach (var s in Shifts.All)
+                        {
+                            <th class="@(_shift == s ? "on" : "")">@Shifts.Label(s)<small>@Fab.Team(_day, s)</small></th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in Fab.Lines)
+                    {
+                        <tr>
+                            <th scope="row">@l.Name.Replace("Ligne ", "")</th>
+                            @foreach (var s in Shifts.All)
+                            {
+                                var p = _sheets.GetValueOrDefault((l.Id, s));
+                                <td>
+                                    @if (p == null || !Mine(p))
+                                    {
+                                        <span class="fab-cell none" title="@(p == null ? "Pas encore commencé" : "Poste d'une autre équipe")">—</span>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="fab-cell @FabText.SheetCss(p.Sheet) @(l.Id == _line && s == _shift ? "on" : "")" aria-pressed="@(l.Id == _line && s == _shift)"
+                                                aria-label="@($"{l.Name}, {Shifts.Label(s)} : {FabText.SheetLabel(p.Sheet)}")" title="@FabText.SheetLabel(p.Sheet)" @onclick="() => PickAsync(l.Id, s)">
+                                            @if (p.Sheet is FabSheetState.AValider or FabSheetState.Validee)
+                                            {
+                                                <b>@FabText.Tonnes(p.Tonnes)</b>
+                                            }
+                                            <small>@FabText.SheetShort(p.Sheet)</small>
+                                        </button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="nd stat-cap">@Plural.Of(CountOf(FabSheetState.ASaisir), "fiche") à saisir · @Plural.Of(CountOf(FabSheetState.AValider), "fiche") à valider</p>
+        </section>
+
+        @if (_poste is { } poste)
+        {
+            <div class="fab-form">
+                <section class="card">
+                    <div class="card-head">
+                        <h2>@poste.Line.Name <small>@poste.Line.Atelier</small></h2>
+                        <span class="chip @FabText.SheetCss(poste.Sheet)">@FabText.SheetLabel(poste.Sheet)</span>
+                    </div>
+                    <div class="fab-auto-h"><span class="fab-auto-tag">Automatique</span><span class="nd">rien à saisir ici</span></div>
+                    <dl class="fab-auto">
+                        <div><dt>Date</dt><dd>@poste.ProductionDate.ToString("ddd d MMM", Fmt.French)</dd></div>
+                        <div><dt>Poste</dt><dd>@Shifts.Label(poste.ShiftId) <small>@Shifts.Hours(poste.ShiftId)</small></dd></div>
+                        <div><dt>Équipe</dt><dd>@poste.Team</dd></div>
+                        <div><dt>Produit</dt><dd>@poste.Article.Name</dd></div>
+                        <div><dt>OF Sage</dt><dd>@poste.OrderNo</dd></div>
+                        <div><dt>Temps ouvert</dt><dd>@FabText.Minutes(poste.OpenMinutes)</dd></div>
+                        <div><dt>Arrêts</dt><dd>@FabText.Minutes(poste.StopMinutes) <small>@Plural.Of(_stops.Count, "arrêt")</small></dd></div>
+                        <div><dt>Temps de marche</dt><dd>@FabText.Minutes(poste.RunMinutes)</dd></div>
+                    </dl>
+                    @if (_stops.Count > 0)
+                    {
+                        <ul class="fab-chips" aria-label="Arrêts du poste, par cause">
+                            @foreach (var g in _stops.GroupBy(s => s.CauseCode).OrderByDescending(g => g.Sum(s => s.MinutesAt(Fab.Now))))
+                            {
+                                <li class="@(g.Key == null ? "warn" : "")"><span class="cause-dot @FabText.FamilyClass(g.Key)"></span>@g.First().Cause <b>@FabText.Minutes(g.Sum(s => s.MinutesAt(Fab.Now)))</b></li>
+                            }
+                        </ul>
+                    }
+                    @if (_stops.FirstOrDefault(s => s.CauseCode == null) is { } unknown && Session.Can(Perm.QualifierArrets))
+                    {
+                        <div class="fab-ask">
+                            <p><b>Arrêt de @unknown.Start.ToString("HH:mm")</b> (@FabText.Minutes(unknown.MinutesAt(Fab.Now))) : quelle cause ?</p>
+                            <FabricationCausePicker OnPick="code => QualifyAsync(unknown, code)" />
+                        </div>
+                    }
+                </section>
+
+                <section class="card fab-type">
+                    <div class="card-head">
+                        <h2>À saisir <small>@(poste.Sheet == FabSheetState.EnCours ? "à la fin du poste" : poste.Sheet == FabSheetState.Validee ? "fiche validée" : $"{Filled} sur 3")</small></h2>
+                        <span class="fab-steps" aria-hidden="true">
+                            @for (var i = 0; i < 3; i++)
+                            {
+                                <i class="@(i < Filled ? "on" : "")"></i>
+                            }
+                        </span>
+                    </div>
+                    <div class="fab-inputs">
+                        @Number("fab-t", "Tonnage", "t", _t, v => _t = v, TonnesCheck, $"attendu {Fmt.Num(Expected * .9, 1)} à {Fmt.Num(Expected * 1.02, 1)} t")
+                        @Number("fab-h", "Humidité", "%", _h, v => _h = v, HumidityCheck, $"limite {Fmt.Pct(poste.Line.HumidityMax)}")
+                        @Number("fab-w", "Déchets", "kg", _w, v => _w = v, WasteCheck, WasteHint)
+                    </div>
+                    @if (TonnesInKg)
+                    {
+                        <button type="button" class="bar" style="align-self:flex-start" @onclick="FixKg">Saisi en kg ? Mettre @Fmt.Num(Tonnes / 1000, 2) t</button>
+                    }
+
+                    <div class="fab-live-h"><b>TRS du poste</b><span class="nd">@(Tonnes == null ? "se calcule pendant la saisie" : Waste == null ? "provisoire : déchets non saisis" : ReadOnly ? "" : "calculé avec vos chiffres")</span></div>
+                    <FabricationTrs Kpi="TypedKpi" Target="poste.Line.TrsTarget" />
+
+                    @if (!ReadOnly || _comment.Length > 0)
+                    {
+                        <div class="f">
+                            <label for="fab-c">Remarque (facultatif)</label>
+                            <input id="fab-c" maxlength="200" autocomplete="off" disabled="@ReadOnly" @bind:get="_comment" @bind:set="SetComment" @bind:event="oninput" />
+                        </div>
+                    }
+
+                    <div class="fab-send">
+                        <span class="nd">@SendNote</span>
+                        @if (CanSend)
+                        {
+                            <button type="button" class="bar big @(CanValidate ? "" : "acc")" disabled="@(!Ready || (poste.Sheet == FabSheetState.AValider && !Dirty))" @onclick="() => SaveAsync(false)">@(poste.Sheet == FabSheetState.AValider ? "Envoyer la correction" : "Envoyer")</button>
+                        }
+                        @if (CanValidate)
+                        {
+                            <button type="button" class="bar big acc" disabled="@(!Ready)" @onclick="() => SaveAsync(true)">Valider la fiche</button>
+                        }
+                    </div>
+                </section>
+            </div>
+        }
+        else
+        {
+            <div class="notice info" role="status">Choisissez un poste dans le tableau.</div>
+        }
+    </div>
+</RequireAccess>
+}
+
+@code {
+    // Css "" = nothing to say yet; Block: cannot be sent like this.
+    private readonly record struct Check(string Css, string Text, bool Block = false);
+
+    // Sheets sent from this screen: somebody else validates them.
+    private readonly HashSet<(string, DateTime, int)> _sentHere = new();
+
+    private DateTime _day;
+    private string? _line;
+    private int _shift;
+    private Dictionary<(string Line, int Shift), FabPoste> _sheets = new();
+    private FabPoste? _poste;
+    private IReadOnlyList<FabStop> _stops = Array.Empty<FabStop>();
+    private string _t = "", _h = "", _w = "", _comment = "";
+
+    private double? Tonnes => Parse(_t);
+    private double? Humidity => Parse(_h);
+    private double? Waste => Parse(_w);
+    private int Filled => (Tonnes != null ? 1 : 0) + (Humidity != null ? 1 : 0) + (Waste != null ? 1 : 0);
+
+    // The poste with what is typed: its TRS follows each key. Nothing typed,
+    // nothing claimed: only the availability is known.
+    private FabKpi TypedKpi
+    {
+        get
+        {
+            var kpi = (_poste! with { Tonnes = Math.Max(0, Tonnes ?? 0), WasteKg = Math.Max(0, Waste ?? 0), Humidity = Humidity ?? 0 }).Kpi;
+            if (Tonnes == null || TonnesCheck.Block)
+                return kpi with { Perf = null, Qualite = null, Trs = null };
+            return Waste == null ? kpi with { Qualite = null } : kpi;
+        }
+    }
+
+    private double Expected => _poste!.RunMinutes / 60 * _poste.Line.NominalTph;
+    private double Possible => _poste!.OpenMinutes / 60 * _poste.Line.NominalTph * 1.2;
+    private bool TonnesInKg => !ReadOnly && Tonnes is { } t && t > Possible && t / 1000 <= Possible && t / 1000 > .3 * Expected;
+    private bool ReadOnly => _poste!.Sheet is FabSheetState.EnCours or FabSheetState.Validee || !(MaySend || MayValidate);
+    private bool Ready => Filled == 3 && !TonnesCheck.Block && !HumidityCheck.Block && !WasteCheck.Block;
+
+    private bool MaySend => Session.Can(Perm.DechetsSaisir);
+    private bool MayValidate => Actor.Team == null && Session.Can(Perm.DechetsValider);
+    private bool CanSend => MaySend && !ReadOnly;
+    private bool CanValidate => MayValidate && _poste!.Sheet == FabSheetState.AValider && !Dirty && !_sentHere.Contains((_poste.Line.Id, _poste.ProductionDate, _poste.ShiftId));
+
+    private string SendNote => _poste!.Sheet switch
+    {
+        FabSheetState.EnCours => $"Poste en cours : la fiche s'ouvre à {_poste.Start.AddHours(8):HH:mm}.",
+        FabSheetState.Validee => "Fiche validée, comptée dans les chiffres de l'usine.",
+        FabSheetState.AValider when !Dirty => CanValidate ? "Vérifiez les 3 chiffres, puis validez." : "Envoyée : en attente de validation par un responsable.",
+        _ => Filled < 3 ? $"Encore {Plural.Of(3 - Filled, "chiffre")}." : Ready ? "Prête à envoyer." : "Corrigez le chiffre en rouge.",
+    };
+
+    private Check TonnesCheck
+    {
+        get
+        {
+            if (Tonnes is not { } t)
+                return Unreadable(_t);
+            if (t <= 0)
+                return new("bad", "Le tonnage doit être supérieur à 0", true);
+            if (t > Possible)
+                return new("bad", $"Impossible : maximum {Fmt.Num(Possible, 1)} t sur ce poste", true);
+            if (t > Expected * 1.08)
+                return new("warn", "Plus que la cadence nominale : à vérifier");
+            return t < Expected * .6 ? new("warn", "Très bas pour ce temps de marche : à vérifier") : new("ok", "Cohérent avec le temps de marche");
+        }
+    }
+
+    private Check HumidityCheck
+    {
+        get
+        {
+            var max = _poste!.Line.HumidityMax;
+            if (Humidity is not { } h)
+                return Unreadable(_h);
+            if (h is < 5 or > 20)
+                return new("bad", "Impossible : entre 5 et 20 %", true);
+            if (h > max)
+                return new("warn", $"Au-dessus de la limite de {Fmt.Pct(max)}");
+            return h < max - 2.5 ? new("warn", "Très sec : à vérifier") : new("ok", $"Sous la limite de {Fmt.Pct(max)}");
+        }
+    }
+
+    private Check WasteCheck
+    {
+        get
+        {
+            if (Waste is not { } w)
+                return Unreadable(_w);
+            if (w < 0)
+                return new("bad", "Une quantité ne peut pas être négative", true);
+            if (Tonnes is not { } t || t <= 0)
+                return new("", "");
+            var percent = w / 1000 / t * 100;
+            if (percent > 100)
+                return new("bad", "Plus de déchets que de tonnage", true);
+            return percent > 5 ? new("warn", $"{Fmt.SharePct(percent)} du tonnage : à vérifier") : new("ok", $"{Fmt.SharePct(percent)} du tonnage");
+        }
+    }
+
+    private string WasteHint => Tonnes is { } t && t > 0 && t <= Possible ? $"habituel {Fmt.Num(t * 7)} à {Fmt.Num(t * 15)} kg" : "0 s'il n'y en a pas";
+
+    private string DayLabel
+    {
+        get
+        {
+            if (_day == Fab.Today)
+                return "Aujourd'hui";
+            var name = _day == Fab.Today.AddDays(-1) ? "hier" : _day.ToString("dddd", Fmt.French);
+            return char.ToUpper(name[0], Fmt.French) + name[1..];
+        }
+    }
+
+    private static Check Unreadable(string text) => string.IsNullOrWhiteSpace(text) ? new("", "") : new("bad", "Écrivez un nombre", true);
+
+    // « 14,5 » or « 14.5 », as the keypad gives it.
+    private static double? Parse(string text)
+        => double.TryParse(text.Replace(" ", "").Replace(Fmt.Nbsp, "").Replace(',', '.'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    private bool Mine(FabPoste p) => Actor.Team == null || p.Team == Actor.Team;
+    private int CountOf(FabSheetState state) => _sheets.Values.Count(p => p.Sheet == state && Mine(p));
+
+    private void SetComment(string? value)
+    {
+        _comment = value ?? "";
+        Dirty = true;
+    }
+
+    private RenderFragment Number(string id, string label, string unit, string value, Action<string> set, Check check, string hint)
+    {
+        void Typed(string? text)
+        {
+            set(text ?? "");
+            Dirty = true;
+        }
+        return __builder =>
+        {
+            <div class="fab-num @check.Css">
+                <label for="@id">@label</label>
+                <span class="fab-num-box">
+                    <input id="@id" inputmode="decimal" autocomplete="off" enterkeyhint="next" maxlength="9" placeholder="0" disabled="@ReadOnly" aria-describedby="@($"{id}-m")" aria-invalid="@(check.Block ? "true" : null)"
+                           @bind:get="value" @bind:set="Typed" @bind:event="oninput" />
+                    <span aria-hidden="true">@unit</span>
+                </span>
+                <small id="@($"{id}-m")" aria-live="polite">@(check.Text.Length > 0 ? check.Text : hint)</small>
+            </div>
+        };
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
+            return Task.CompletedTask;
+        return Load(() =>
+        {
+            // Opens on the next sheet to type: today's, else yesterday's.
+            foreach (var day in new[] { Fab.Today, Fab.Today.AddDays(-1) })
+            {
+                _day = day;
+                Read();
+                if (FirstToType() is { } next)
+                {
+                    Pick(next);
+                    return Task.CompletedTask;
+                }
+            }
+            _day = Fab.Today;
+            Read();
+            Pick(_sheets.Values.FirstOrDefault(Mine));
+            return Task.CompletedTask;
+        });
+    }
+
+    private FabPoste? FirstToType()
+        => Fab.Lines.SelectMany(l => Shifts.All.Select(s => _sheets.GetValueOrDefault((l.Id, s)))).FirstOrDefault(p => p is { Sheet: FabSheetState.ASaisir } && Mine(p));
+
+    private void Read() => _sheets = Fab.Postes(_day, _day).ToDictionary(p => (p.Line.Id, p.ShiftId));
+
+    private void Pick(FabPoste? poste)
+    {
+        _poste = poste;
+        _line = poste?.Line.Id;
+        _shift = poste?.ShiftId ?? 0;
+        Dirty = false;
+        _stops = poste == null ? Array.Empty<FabStop>() : Fab.Stops(poste.ProductionDate, poste.ProductionDate, poste.Line.Id, poste.ShiftId);
+        var known = poste is { Sheet: FabSheetState.AValider or FabSheetState.Validee };
+        _t = known ? poste!.Tonnes.ToString("0.##", Fmt.French) : "";
+        _h = known ? poste!.Humidity.ToString("0.0", Fmt.French) : "";
+        _w = known ? poste!.WasteKg.ToString("0.#", Fmt.French) : "";
+        _comment = poste?.Comment ?? "";
+    }
+
+    private async Task PickAsync(string line, int shift)
+    {
+        if ((line == _line && shift == _shift) || !await ConfirmLeaveAsync())
+            return;
+        Read();
+        Pick(_sheets.GetValueOrDefault((line, shift)));
+    }
+
+    private async Task DayAsync(DateTime day)
+    {
+        if (day > Fab.Today || !await ConfirmLeaveAsync())
+            return;
+        _day = day;
+        Read();
+        Pick(_sheets.GetValueOrDefault((_line ?? "", _shift)) is { } same && Mine(same) ? same : _sheets.Values.FirstOrDefault(Mine));
+    }
+
+    private void FixKg()
+    {
+        _t = Math.Round(Tonnes!.Value / 1000, 2).ToString("0.##", Fmt.French);
+        Dirty = true;
+    }
+
+    private Task QualifyAsync(FabStop stop, string code) => Run(() =>
+    {
+        Fab.Qualify(stop.LineId, stop.Start, code);
+        _stops = Fab.Stops(_poste!.ProductionDate, _poste.ProductionDate, _poste.Line.Id, _poste.ShiftId);
+        return Task.CompletedTask;
+    }, $"Arrêt de {stop.Start:HH:mm} : {StopCauses.Label(code)}");
+
+    private Task SaveAsync(bool validate)
+    {
+        if (!Ready || !(validate ? CanValidate : CanSend))
+            return Task.CompletedTask;
+        var p = _poste!;
+        return Run(() =>
+        {
+            Fab.SaveSheet(p.Line.Id, p.ProductionDate, p.ShiftId, Tonnes!.Value, Waste!.Value, Humidity!.Value, _comment.Trim(), Actor.DisplayName, validate);
+            if (!validate)
+                _sentHere.Add((p.Line.Id, p.ProductionDate, p.ShiftId));
+            Read();
+            Pick(_sheets.GetValueOrDefault((p.Line.Id, p.ShiftId)));
+            return Task.CompletedTask;
+        }, $"{(validate ? "Fiche validée" : "Fiche envoyée")} : {p.Line.Name}, {Shifts.Label(p.ShiftId)}");
+    }
 }
