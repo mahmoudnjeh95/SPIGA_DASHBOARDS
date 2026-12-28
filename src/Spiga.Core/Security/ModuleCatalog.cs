@@ -35,10 +35,11 @@ public sealed record ModuleInfo(string Key, string Label, string Domain, string 
 // One entry of the navigation rail. Ready = the screen exists in this
 // version; the others open a page that says what the screen will hold.
 // Shown when the user holds Permission (default: the module's "voir") or OrPermission;
-// DesktopOnly entries only in the Windows application.
+// DesktopOnly entries only in the Windows application, DemoOnly ones only on
+// the demonstration site (preview of the next phase).
 public sealed record NavItem(
     string Key, string Label, string? Group, string Module, string Route, bool Ready,
-    string Content = "", string Filters = "", string Origin = "", string? Permission = null, bool DesktopOnly = false, string? OrPermission = null)
+    string Content = "", string Filters = "", string Origin = "", string? Permission = null, bool DesktopOnly = false, string? OrPermission = null, bool DemoOnly = false)
 {
     public string RequiredPermission => Permission ?? Perm.View(Module);
 
@@ -82,6 +83,13 @@ public static class ModuleCatalog
         new NavItem("tableau", "Tableau de bord", null, Modules.Conditionnement, "production/tableau-de-bord", true,
             Permission: Perm.TableauDetaille),
         new NavItem("poste", "Mon poste", null, Modules.SaisieDechets, "poste", true, Permission: Perm.DechetsSaisir),
+
+        new NavItem("fabrication", "Lignes de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication", true, DemoOnly: true),
+        new NavItem("fab-arrets", "Arrêts de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/arrets", true, DemoOnly: true),
+        new NavItem("fab-fiche", "Fiche de poste", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/fiche", true, DemoOnly: true),
+        new NavItem("daily", "Daily 30 min", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/daily", true, DemoOnly: true),
+        new NavItem("objectif-mois", "Objectif du mois", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/mois", true, DemoOnly: true),
+        new NavItem("commandes", "OF et commandes (Sage)", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/commandes", true, DemoOnly: true),
 
         new NavItem("conditionnement", "Conditionnement", "Production", Modules.Conditionnement, "production/conditionnement", true),
         // One entry for waste: dashboard, emballage, produit and à valider are its tabs.

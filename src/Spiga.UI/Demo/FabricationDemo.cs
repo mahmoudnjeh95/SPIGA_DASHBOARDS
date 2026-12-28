@@ -1,0 +1,443 @@
+using Spiga.Core.Plant;
+using SpigaDashboards.App.Models;
+
+namespace Spiga.UI.Demo;
+
+// Preview of the next phase (demonstration site only): the couscous and pasta
+// production lines, simulated. Everything is worked out from the line and the
+// time: nothing is stored, the figures follow the clock for ever, and two
+// screens asking for the same poste always show the same. No figure, client or
+// order here is real; the line names are those of the client's example sheet.
+public static class Ateliers
+{
+    public const string Couscous = "Couscous";
+    public const string Courtes = "Pâtes courtes";
+    public const string Longues = "Pâtes longues";
+    public static readonly IReadOnlyList<string> All = new[] { Couscous, Courtes, Longues };
+}
+
+public sealed record FabArticle(string Code, string Name, string Atelier);
+
+public sealed record FabLine(
+    string Id, string Name, string Atelier, double NominalTph, double TrsTarget, double HumidityMax, double DayTargetT, IReadOnlyList<FabArticle> Articles);
+
+// End null: still going on. CauseCode null: waiting for its cause.
+public sealed record FabStop(string LineId, string LineName, DateTime Start, DateTime? End, string? CauseCode, string Team, int ShiftId, DateTime ProductionDate)
+{
+    public double MinutesAt(DateTime now) => Math.Max(0, ((End ?? now) - Start).TotalMinutes);
+    public string Cause => CauseCode == null ? "À qualifier" : StopCauses.Label(CauseCode);
+}
+
+public enum FabSheetState { EnCours, ASaisir, AValider, Validee }
+
+// One line over one poste, up to now when it is going on. TRS = D x P x Q,
+// the application's formula: useful time / required time.
+public sealed record FabPoste(
+    FabLine Line, DateTime ProductionDate, int ShiftId, string Team, FabArticle Article, string OrderNo,
+    double OpenMinutes, double StopMinutes, double Tonnes, double WasteKg, double Humidity, FabSheetState Sheet, string? Comment)
+{
+    public DateTime Start => Shifts.Start(ProductionDate, ShiftId);
+    public double RunMinutes => Math.Max(0, OpenMinutes - StopMinutes);
+    public double TheoreticalT => OpenMinutes / 60 * Line.NominalTph;
+    public double GoodT => Math.Max(0, Tonnes - WasteKg / 1000);
+    public FabKpi Kpi => FabKpi.Of(new[] { this });
+}
+
+// Sums first, then divides: never an average of percentages.
+public sealed record FabKpi(double Tonnes, double WasteKg, double OpenMinutes, double StopMinutes, double? Dispo, double? Perf, double? Qualite, double? Trs, double? Humidity)
+{
+    public double? WastePercent => Tonnes > 0 ? WasteKg / 1000 / Tonnes * 100 : null;
+
+    public static FabKpi Of(IEnumerable<FabPoste> postes)
+    {
+        var list = postes.Where(p => p.OpenMinutes > 0).ToList();
+        double open = list.Sum(p => p.OpenMinutes), stop = list.Sum(p => p.StopMinutes), t = list.Sum(p => p.Tonnes), waste = list.Sum(p => p.WasteKg);
+        double theory = list.Sum(p => p.TheoreticalT), running = list.Sum(p => p.RunMinutes / 60 * p.Line.NominalTph), good = list.Sum(p => p.GoodT);
+        return new FabKpi(t, waste, open, stop,
+            open > 0 ? (open - stop) / open * 100 : null,
+            running > 0 ? t / running * 100 : null,
+            t > 0 ? good / t * 100 : null,
+            theory > 0 ? good / theory * 100 : null,
+            t > 0 ? list.Sum(p => p.Humidity * p.Tonnes) / t : null);
+    }
+}
+
+public sealed record FabLive(FabLine Line, bool Running, DateTime Since, FabStop? Stop, double RateTph, double Humidity, FabPoste Poste);
+
+public sealed record FabPoint(DateTime At, double? RateTph, double? Humidity);
+
+public sealed record SageOrder(string No, FabArticle Article, string LineId, string LineName, string Destination, string? ExportNo,
+    double LaunchedT, double ProducedT, double TodayT, DateTime Opened, DateTime Due)
+{
+    public double Percent => LaunchedT > 0 ? ProducedT / LaunchedT * 100 : 0;
+    public double RemainingT => Math.Max(0, LaunchedT - ProducedT);
+}
+
+public enum ExportState { Soldee, EnRetard, ARisque, Planifiee, Bloquee }
+
+public sealed record ExportOrder(string No, string Client, string Country, string Atelier, double NeedT, double DoneT, DateTime? Due, string? Remark, double RecentTpd)
+{
+    public double RemainingT => Math.Max(0, NeedT - DoneT);
+    public double Percent => NeedT > 0 ? DoneT / NeedT * 100 : 0;
+
+    public ExportState State(DateTime today)
+        => RemainingT < 0.05 ? ExportState.Soldee
+            : Due is not { } due ? ExportState.Bloquee
+            : due.Date < today.Date ? ExportState.EnRetard
+            : (due.Date - today.Date).TotalDays <= 10 && RecentTpd * Math.Max(1, (due.Date - today.Date).TotalDays) < RemainingT ? ExportState.ARisque
+            : ExportState.Planifiee;
+}
+
+public sealed record LocalNeed(FabArticle Article, double NeedT, double DoneT);
+
+public sealed record SiteDay(DateTime Date, int Accidents, int NearMisses, double FiveS, double SemolinaT, double RegrindT, double BlockedT,
+    double GasPerT, double KwhPerT, int Present, int Planned, double Preventive, double SemolinaDays, double PackagingDays, int Complaints);
+
+public sealed record MonthForecast(string Atelier, double TargetT, double DoneT, double RemainingT, int DaysLeft, double RequiredTpd, double RecentTpd,
+    double LowT, double CentralT, double HighT)
+{
+    // OK, TENDU, ACCÉLÉRER, HORS DE PORTÉE: the client's words and thresholds.
+    public double Effort => RemainingT <= 0 ? 0 : RecentTpd > 0 ? RequiredTpd / RecentTpd : 99;
+    public string Status => RemainingT <= 0 ? "ATTEINT" : Effort > 1.3 ? "HORS DE PORTÉE" : Effort > 1 ? "ACCÉLÉRER" : Effort > 0.9 ? "TENDU" : "OK";
+}
+
+public sealed class DemoAction
+{
+    public int Id { get; init; }
+    public DateTime Opened { get; init; }
+    public string Origin { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Owner { get; set; } = "";
+    public DateTime Due { get; set; }
+    public bool Done { get; set; }
+    public DateTime? DoneAt { get; set; }
+    public int Discussed { get; set; }
+}
+
+public sealed record SheetEntry(double Tonnes, double WasteKg, double Humidity, string Comment, string By, DateTime At, bool Validated);
+
+public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
+{
+    private static FabArticle A(string code, string name, string atelier) => new(code, name, atelier);
+    private static readonly FabArticle Fin = A("CC-FIN", "Couscous fin", Ateliers.Couscous), Moyen = A("CC-MOY", "Couscous moyen", Ateliers.Couscous),
+        Gros = A("CC-GRO", "Couscous gros", Ateliers.Couscous), Mesfouf = A("CC-MES", "Mesfouf", Ateliers.Couscous),
+        Penne = A("PC-PEN", "Penne", Ateliers.Courtes), Torsades = A("PC-TOR", "Torsades", Ateliers.Courtes), Coquillettes = A("PC-COQ", "Coquillettes", Ateliers.Courtes),
+        Coude = A("PC-COU", "Coude", Ateliers.Courtes), Spaghetti5 = A("PL-SP5", "Spaghetti n°5", Ateliers.Longues), Spaghetti7 = A("PL-SP7", "Spaghetti n°7", Ateliers.Longues),
+        Tagliatelle = A("PL-TAG", "Tagliatelle", Ateliers.Longues);
+
+    public IReadOnlyList<FabLine> Lines { get; } = new[]
+    {
+        new FabLine("FCC1", "Ligne Couscous 1", Ateliers.Couscous, 1.15, 85, 12.0, 24, new[] { Moyen, Fin }),
+        new FabLine("FCC2", "Ligne Couscous 2", Ateliers.Couscous, 1.15, 85, 12.0, 24, new[] { Fin, Moyen }),
+        new FabLine("FCC3", "Ligne Couscous 3", Ateliers.Couscous, 1.05, 85, 12.0, 22, new[] { Moyen, Mesfouf }),
+        new FabLine("FCC4", "Ligne Couscous 4", Ateliers.Couscous, 0.95, 82, 12.0, 20, new[] { Gros, Moyen }),
+        new FabLine("FPC1", "Ligne Pâtes Courtes 1", Ateliers.Courtes, 1.25, 86, 12.5, 26, new[] { Penne, Torsades }),
+        new FabLine("FPC2", "Ligne Pâtes Courtes 2", Ateliers.Courtes, 1.25, 86, 12.5, 26, new[] { Coquillettes, Coude }),
+        new FabLine("FPL1", "Ligne Pâtes Longues 1", Ateliers.Longues, 1.05, 84, 12.5, 22, new[] { Spaghetti5, Spaghetti7 }),
+        new FabLine("FPL2", "Ligne Pâtes Longues 2", Ateliers.Longues, 1.05, 84, 12.5, 22, new[] { Spaghetti7, Tagliatelle }),
+    };
+
+    // Cause, weight, shortest and longest minutes.
+    private static readonly (string Code, int Weight, int Min, int Max)[] Causes =
+    {
+        ("REGLAGE", 24, 6, 16), ("NETT", 18, 10, 22), ("MATIERE", 12, 8, 20), ("FORMAT", 12, 15, 35), ("MECA", 12, 15, 50),
+        ("ELEC", 7, 10, 35), ("PNEU", 5, 8, 25), ("QUALITE", 10, 6, 14),
+    };
+    // Chances of a stop and pace of each line: CC3 and PL1 are the weak ones.
+    private static readonly Dictionary<string, (double Stops, double Pace)> Character = new()
+    {
+        ["FCC1"] = (1.0, .955), ["FCC2"] = (0.8, .965), ["FCC3"] = (2.1, .925), ["FCC4"] = (1.2, .94),
+        ["FPC1"] = (1.2, .95), ["FPC2"] = (0.9, .96), ["FPL1"] = (2.0, .92), ["FPL2"] = (1.1, .955),
+    };
+
+    private readonly object _gate = new();
+    private readonly Dictionary<(string, DateTime, int), FabPoste> _done = new();
+    private readonly Dictionary<(string, DateTime, int), SheetEntry> _sheets = new();
+    private readonly Dictionary<(string, DateTime), string> _causes = new();
+    private List<DemoAction>? _actions;
+
+    public DateTime Now => clock.GetLocalNow().DateTime;
+    public DateTime Today => Shifts.ProductionDate(Now);
+    public FabLine Line(string id) => Lines.First(l => l.Id == id);
+
+    // Same on every PC and after a restart (string.GetHashCode is not).
+    private static Random Rnd(string key)
+    {
+        var h = 2166136261u;
+        foreach (var ch in key)
+            h = (h ^ ch) * 16777619u;
+        return new Random((int)(h & 0x7FFFFFFF));
+    }
+
+    private static double Wave(string key, DateTime at, double hours)
+        => Math.Sin(at.Ticks / (double)TimeSpan.TicksPerHour / hours * 2 * Math.PI + Rnd(key).NextDouble() * 6.28);
+
+    // ---------- stops ----------
+
+    private List<(DateTime Start, DateTime End, string Code)> PosteStops(FabLine line, DateTime day, int shift)
+    {
+        var rnd = Rnd($"{line.Id}{day:yyyyMMdd}{shift}");
+        var start = Shifts.Start(day, shift);
+        var count = (int)Math.Floor(Character[line.Id].Stops + rnd.NextDouble() * 1.4);
+        var list = new List<(DateTime Start, DateTime End, string Code)>();
+        for (var i = 0; i < count; i++)
+        {
+            var draw = rnd.Next(Causes.Sum(c => c.Weight));
+            var cause = Causes.First(c => (draw -= c.Weight) < 0);
+            var at = start.AddMinutes(10 + 440.0 / count * i + rnd.Next(0, Math.Max(1, 440 / count - 55)));
+            list.Add((at, at.AddMinutes(rnd.Next(cause.Min, cause.Max + 1)), cause.Code));
+        }
+        return list;
+    }
+
+    // Latest first. from / to: production days, both included.
+    public IReadOnlyList<FabStop> Stops(DateTime from, DateTime to, string? lineId = null, int? shift = null, string? team = null)
+    {
+        var now = Now;
+        var list = new List<FabStop>();
+        for (var day = from.Date; day <= to.Date; day = day.AddDays(1))
+            foreach (var line in Lines.Where(l => lineId == null || l.Id == lineId))
+                foreach (var s in Shifts.All.Where(s => shift == null || s == shift))
+                {
+                    var on = Team(day, s);
+                    if (team != null && team != on)
+                        continue;
+                    foreach (var stop in PosteStops(line, day, s).Where(x => x.Start < now))
+                        list.Add(new FabStop(line.Id, line.Name, stop.Start, stop.End <= now ? stop.End : null, CauseOf(line, stop, now), on, s, day));
+                }
+        return list.OrderByDescending(s => s.Start).ToList();
+    }
+
+    // Older stops have their cause; the last ones wait for the chef d'équipe.
+    private string? CauseOf(FabLine line, (DateTime Start, DateTime End, string Code) stop, DateTime now)
+    {
+        lock (_gate)
+            if (_causes.TryGetValue((line.Id, stop.Start), out var given))
+                return given;
+        return stop.End < now.AddHours(-3) ? stop.Code : null;
+    }
+
+    public void Qualify(string lineId, DateTime start, string causeCode)
+    {
+        lock (_gate)
+            _causes[(lineId, start)] = causeCode;
+    }
+
+    // ---------- postes ----------
+
+    public string Team(DateTime day, int shift) => settings.TeamRotation.TeamOn(day, shift);
+
+    private static FabArticle ArticleOf(FabLine line, DateTime day)
+        => line.Articles[(int)((day.Date - new DateTime(2026, 1, 1)).TotalDays / 3 + line.Id[^1]) % line.Articles.Count];
+
+    private static string OrderNo(FabLine line, FabArticle article, DateTime day)
+        => $"OF-{line.Id[1..]}-{day:yyMM}{line.Articles.ToList().IndexOf(article) + 1:000}";
+
+    // Null: not started yet.
+    public FabPoste? Poste(string lineId, DateTime day, int shift)
+    {
+        var line = Line(lineId);
+        var now = Now;
+        var start = Shifts.Start(day.Date, shift);
+        if (start >= now)
+            return null;
+        var key = (lineId, day.Date, shift);
+        FabPoste? poste;
+        lock (_gate)
+            _done.TryGetValue(key, out poste);
+        if (poste == null)
+        {
+            var end = start.AddHours(8);
+            var until = end < now ? end : now;
+            var rnd = Rnd($"P{lineId}{day:yyyyMMdd}{shift}");
+            var stops = PosteStops(line, day.Date, shift).Where(s => s.Start < until).Sum(s => ((s.End < until ? s.End : until) - s.Start).TotalMinutes);
+            var open = (until - start).TotalMinutes;
+            var pace = Character[lineId].Pace + (rnd.NextDouble() - 0.5) * 0.05;
+            var tonnes = Math.Max(0, open - stops) / 60 * line.NominalTph * pace;
+            var wasteShare = 0.007 + rnd.NextDouble() * 0.007 + (lineId is "FPL1" or "FCC3" ? 0.005 : 0);
+            var article = ArticleOf(line, day);
+            poste = new FabPoste(line, day.Date, shift, Team(day, shift), article, OrderNo(line, article, day), open, stops, Math.Round(tonnes, 2),
+                Math.Round(tonnes * wasteShare * 1000), Math.Round(HumidityAt(line, start.AddMinutes(open / 2)), 1), FabSheetState.EnCours, null);
+            if (end < now)
+                lock (_gate)
+                    _done[key] = poste;
+        }
+        return WithSheet(poste, now);
+    }
+
+    // The sheet: typed for the last ended poste, validated for the older ones.
+    private FabPoste WithSheet(FabPoste p, DateTime now)
+    {
+        SheetEntry? entry;
+        lock (_gate)
+            _sheets.TryGetValue((p.Line.Id, p.ProductionDate, p.ShiftId), out entry);
+        if (entry != null)
+            return p with { Tonnes = entry.Tonnes, WasteKg = entry.WasteKg, Humidity = entry.Humidity, Comment = entry.Comment,
+                Sheet = entry.Validated ? FabSheetState.Validee : FabSheetState.AValider };
+        var ended = p.Start.AddHours(8);
+        return p with { Sheet = ended > now ? FabSheetState.EnCours : ended > now.AddHours(-8) ? FabSheetState.ASaisir
+            : ended > now.AddHours(-16) ? FabSheetState.AValider : FabSheetState.Validee };
+    }
+
+    public void SaveSheet(string lineId, DateTime day, int shift, double tonnes, double wasteKg, double humidity, string comment, string by, bool validated = false)
+    {
+        lock (_gate)
+            _sheets[(lineId, day.Date, shift)] = new SheetEntry(tonnes, wasteKg, humidity, comment, by, Now, validated);
+    }
+
+    public IReadOnlyList<FabPoste> Postes(DateTime from, DateTime to, string? lineId = null, string? atelier = null, int? shift = null, string? team = null)
+    {
+        var list = new List<FabPoste>();
+        for (var day = from.Date; day <= to.Date; day = day.AddDays(1))
+            foreach (var line in Lines.Where(l => (lineId == null || l.Id == lineId) && (atelier == null || l.Atelier == atelier)))
+                foreach (var s in Shifts.All.Where(s => shift == null || s == shift))
+                    if (Poste(line.Id, day, s) is { } p && (team == null || p.Team == team))
+                        list.Add(p);
+        return list;
+    }
+
+    // ---------- now ----------
+
+    private static double HumidityAt(FabLine line, DateTime at)
+        => line.HumidityMax - 0.25 + 0.13 * Wave("H" + line.Id, at, 9) + 0.08 * Wave("h" + line.Id, at, 2.3) + (line.Id is "FPL1" ? 0.16 : line.Id is "FCC3" ? 0.1 : 0);
+
+    private double RateAt(FabLine line, DateTime at)
+        => line.NominalTph * (Character[line.Id].Pace + 0.018 * Wave("R" + line.Id, at, 1.7) + 0.012 * Wave("r" + line.Id, at, 0.4));
+
+    public FabLive Live(string lineId)
+    {
+        var now = Now;
+        var (line, day, shift) = (Line(lineId), Today, Shifts.At(now));
+        var stops = Stops(day.AddDays(-1), day, lineId);
+        var current = stops.FirstOrDefault(s => s.End == null);
+        var since = current?.Start ?? stops.FirstOrDefault()?.End ?? Shifts.Start(day, shift);
+        return new FabLive(line, current == null, since, current, current == null ? RateAt(line, now) : 0, HumidityAt(line, now), Poste(lineId, day, shift)!);
+    }
+
+    // Pace and humidity, one point per step, null when stopped.
+    public IReadOnlyList<FabPoint> Series(string lineId, DateTime from, DateTime to, int stepMinutes = 5)
+    {
+        var line = Line(lineId);
+        var stops = Stops(Shifts.ProductionDate(from), Shifts.ProductionDate(to), lineId);
+        var list = new List<FabPoint>();
+        for (var at = from; at <= to && at <= Now; at = at.AddMinutes(stepMinutes))
+        {
+            var stopped = stops.Any(s => s.Start <= at && (s.End ?? DateTime.MaxValue) > at);
+            list.Add(new FabPoint(at, stopped ? 0 : Math.Round(RateAt(line, at), 3), stopped ? null : Math.Round(HumidityAt(line, at), 2)));
+        }
+        return list;
+    }
+
+    // ---------- Sage: orders, exports, local need ----------
+
+    private DateTime MonthStart => new(Today.Year, Today.Month, 1);
+    private int DaysInMonth => DateTime.DaysInMonth(Today.Year, Today.Month);
+
+    public IReadOnlyList<SageOrder> Orders()
+    {
+        var month = Postes(MonthStart, Today);
+        return month.GroupBy(p => p.OrderNo).Select(g =>
+        {
+            var p = g.First();
+            var rnd = Rnd("OF" + g.Key);
+            var made = g.Sum(x => x.Tonnes);
+            var projected = made / Math.Max(1, (Today - MonthStart).TotalDays + 1) * DaysInMonth;
+            var export = rnd.NextDouble() < 0.3;
+            return new SageOrder(g.Key, p.Article, p.Line.Id, p.Line.Name, export ? "Export" : "Local", export ? $"EXP-{rnd.Next(101, 109)}" : null,
+                Math.Ceiling(projected * (0.96 + rnd.NextDouble() * 0.2) / 10) * 10, made, g.Where(x => x.ProductionDate == Today).Sum(x => x.Tonnes),
+                MonthStart, MonthStart.AddDays(DaysInMonth - 1));
+        }).OrderBy(o => o.LineName).ThenBy(o => o.No).ToList();
+    }
+
+    public IReadOnlyList<ExportOrder> Exports()
+    {
+        var t = Today;
+        return new[]
+        {
+            new ExportOrder("EXP-101", "Client A", "Libye", Ateliers.Couscous, 420, 312, t.AddDays(6), null, 14),
+            new ExportOrder("EXP-102", "Client B", "Sénégal", Ateliers.Courtes, 260, 148, t.AddDays(18), null, 9),
+            new ExportOrder("EXP-103", "Client C", "Canada", Ateliers.Couscous, 25, 25, t.AddDays(-2), null, 0),
+            new ExportOrder("EXP-104", "Client D", "Bénin", Ateliers.Longues, 110, 74, t.AddDays(-1), null, 8),
+            new ExportOrder("EXP-105", "Client E", "Égypte", Ateliers.Courtes, 108, 91, t.AddDays(9), null, 6),
+            new ExportOrder("EXP-106", "Client F", "Togo", Ateliers.Couscous, 40, 40, t.AddDays(3), null, 0),
+            new ExportOrder("EXP-107", "Client A", "Libye", Ateliers.Couscous, 380, 0, t.AddDays(34), null, 0),
+            new ExportOrder("EXP-108", "Client G", "Sénégal", Ateliers.Couscous, 200, 60, null, "Suspendue : attente de paiement", 0),
+        };
+    }
+
+    public IReadOnlyList<LocalNeed> Needs()
+        => Postes(MonthStart, Today).GroupBy(p => p.Article).Select(g =>
+        {
+            var made = g.Sum(p => p.Tonnes) * 0.8;
+            var projected = made / Math.Max(1, (Today - MonthStart).TotalDays + 1) * DaysInMonth;
+            return new LocalNeed(g.Key, Math.Round(projected * (0.88 + Rnd("N" + g.Key.Code).NextDouble() * 0.3) / 5) * 5, made);
+        }).OrderByDescending(n => n.NeedT).ToList();
+
+    public IReadOnlyList<MonthForecast> Forecasts()
+        => Ateliers.All.Select(atelier =>
+        {
+            var lines = Lines.Where(l => l.Atelier == atelier).ToList();
+            var month = Postes(MonthStart, Today, atelier: atelier);
+            var whole = Postes(Today.AddDays(-7), Today.AddDays(-1), atelier: atelier);
+            var done = month.Sum(p => p.Tonnes);
+            var recent = whole.Sum(p => p.Tonnes) / 7;
+            var elapsed = Math.Max(0.3, (Now - Shifts.Start(MonthStart, 1)).TotalDays);
+            var pace = done / elapsed;
+            var target = lines.Sum(l => l.DayTargetT) * DaysInMonth;
+            // Whole days after this one, at least the one going on.
+            var left = Math.Max(1, DaysInMonth - Today.Day);
+            var (low, high) = (Math.Min(recent, pace), Math.Max(recent, pace) * 1.03);
+            var remaining = Math.Max(0, target - done);
+            return new MonthForecast(atelier, target, done, remaining, left, remaining / left, recent, done + low * left, done + (low + high) / 2 * left, done + high * left);
+        }).ToList();
+
+    // ---------- plant day ----------
+
+    public SiteDay Day(DateTime date)
+    {
+        var rnd = Rnd($"S{date:yyyyMMdd}");
+        var made = Postes(date, date).Sum(p => p.Tonnes);
+        var planned = 46;
+        return new SiteDay(date.Date, 0, rnd.NextDouble() < 0.2 ? 1 : 0, 94 + rnd.Next(0, 5), Math.Round(made * (1.009 + rnd.NextDouble() * 0.008), 1),
+            Math.Round(made * (0.009 + rnd.NextDouble() * 0.006), 1), rnd.NextDouble() < 0.15 ? 1.2 : 0, Math.Round(46.5 + rnd.NextDouble() * 4.5, 1),
+            Math.Round(89 + rnd.NextDouble() * 7, 0), planned - rnd.Next(0, 5), planned, 85 + rnd.Next(0, 16), Math.Round(4 + rnd.NextDouble() * 4, 1),
+            Math.Round(3.5 + rnd.NextDouble() * 5, 1), rnd.Next(0, 3));
+    }
+
+    // ---------- actions ----------
+
+    public IReadOnlyList<DemoAction> Actions()
+    {
+        lock (_gate)
+            return Seeded().OrderBy(a => a.Done).ThenBy(a => a.Due).ToList();
+    }
+
+    public DemoAction AddAction(string origin, string text, string owner, DateTime due)
+    {
+        lock (_gate)
+        {
+            var action = new DemoAction { Id = Seeded().Max(a => a.Id) + 1, Opened = Today, Origin = origin, Text = text, Owner = owner, Due = due };
+            Seeded().Add(action);
+            return action;
+        }
+    }
+
+    public void SetDone(int id, bool done)
+    {
+        lock (_gate)
+            if (Seeded().FirstOrDefault(a => a.Id == id) is { } a)
+                (a.Done, a.DoneAt) = (done, done ? Now : null);
+    }
+
+    private List<DemoAction> Seeded()
+    {
+        var t = Today;
+        return _actions ??= new()
+        {
+            new() { Id = 1, Opened = t.AddDays(-4), Origin = "Arrêts · Ligne Couscous 3", Text = "Recalibrer le débit d'eau et nettoyer la grille du rouleur", Owner = "Chef d'équipe", Due = t.AddDays(-1), Discussed = 3 },
+            new() { Id = 2, Opened = t.AddDays(-2), Origin = "Humidité · Ligne Pâtes Longues 1", Text = "Contrôler la vanne de régulation vapeur du pré-séchoir", Owner = "Maintenance", Due = t, Discussed = 1 },
+            new() { Id = 3, Opened = t.AddDays(-1), Origin = "Commande EXP-104", Text = "Fixer une nouvelle date de livraison avec le client", Owner = "Planning", Due = t.AddDays(1), Discussed = 1 },
+            new() { Id = 4, Opened = t.AddDays(-6), Origin = "Déchets · Ligne Pâtes Longues 1", Text = "Régler la coupe et contrôler la casse en sortie de séchoir", Owner = "Production", Due = t.AddDays(-2), Done = true, DoneAt = t.AddDays(-2), Discussed = 2 },
+        };
+    }
+}

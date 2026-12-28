@@ -39,6 +39,13 @@ public static class Icons
         ["sources"] = "<path d='M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8z'/>",
         ["audit"] = "<path d='M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'/>",
         ["parametres"] = "<path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/>",
+        // preview of the next phase (demonstration site)
+        ["fabrication"] = "<path d='M3 21V9l6 4V9l6 4V5h6v16z'/><path d='M8 17h.01M12 17h.01M16 17h.01'/>",
+        ["fab-arrets"] = "<path d='M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z'/><path d='M12 7v6M12 16.5h.01'/>",
+        ["fab-fiche"] = "<rect x='4' y='3' width='16' height='18' rx='2'/><path d='M8 8h8M8 12h8M8 16h5'/>",
+        ["daily"] = "<circle cx='12' cy='13' r='8'/><path d='M12 9v4l3 2M9 2h6'/>",
+        ["objectif-mois"] = "<path d='M4 21V4'/><path d='M4 5h13l-2 4 2 4H4'/>",
+        ["commandes"] = "<path d='M6 2h9l5 5v15H6z'/><path d='M14 2v6h6M9 13h7M9 17h7'/>",
         // header
         ["pointage"] = "<rect x='4' y='3' width='16' height='18' rx='2'/><path d='M9 3v3h6V3'/><path d='m8.5 13 2.5 2.5 4.5-5'/>",
         ["personnel"] = "<circle cx='9' cy='7' r='4'/><path d='M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2'/><path d='M16 3.1a4 4 0 0 1 0 7.8M21 21v-2a4 4 0 0 0-3-3.9'/>",
