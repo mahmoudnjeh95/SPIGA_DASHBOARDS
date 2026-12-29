@@ -295,9 +295,9 @@ class Application:
         if self.demo:
             users.append(("resp.fab", "Responsable Fabrication", [("resp-fabrication", "", "", None, None)], {}))
             users.append(("resp.cond", "Responsable Conditionnement", [("resp-conditionnement", "", "", None, None)], {}))
-            for n in range(1, 5):               # FabTeams.All (FabricationPeople.cs)
-                users.append((f"fab.{n}", f"Chef de fabrication {n}", [("chef-fabrication", f"Brigade {n}", "", None, None)], {}))
-                users.append((f"ligne.{n}", f"Chef de ligne {n}", [("conducteur-fabrication", f"Brigade {n}", "", None, None)], {}))
+            for n in "ABCD":                    # FabTeams.All (FabricationPeople.cs)
+                users.append((f"fab.{n.lower()}", f"Chef de fabrication {n}", [("chef-fabrication", f"Equipe {n}", "", None, None)], {}))
+                users.append((f"ligne.{n.lower()}", f"Chef de ligne {n}", [("conducteur-fabrication", f"Equipe {n}", "", None, None)], {}))
         for i, (login, name, given, columns) in enumerate(users):
             at = first + timedelta(minutes=5 * i)
             signed = None if login in ("nouveau", "inactif") else now - timedelta(hours=1 + i * 1.7)

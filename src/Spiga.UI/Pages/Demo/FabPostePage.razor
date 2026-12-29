@@ -4,7 +4,7 @@
 @inject DemoMode Demo
 @inject FabricationDemo Fab
 
-@* The home of the fabrication: what the brigade on duty has to do now, in the
+@* The home of the fabrication: what the team on duty has to do now, in the
    order it has to be done. *@
 @if (Demo.Enabled)
 {
@@ -25,7 +25,7 @@
         <div class="notice info">
             <b>@Actor.Team n'est pas en poste.</b>
             Prochain poste : @_next.Day.ToString("dddd d MMMM", Fmt.French), @Shifts.Label(_next.Shift).ToLower(Fmt.French), à @Shifts.Start(_next.Day, _next.Shift).ToString("HH:mm").
-            Il reste ci-dessous ce que votre brigade n'a pas terminé.
+            Il reste ci-dessous ce que votre équipe n'a pas terminé.
         </div>
     }
 
@@ -87,7 +87,7 @@
                 <div class="card-head"><h2>Fiches à envoyer <small>@Plural.Of(_sheets.Count, "poste terminé", "postes terminés")</small></h2></div>
                 @if (_sheets.Count == 0)
                 {
-                    <p class="empty">Toutes les fiches de la brigade sont envoyées.</p>
+                    <p class="empty">Toutes les fiches de l'équipe sont envoyées.</p>
                 }
                 @foreach (var p in _sheets.Take(6))
                 {
@@ -116,7 +116,7 @@
             {
                 <section class="card">
                     <div class="card-head">
-                        <h2>La brigade <small>@_people.Count(p => p.Working) présents sur @_people.Count</small></h2>
+                        <h2>L'équipe <small>@_people.Count(p => p.Working) présents sur @_people.Count</small></h2>
                         @if (Session.Can(Modules.FabPresences, AppAction.Voir) || Session.Can(Perm.FabPointer))
                         {
                             <a class="link" href="fabrication/presences">Présences</a>
@@ -138,7 +138,7 @@
                     <div class="card-head"><h2>Consignes</h2></div>
                     <p class="fab-note"><small>De @_before</small>@(_noteBefore.Length > 0 ? _noteBefore : "Rien de signalé.")</p>
                     <div class="f">
-                        <label for="fab-note">Pour la brigade suivante</label>
+                        <label for="fab-note">Pour l'équipe suivante</label>
                         <textarea id="fab-note" rows="2" maxlength="400" value="@_note" @onchange="NoteAsync" placeholder="Ce qu'elle doit savoir en arrivant"></textarea>
                     </div>
                 </section>
@@ -161,7 +161,7 @@
     private IReadOnlyList<FabAttendance> _people = Array.Empty<FabAttendance>();
     private IReadOnlyList<(FabTask Task, bool Done)> _tasks = Array.Empty<(FabTask, bool)>();
 
-    // Without a brigade of its own (responsable), the one on duty.
+    // Without a team of its own (responsable), the one on duty.
     private bool Working => Actor.Team == null || Actor.Team == _onDuty;
 
     private static string SheetHref(FabPoste p) => $"fabrication/fiche?jour={p.ProductionDate:yyyy-MM-dd}&ligne={p.Line.Id}&poste={p.ShiftId}";

@@ -190,12 +190,12 @@ public static class PermissionCatalog
         View(Modules.Parametres); Add(Modules.Parametres, "administrer", "Modifier les paramètres du poste", "Connexion base, écran TV, cadences");
 
         View(Modules.Fabrication, "Consulter lignes, arrêts et fiches");
-        Add(Modules.Fabrication, "qualifier", "Donner la cause des arrêts de fabrication", "Un compte rattaché à une brigade : ses postes seulement");
+        Add(Modules.Fabrication, "qualifier", "Donner la cause des arrêts de fabrication", "Un compte rattaché à une équipe : ses postes seulement");
         Add(Modules.Fabrication, "saisir", "Saisir la fiche de fabrication", "Tonnage, humidité, déchets ; liste des tâches du poste");
         Add(Modules.Fabrication, "valider", "Valider les fiches d'autrui", "Jamais sa propre saisie");
-        Add(Modules.Fabrication, "equipes", "Couvrir plusieurs brigades", "Responsable de fabrication");
-        View(Modules.FabPresences, "Consulter les présences des brigades");
-        Add(Modules.FabPresences, "saisir", "Pointer sa brigade", "Sans lien avec le pointage du conditionnement");
+        Add(Modules.Fabrication, "equipes", "Couvrir plusieurs équipes", "Responsable de fabrication");
+        View(Modules.FabPresences, "Consulter les présences de fabrication");
+        Add(Modules.FabPresences, "saisir", "Pointer son équipe de fabrication", "Sans lien avec le pointage du conditionnement");
         View(Modules.SemiFini, "Voir ce que la fabrication prépare");
         View(Modules.Pilotage, "Les deux ateliers et le Daily");
         Add(Modules.Pilotage, "actions", "Créer et clore les actions du Daily");

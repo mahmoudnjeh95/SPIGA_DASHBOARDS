@@ -81,9 +81,9 @@ public static class ModuleCatalog
         new ModuleInfo(Modules.Sources, "Sources de données", "Administration", "Connexions aux systèmes de l'usine."),
         new ModuleInfo(Modules.Audit, "Journal d'audit", "Administration", "Traçabilité des actions."),
         new ModuleInfo(Modules.Parametres, "Paramètres", "Administration", "Paramètres du poste et de l'affichage TV."),
-        new ModuleInfo(Modules.Fabrication, "Fabrication", "Fabrication", "Lignes, arrêts et fiches des brigades de fabrication.", DemoOnly: true),
-        new ModuleInfo(Modules.FabPresences, "Présences de fabrication", "Fabrication", "Présents, absents et remplaçants des brigades. Donnée personnelle.", DemoOnly: true),
-        new ModuleInfo(Modules.SemiFini, "Semi-fini à conditionner", "Conditionnement", "Stock des silos, produit des lignes et programme à venir, en lecture. Ni brigades, ni présences.", DemoOnly: true),
+        new ModuleInfo(Modules.Fabrication, "Fabrication", "Fabrication", "Lignes, arrêts et fiches des équipes de fabrication.", DemoOnly: true),
+        new ModuleInfo(Modules.FabPresences, "Présences de fabrication", "Fabrication", "Présents, absents et remplaçants des équipes de fabrication. Donnée personnelle.", DemoOnly: true),
+        new ModuleInfo(Modules.SemiFini, "Semi-fini à conditionner", "Conditionnement", "Stock des silos, produit des lignes et programme à venir, en lecture. Ni équipes, ni présences.", DemoOnly: true),
         new ModuleInfo(Modules.Pilotage, "Pilotage de l'usine", "Usine", "Les deux ateliers côte à côte, Daily, objectif du mois, commandes.", DemoOnly: true),
     };
 
@@ -106,7 +106,7 @@ public static class ModuleCatalog
         new NavItem("fabrication", "Lignes de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/lignes", true, DemoOnly: true),
         new NavItem("fab-arrets", "Arrêts de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/arrets", true, DemoOnly: true),
         new NavItem("fab-fiche", "Fiche de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/fiche", true, DemoOnly: true),
-        new NavItem("fab-presences", "Présences des brigades", FabricationGroup, Modules.FabPresences, "fabrication/presences", true, DemoOnly: true),
+        new NavItem("fab-presences", "Présences de fabrication", FabricationGroup, Modules.FabPresences, "fabrication/presences", true, DemoOnly: true),
 
         new NavItem("a-conditionner", "À conditionner", ConditionnementGroup, Modules.SemiFini, "conditionnement/a-venir", true, DemoOnly: true),
         new NavItem("conditionnement", "Conditionnement", "Production", Modules.Conditionnement, "production/conditionnement", true),

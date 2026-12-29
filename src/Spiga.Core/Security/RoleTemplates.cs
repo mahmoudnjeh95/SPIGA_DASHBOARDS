@@ -76,13 +76,13 @@ public static class RoleTemplates
     // Read by database/seed_application.py like the list above.
     public static readonly IReadOnlyList<Template> Demo = WithOpening(new Template[]
     {
-        new("resp-fabrication", "Responsable fabrication", "Toutes les lignes et brigades de fabrication : fiches, arrêts, présences, Daily.",
+        new("resp-fabrication", "Responsable fabrication", "Toutes les lignes et équipes de fabrication : fiches, arrêts, présences, Daily.",
             new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabEquipes, Perm.FabPointer, Perm.View(Modules.Pilotage), Perm.PilotageActions, Perm.PilotageObjectifs },
             new[] { "chef-fabrication", "conducteur-fabrication" }),
-        new("chef-fabrication", "Chef de fabrication", "Sa brigade : présences, arrêts à qualifier, fiches à valider, tâches du poste.",
+        new("chef-fabrication", "Chef de fabrication", "Son équipe de fabrication : présences, arrêts à qualifier, fiches à valider, tâches du poste.",
             new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabPointer },
             Array.Empty<string>()),
-        new("conducteur-fabrication", "Chef de ligne fabrication", "Les postes de sa brigade : saisie de la fiche, cause des arrêts.",
+        new("conducteur-fabrication", "Chef de ligne fabrication", "Les postes de son équipe : saisie de la fiche, cause des arrêts.",
             new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir },
             Array.Empty<string>()),
 

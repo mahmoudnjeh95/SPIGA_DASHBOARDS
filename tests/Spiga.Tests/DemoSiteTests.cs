@@ -65,12 +65,12 @@ public sealed class DemoSiteTests : IDisposable
 
     // Whatever the moment, the operator offered is at work.
     [Theory]
-    [InlineData("Equipe B", "Brigade 3", "b", "3")]
-    [InlineData("Equipe D", "Brigade 1", "d", "1")]
-    [InlineData("", "", "a", "1")]
-    public void Accounts_are_of_the_teams_on_duty(string team, string brigade, string letter, string number)
-        => Assert.Equal(["direction", "prod", "maint", "qualite", "resp.fab", "fab." + number, "ligne." + number, "resp.cond", "chef." + letter, "oper." + letter],
-            DemoMode.Accounts(team, brigade).Select(a => a.Login));
+    [InlineData("Equipe B", "Equipe C", "b", "c")]
+    [InlineData("Equipe D", "Equipe D", "d", "d")]
+    [InlineData("", "", "a", "a")]
+    public void Accounts_are_of_the_teams_on_duty(string packing, string making, string letter, string maker)
+        => Assert.Equal(["direction", "prod", "maint", "qualite", "resp.fab", "fab." + maker, "ligne." + maker, "resp.cond", "chef." + letter, "oper." + letter],
+            DemoMode.Accounts(packing, making).Select(a => a.Login));
 
     // ---------- the data that move ----------
 

@@ -24,7 +24,7 @@ public static class Shop
     // Said beside the name, for who does not know the word.
     public static string Says(string shop) => shop switch
     {
-        Fab => "semoule → semi-fini · presses, rouleurs, séchoirs · Brigades 1 à 4",
+        Fab => "semoule → semi-fini · presses, rouleurs, séchoirs · Équipes A à D",
         Cond => "semi-fini → produit fini · peseuses, ensacheuses · Équipes A à D",
         _ => "les deux ateliers côte à côte, chacun avec ses équipes",
     };

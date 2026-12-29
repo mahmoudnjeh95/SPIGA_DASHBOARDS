@@ -53,14 +53,14 @@
         <div class="f">
             @if (Actor.Team is { } own)
             {
-                <span>Votre brigade</span>
-                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Les chiffres ne comptent que les postes de votre brigade">@own</span>
+                <span>Votre équipe</span>
+                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Les chiffres ne comptent que les postes de votre équipe">@own</span>
             }
             else
             {
-                <label for="fab-team">Brigade</label>
+                <label for="fab-team">Équipe</label>
                 <select id="fab-team" value="@(_team ?? "")" @onchange="e => SetAsync(() => _team = e.Value as string is { Length: > 0 } t ? t : null)">
-                    <option value="">Toutes les brigades</option>
+                    <option value="">Toutes les équipes</option>
                     @foreach (var t in FabTeams.All)
                     {
                         <option value="@t">@t</option>
@@ -87,7 +87,7 @@
 
     @if (_postes.Count == 0)
     {
-        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre brigade ({resting}) sur cette période : l'état des lignes reste visible." : "Aucun poste ne correspond à ces filtres pour l'instant.")</div>
+        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre équipe ({resting}) sur cette période : l'état des lignes reste visible." : "Aucun poste ne correspond à ces filtres pour l'instant.")</div>
     }
 
     <div class="fab-grid">

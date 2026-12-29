@@ -236,12 +236,12 @@ public sealed class FabricationDemo(TimeProvider clock)
     }
 
     // Every change is checked here, whatever the screen shows: the right, held
-    // for the brigade that worked the poste.
+    // for the team that worked the poste.
     private static void Demand(Actor actor, string permission, string? team = null)
     {
         actor.Demand(permission);
         if (team != null && !actor.AllowsTeam(permission, team))
-            throw new AccessDeniedException($"Ce poste est celui de {team} : vous ne modifiez que les postes de {actor.Team ?? "votre brigade"}.");
+            throw new AccessDeniedException($"Ce poste est celui de {team} : vous ne modifiez que les postes de {actor.Team ?? "votre équipe"}.");
     }
 
     // causeCode null: takes back the cause just given.
@@ -256,7 +256,8 @@ public sealed class FabricationDemo(TimeProvider clock)
 
     // ---------- postes ----------
 
-    // The brigades of the fabrication: not the teams of the conditionnement.
+    // The teams of the fabrication: same letters and rotation as the
+    // conditionnement, other people.
     public string Team(DateTime day, int shift) => FabTeams.On(day, shift);
 
     // Another product every three days, not on every line the same day.
@@ -354,12 +355,12 @@ public sealed class FabricationDemo(TimeProvider clock)
     private readonly HashSet<(DateTime, int, string)> _tasks = new();
     private readonly HashSet<(DateTime, int)> _presenceDone = new();
 
-    // The brigade of a poste, post by post. Typed on the screen, else made up:
+    // The team of a poste, post by post. Typed on the screen, else made up:
     // the same for everyone.
     public IReadOnlyList<FabAttendance> Attendance(DateTime day, int shift)
     {
         var team = Team(day, shift);
-        // Those of the brigade that rests replace, on the same function.
+        // Those of the team that rests replace, on the same function.
         var resting = FabTeams.All.First(t => Shifts.All.All(s => Team(day, s) != t));
         var list = new List<FabAttendance>();
         foreach (var person in FabPeople.Of(team))
@@ -434,7 +435,7 @@ public sealed class FabricationDemo(TimeProvider clock)
             _ = done ? _tasks.Add((day.Date, shift, key)) : _tasks.Remove((day.Date, shift, key));
     }
 
-    // The word left for the brigade that takes over.
+    // The word left for the team that takes over.
     private readonly Dictionary<(DateTime, int), string> _notes = new();
 
     public string Note(DateTime day, int shift)

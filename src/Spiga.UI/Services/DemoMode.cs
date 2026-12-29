@@ -12,12 +12,12 @@ public sealed record DemoMode(bool Enabled)
     public const string Password = "Admin2026secure";
 
     // One account by role, by atelier. The chefs are the ones on duty: another
-    // team's would open « Mon poste » on nothing. team: the one of the
-    // conditionnement ("Equipe B"); brigade: the one of the fabrication ("Brigade 3").
-    public static IReadOnlyList<(string Group, string Login, string Label)> Accounts(string team, string brigade)
+    // team's would open « Mon poste » on nothing. packing: the
+    // team of the conditionnement ("Equipe B"); making: the one of the fabrication.
+    public static IReadOnlyList<(string Group, string Login, string Label)> Accounts(string packing, string making)
     {
-        var letter = team.Length > 0 && char.ToUpperInvariant(team[^1]) is >= 'A' and <= 'D' ? char.ToUpperInvariant(team[^1]) : 'A';
-        var number = brigade.Length > 0 && brigade[^1] is >= '1' and <= '4' ? brigade[^1] : '1';
+        static char Letter(string team) => team.Length > 0 && char.ToUpperInvariant(team[^1]) is >= 'A' and <= 'D' and var c ? c : 'A';
+        var (letter, maker) = (Letter(packing), Letter(making));
         const string usine = ModuleCatalog.UsineGroup, fab = ModuleCatalog.FabricationGroup, cond = ModuleCatalog.ConditionnementGroup;
         return
         [
@@ -26,8 +26,8 @@ public sealed record DemoMode(bool Enabled)
             (usine, "maint", "Maintenance"),
             (usine, "qualite", "Qualité"),
             (fab, "resp.fab", "Responsable fabrication"),
-            (fab, $"fab.{number}", $"Chef de fabrication · Brigade {number}"),
-            (fab, $"ligne.{number}", $"Chef de ligne · Brigade {number}"),
+            (fab, $"fab.{char.ToLowerInvariant(maker)}", $"Chef de fabrication · Équipe {maker}"),
+            (fab, $"ligne.{char.ToLowerInvariant(maker)}", $"Chef de ligne · Équipe {maker}"),
             (cond, "resp.cond", "Responsable conditionnement"),
             (cond, $"chef.{char.ToLowerInvariant(letter)}", $"Chef d'équipe · Équipe {letter}"),
             (cond, $"oper.{char.ToLowerInvariant(letter)}", $"Opérateur · Équipe {letter}"),

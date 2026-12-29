@@ -49,7 +49,7 @@
                                 <td>
                                     @if (p == null || !Mine(p))
                                     {
-                                        <span class="fab-cell none" title="@(p == null ? "Pas encore commencé" : "Poste d'une autre brigade")">—</span>
+                                        <span class="fab-cell none" title="@(p == null ? "Pas encore commencé" : "Poste d'une autre équipe")">—</span>
                                     }
                                     else
                                     {
@@ -127,7 +127,7 @@
                     <dl class="fab-auto">
                         <div><dt>Date</dt><dd>@poste.ProductionDate.ToString("ddd d MMM", Fmt.French)</dd></div>
                         <div><dt>Poste</dt><dd>@Shifts.Label(poste.ShiftId) <small>@Shifts.Hours(poste.ShiftId)</small></dd></div>
-                        <div><dt>Brigade</dt><dd>@poste.Team</dd></div>
+                        <div><dt>Équipe</dt><dd>@poste.Team</dd></div>
                         <div><dt>Produit</dt><dd>@poste.Article.Name</dd></div>
                         <div><dt>OF Sage</dt><dd>@poste.OrderNo</dd></div>
                         <div><dt>Temps ouvert</dt><dd>@FabText.Minutes(poste.OpenMinutes)</dd></div>

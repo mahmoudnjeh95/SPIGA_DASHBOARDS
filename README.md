@@ -70,7 +70,7 @@ Its menu keeps the two ateliers apart (`ModuleCatalog.DemoNavigation`), each wit
 its own people, stops and attendance:
 
 - **Fabrication** (semolina to semi-finished): simulated lines (`FabricationDemo`),
-  Brigades 1 to 4, `F_` stop causes, sheets and attendance of their own;
+  people of their own in teams A to D (same rotation), `F_` stop causes, sheets and attendance of their own;
 - **Conditionnement** (semi-finished to finished product): the screens of the live
   site, Equipes A to D; `conditionnement/a-venir` shows its manager what the
   fabrication prepares, read only;

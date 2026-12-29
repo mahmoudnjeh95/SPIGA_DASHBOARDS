@@ -1,4 +1,5 @@
 using Spiga.Core.Security;
+using Spiga.Core.Plant;
 using Spiga.UI.Demo;
 using SpigaDashboards.App.Models;
 using SpigaDashboards.App.Services;
@@ -74,11 +75,15 @@ public class FabricationDemoTests
     }
 
     [Fact]
-    public void Brigades_cover_every_poste_and_are_not_the_teams_of_the_conditionnement()
+    public void Teams_follow_the_rotation_of_the_conditionnement_with_other_people()
     {
         for (var day = Now.Date; day < Now.Date.AddDays(16); day = day.AddDays(1))
-            Assert.Equal(3, new[] { 1, 2, 3 }.Select(s => FabTeams.On(day, s)).Distinct().Count());
-        Assert.DoesNotContain(FabTeams.All, t => t.StartsWith("Equipe", StringComparison.OrdinalIgnoreCase));
+            {
+            var teams = Shifts.All.Select(s => FabTeams.On(day, s)).ToList();
+            Assert.Equal(Shifts.All.Select(s => new AppSettings().TeamRotation.TeamOn(day, s)), teams);
+            Assert.Equal(3, teams.Intersect(FabTeams.All).Count());
+        }
+        Assert.All(FabPeople.All, p => Assert.StartsWith("F-", p.Matricule));
         foreach (var team in FabTeams.All)
         {
             var next = FabTeams.Next(team, Now);
@@ -95,17 +100,17 @@ public class FabricationDemoTests
     }
 
     [Fact]
-    public void Only_the_brigade_of_the_poste_writes_on_it()
+    public void Only_the_team_of_the_poste_writes_on_it()
     {
         var demo = new FabricationDemo(new At(Now));
         var stop = demo.Stops(demo.Today.AddDays(-1), demo.Today).First();
         var cause = FabCauses.For(demo.Line(stop.LineId).Atelier).First().Code;
         var other = FabTeams.All.First(t => t != stop.Team);
-        foreach (var refused in new[] { Someone("operateur", "Equipe A"), Someone("chef-equipe", "Equipe A"), Someone("resp-conditionnement"), Someone("direction"), Someone("chef-fabrication", other) })
+        foreach (var refused in new[] { Someone("operateur", stop.Team), Someone("chef-equipe", stop.Team), Someone("resp-conditionnement"), Someone("direction"), Someone("chef-fabrication", other) })
             Assert.Throws<AccessDeniedException>(() => demo.Qualify(refused, stop, cause));
         demo.Qualify(Someone("conducteur-fabrication", stop.Team), stop, cause);
         demo.Qualify(Someone("resp-maintenance"), stop, cause);
-        Assert.Throws<AccessDeniedException>(() => demo.SetPresence(Someone("chef-equipe", "Equipe A"), demo.Today, 1, "F-101", FabPresence.Absent));
+        Assert.Throws<AccessDeniedException>(() => demo.SetPresence(Someone("chef-equipe", demo.Team(demo.Today, 1)), demo.Today, 1, "F-101", FabPresence.Absent));
         Assert.Throws<AccessDeniedException>(() => demo.AddAction(Someone("operateur", "Equipe A"), "Daily", "x", "y", demo.Today));
         Assert.Throws<AccessDeniedException>(() => demo.AddAction(Someone("direction"), "Daily", "x", "y", demo.Today));
     }

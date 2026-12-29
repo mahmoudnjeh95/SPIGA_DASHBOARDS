@@ -4,7 +4,7 @@
 @inject DemoMode Demo
 @inject FabricationDemo Fab
 
-@* The brigades of the fabrication: their own list, apart from the pointage of
+@* The teams of the fabrication: their own list, apart from the pointage of
    the conditionnement. *@
 @if (Demo.Enabled)
 {
@@ -13,7 +13,7 @@
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>Présences de fabrication</h1>
-            <p>Brigades 1 à 4 seulement. Les équipes A à D sont pointées au conditionnement.</p>
+            <p>Personnel de fabrication seulement. Celui du conditionnement est pointé à part.</p>
         </div>
     </div>
 
@@ -42,7 +42,7 @@
     <div class="row">
         <KpiTile Label="Présents" Value="@($"{_people.Count(p => p.Working)} / {_people.Count}")" Css="@(_people.All(p => p.Working) ? "ok" : "warn")" Sub="@Team" />
         <KpiTile Label="Retards" Value="@_people.Count(p => p.State == FabPresence.Retard).ToString()" Sub="@FabText.Minutes(_people.Sum(p => p.LateMinutes))" />
-        <KpiTile Label="Absents et congés" Value="@_people.Count(p => !p.Working).ToString()" Sub="@($"{_people.Count(p => p.Replacement != null)} remplacés par la brigade au repos")" />
+        <KpiTile Label="Absents et congés" Value="@_people.Count(p => !p.Working).ToString()" Sub="@($"{Plural.Of(_people.Count(p => p.Replacement != null), "remplacé")} par l'équipe au repos")" />
     </div>
 
     <section class="card">

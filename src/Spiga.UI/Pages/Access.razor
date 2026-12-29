@@ -371,7 +371,7 @@
                                         <label for="@($"a{index}-team")">Équipe</label>
                                         <select id="@($"a{index}-team")" @bind="a.Team" disabled="@(!editable)" @attributes="@(Mark($"a{index}.team", $"a{index}-team"))">
                                             <option value="" disabled="@(!FormCoversTeams)">Toutes les équipes@(FormCoversTeams ? "" : " (responsables)")</option>
-                                            @foreach (var t in Demo.Enabled ? Plant.Teams.Concat(Spiga.UI.Demo.FabTeams.All) : Plant.Teams)
+                                            @foreach (var t in Plant.Teams)
                                             {
                                                 <option value="@t">@t</option>
                                             }

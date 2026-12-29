@@ -112,7 +112,7 @@
         foreach (var l in postes.GroupBy(p => p.Line).Select(g => (Line: g.Key, Kpi: FabKpi.Of(g))).Where(x => x.Kpi.Trs < x.Line.TrsTarget * .93).OrderBy(x => x.Kpi.Trs - x.Line.TrsTarget))
             points.Add(("warn", $"{l.Line.Name} : TRS {Fmt.Pct(l.Kpi.Trs)}", $"sa cible : {Fmt.TargetPct(l.Line.TrsTarget)}"));
         if (stops.Count(s => s.CauseCode == null) is > 0 and var open)
-            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par la brigade"));
+            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par l'équipe"));
 
         return new Side(Shop.Fab, $"{lives.Count(l => l.Running)} lignes sur {lives.Count} en marche", lives.All(l => l.Running),
             FabTeams.On(Fab.Today, Shifts.At(now)), kpi.Trs, trsTarget,

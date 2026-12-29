@@ -56,14 +56,14 @@
         <div class="f">
             @if (Actor.Team is { } mine)
             {
-                <span>Votre brigade</span>
-                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Seuls les arrêts de votre brigade sont listés">@mine</span>
+                <span>Votre équipe</span>
+                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Seuls les arrêts de votre équipe sont listés">@mine</span>
             }
             else
             {
-                <label for="fab-stops-team">Brigade</label>
+                <label for="fab-stops-team">Équipe</label>
                 <select id="fab-stops-team" value="@(_team ?? "")" @onchange="e => SetAsync(() => _team = Text(e))">
-                    <option value="">Toutes les brigades</option>
+                    <option value="">Toutes les équipes</option>
                     @foreach (var t in FabTeams.All)
                     {
                         <option value="@t">@t</option>
@@ -86,7 +86,7 @@
     {
         <section class="card">
             <div class="card-head">
-                <h2>À qualifier <small>@(CanQualify ? "touchez la cause, c'est enregistré" : "la cause est donnée par la brigade")</small></h2>
+                <h2>À qualifier <small>@(CanQualify ? "touchez la cause, c'est enregistré" : "la cause est donnée par l'équipe")</small></h2>
                 @if (_toQualify.Count > Shown)
                 {
                     <button type="button" class="link" @onclick="() => _all = !_all">@(_all ? "Réduire" : $"Voir les {_toQualify.Count}")</button>
@@ -205,7 +205,7 @@
             new GridColumn<FabStop>("Durée", s => FabText.Minutes(s.MinutesAt(_readAt)), s => s.MinutesAt(_readAt), css: "nowrap", filter: false),
             new GridColumn<FabStop>("Cause", s => s.Cause, cell: CauseCell),
             new GridColumn<FabStop>("Poste", s => Shifts.Label(s.ShiftId), s => s.ShiftId, css: "n"),
-            new GridColumn<FabStop>("Brigade", s => s.Team, css: "n"),
+            new GridColumn<FabStop>("Équipe", s => s.Team, css: "n"),
         };
         return Demo.Enabled && Session.Can(Modules.Fabrication, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
     }

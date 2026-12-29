@@ -383,7 +383,7 @@
             var (day, shift) = (Shifts.ProductionDate(now), Shifts.At(now));
             var team = Spiga.UI.Demo.FabTeams.On(day, shift);
             var mine = Session.Actor?.Team;
-            yield return (Shop.Fab, $"{team} · {Shifts.Label(shift)}{(mine != null && mine != team ? $" · votre brigade ({mine}) hors poste" : "")}");
+            yield return (Shop.Fab, $"{team} · {Shifts.Label(shift)}{(mine != null && mine != team ? $" · votre équipe ({mine}) hors poste" : "")}");
         }
         if (cond && CurrentShop != Shop.Fab)
             yield return (Shop.Cond, _shift.Replace(" - Poste ", " · "));

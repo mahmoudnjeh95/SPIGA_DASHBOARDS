@@ -3,24 +3,19 @@ using SpigaDashboards.App.Models;
 
 namespace Spiga.UI.Demo;
 
-// The people of the fabrication (demonstration only): brigades of their own,
-// with their own rotation. Nothing here is read from the teams, the rotation
-// or the pointage of the conditionnement, and no name is real.
+// The people of the fabrication (demonstration only). Teams A to D on the same
+// rotation as the conditionnement, but other people: nothing here is read from
+// the staff or the pointage of the conditionnement, and no name is real.
 public static class FabTeams
 {
-    public static readonly IReadOnlyList<string> All = new[] { "Brigade 1", "Brigade 2", "Brigade 3", "Brigade 4" };
+    public static readonly IReadOnlyList<string> All = new[] { "Equipe A", "Equipe B", "Equipe C", "Equipe D" };
 
-    private static readonly DateTime Anchor = new(2026, 11, 1);
+    private static readonly TeamRotationSettings Rotation = new();
 
-    // Two Matin, two Après-midi, two Nuit, two days of rest; each brigade two
-    // days behind the one before. Every poste has one, every day.
-    public static string On(DateTime day, int shift)
-    {
-        var pair = (int)Math.Floor((day.Date - Anchor).TotalDays / 2);
-        return All[(((shift - 1 - pair) % 4) + 4) % 4];
-    }
+    // The rotation of the site. Every poste has a team, every day.
+    public static string On(DateTime day, int shift) => Rotation.TeamOn(day, shift);
 
-    // The next poste the brigade works from now (the one going on included).
+    // The next poste the team works from now (the one going on included).
     public static (DateTime Day, int Shift) Next(string team, DateTime now)
     {
         for (var day = Shifts.ProductionDate(now); ; day = day.AddDays(1))
@@ -103,7 +98,7 @@ public static class FabTasks
     public static readonly IReadOnlyList<FabTask> All = new FabTask[]
     {
         new("releve", "Début", "Relève : lignes, arrêts ouverts, niveau des silos"),
-        new("presence", "Début", "Pointer la brigade et placer les remplaçants", "fabrication/presences", true),
+        new("presence", "Début", "Pointer l'équipe et placer les remplaçants", "fabrication/presences", true),
         new("of", "Début", "Vérifier l'OF, le produit, le moule ou le calibre"),
         new("silos", "Début", "Vérifier la semoule et la place dans les silos semi-fini"),
         new("humidite", "Pendant", "Contrôler l'humidité en sortie de séchoir chaque heure"),
