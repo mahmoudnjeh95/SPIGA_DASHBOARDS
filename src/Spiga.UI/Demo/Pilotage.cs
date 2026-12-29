@@ -32,7 +32,7 @@ public static class Pilotage
         => value < bad ? PilotLevel.Rouge : value < good ? PilotLevel.Orange : PilotLevel.Vert;
 
     // Tonnage against its target: green, orange, red.
-    public static PilotLevel OfTarget(double percent) => Below(percent, 100, 90);
+    public static PilotLevel OfTarget(double percent) => Below(Math.Round(percent), 100, 90);
 
     public static PilotLevel OfTrs(double? trs, double target) => trs is { } t ? Below(t, target, target * 0.93) : PilotLevel.Vert;
 
@@ -68,8 +68,11 @@ public static class Pilotage
         return Math.Max(0.05, (Shifts.Start(next, 1) - fab.Now).TotalDays);
     }
 
+    // The three families together: the fabrication, not the whole plant.
+    public const string Whole = "Fabrication";
+
     // The forecasts with the rest of the day going on counted (they leave it
-    // out, which asks too much of the last days of the month), then the plant.
+    // out, which asks too much of the last days of the month), then their total.
     public static IReadOnlyList<MonthForecast> Month(FabricationDemo fab)
     {
         var left = DaysLeft(fab);
@@ -85,7 +88,7 @@ public static class Pilotage
                 LowT = f.DoneT + low * left, CentralT = f.DoneT + (low + high) / 2 * left, HighT = f.DoneT + high * left,
             };
         }).ToList();
-        list.Add(new MonthForecast("Usine", list.Sum(f => f.TargetT), list.Sum(f => f.DoneT), list.Sum(f => f.RemainingT), list[0].DaysLeft,
+        list.Add(new MonthForecast(Whole, list.Sum(f => f.TargetT), list.Sum(f => f.DoneT), list.Sum(f => f.RemainingT), list[0].DaysLeft,
             list.Sum(f => f.RequiredTpd), list.Sum(f => f.RecentTpd), list.Sum(f => f.LowT), list.Sum(f => f.CentralT), list.Sum(f => f.HighT)));
         return list;
     }

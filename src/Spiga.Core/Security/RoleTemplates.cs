@@ -71,6 +71,37 @@ public static class RoleTemplates
             Array.Empty<string>()),
     });
 
+    // Demonstration site only, never offered on the live one: the roles of the
+    // fabrication, then what the roles above receive in addition (same code).
+    // Read by database/seed_application.py like the list above.
+    public static readonly IReadOnlyList<Template> Demo = WithOpening(new Template[]
+    {
+        new("resp-fabrication", "Responsable fabrication", "Toutes les lignes et brigades de fabrication : fiches, arrêts, présences, Daily.",
+            new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabEquipes, Perm.FabPointer, Perm.View(Modules.Pilotage), Perm.PilotageActions, Perm.PilotageObjectifs },
+            new[] { "chef-fabrication", "conducteur-fabrication" }),
+        new("chef-fabrication", "Chef de fabrication", "Sa brigade : présences, arrêts à qualifier, fiches à valider, tâches du poste.",
+            new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabPointer },
+            Array.Empty<string>()),
+        new("conducteur-fabrication", "Chef de ligne fabrication", "Les postes de sa brigade : saisie de la fiche, cause des arrêts.",
+            new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir },
+            Array.Empty<string>()),
+
+        new("resp-conditionnement", "Responsable conditionnement", "Machines, équipes A à D, arrêts et déchets du conditionnement ; voit ce que la fabrication lui prépare, en lecture.",
+            Views(Modules.VueEnsemble, Modules.Conditionnement, Modules.Rendement, Modules.Silos, Modules.Dechets, Modules.Maintenance, Modules.Rh, Modules.SemiFini)
+            .Concat(new[] { Perm.EquipesMultiples, Perm.TableauDetaille, Perm.QualifierArrets, Perm.PlanifierArrets, Perm.CibleChoisir, "conditionnement:exporter", "maintenance:exporter", "dechets:exporter",
+                Perm.DechetsSaisir, Perm.DechetsProduit, Perm.DechetsAutresPostes, Perm.DechetsValider, Perm.DechetsCorriger, Perm.DechetsAutrui, Perm.PointageVoir, Perm.PointageSaisir, Perm.PointageCorriger, Perm.HeuresSupVoir, Perm.Polyvalence })
+            .ToArray(),
+            new[] { "chef-equipe", "operateur" }),
+
+        new("direction", "", "", new[] { Perm.View(Modules.SemiFini), Perm.View(Modules.Fabrication), Perm.View(Modules.Pilotage), Perm.PilotageObjectifs }, Array.Empty<string>()),
+        new("resp-production", "", "",
+            new[] { Perm.View(Modules.SemiFini), Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabEquipes, Perm.FabPointer, Perm.View(Modules.Pilotage), Perm.PilotageActions, Perm.PilotageObjectifs },
+            Array.Empty<string>()),
+        new("resp-maintenance", "", "", new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.View(Modules.Pilotage), Perm.PilotageActions }, Array.Empty<string>()),
+        new("resp-qualite", "", "", new[] { Perm.View(Modules.Fabrication), Perm.View(Modules.Pilotage) }, Array.Empty<string>()),
+        new("resp-rh", "", "", new[] { Perm.View(Modules.FabPresences) }, Array.Empty<string>()),
+    });
+
     // Every template but the screens opens the application; those with the
     // detailed dashboard open SPIGA Dashboard too.
     private static Template[] WithOpening(Template[] templates)

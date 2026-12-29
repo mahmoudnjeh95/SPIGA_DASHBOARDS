@@ -27,10 +27,19 @@ public static class Modules
     public const string Sources = "sources";
     public const string Audit = "audit";
     public const string Parametres = "parametres";
+
+    // Demonstration site only (ModuleInfo.DemoOnly): the fabrication has its
+    // own people, and none of the rights of the conditionnement.
+    public const string Fabrication = "fabrication";
+    public const string FabPresences = "fab-presences";
+    public const string Pilotage = "pilotage";
+    // What the fabrication sends to the conditionnement, for its planning.
+    public const string SemiFini = "semi-fini";
 }
 
 // A module groups permissions (PermissionCatalog) and screens (Navigation).
-public sealed record ModuleInfo(string Key, string Label, string Domain, string Description);
+// DemoOnly: its rights are offered on the demonstration site only.
+public sealed record ModuleInfo(string Key, string Label, string Domain, string Description, bool DemoOnly = false);
 
 // One entry of the navigation rail. Ready = the screen exists in this
 // version; the others open a page that says what the screen will hold.
@@ -72,6 +81,10 @@ public static class ModuleCatalog
         new ModuleInfo(Modules.Sources, "Sources de données", "Administration", "Connexions aux systèmes de l'usine."),
         new ModuleInfo(Modules.Audit, "Journal d'audit", "Administration", "Traçabilité des actions."),
         new ModuleInfo(Modules.Parametres, "Paramètres", "Administration", "Paramètres du poste et de l'affichage TV."),
+        new ModuleInfo(Modules.Fabrication, "Fabrication", "Fabrication", "Lignes, arrêts et fiches des brigades de fabrication.", DemoOnly: true),
+        new ModuleInfo(Modules.FabPresences, "Présences de fabrication", "Fabrication", "Présents, absents et remplaçants des brigades. Donnée personnelle.", DemoOnly: true),
+        new ModuleInfo(Modules.SemiFini, "Semi-fini à conditionner", "Conditionnement", "Stock des silos, produit des lignes et programme à venir, en lecture. Ni brigades, ni présences.", DemoOnly: true),
+        new ModuleInfo(Modules.Pilotage, "Pilotage de l'usine", "Usine", "Les deux ateliers côte à côte, Daily, objectif du mois, commandes.", DemoOnly: true),
     };
 
     public static ModuleInfo? Find(string key) => All.FirstOrDefault(m => m.Key == key);
@@ -84,13 +97,18 @@ public static class ModuleCatalog
             Permission: Perm.TableauDetaille),
         new NavItem("poste", "Mon poste", null, Modules.SaisieDechets, "poste", true, Permission: Perm.DechetsSaisir),
 
-        new NavItem("fabrication", "Lignes de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/lignes", true, DemoOnly: true),
-        new NavItem("fab-arrets", "Arrêts de fabrication", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/arrets", true, DemoOnly: true),
-        new NavItem("fab-fiche", "Fiche de poste", "Fabrication (aperçu)", Modules.Conditionnement, "fabrication/fiche", true, DemoOnly: true),
-        new NavItem("daily", "Daily 30 min", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/daily", true, DemoOnly: true),
-        new NavItem("objectif-mois", "Objectif du mois", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/mois", true, DemoOnly: true),
-        new NavItem("commandes", "OF et commandes (Sage)", "Pilotage (aperçu)", Modules.Conditionnement, "pilotage/commandes", true, DemoOnly: true),
+        new NavItem("ateliers", "Les deux ateliers", UsineGroup, Modules.Pilotage, "pilotage/ateliers", true, DemoOnly: true),
+        new NavItem("daily", "Daily 30 min", UsineGroup, Modules.Pilotage, "pilotage/daily", true, DemoOnly: true),
+        new NavItem("objectif-mois", "Objectif du mois", UsineGroup, Modules.Pilotage, "pilotage/mois", true, Permission: Perm.PilotageObjectifs, DemoOnly: true),
+        new NavItem("commandes", "OF et commandes (Sage)", UsineGroup, Modules.Pilotage, "pilotage/commandes", true, Permission: Perm.PilotageObjectifs, DemoOnly: true),
 
+        new NavItem("fab-poste", "Mon poste fabrication", FabricationGroup, Modules.Fabrication, "fabrication/poste", true, Permission: Perm.FabSaisir, DemoOnly: true),
+        new NavItem("fabrication", "Lignes de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/lignes", true, DemoOnly: true),
+        new NavItem("fab-arrets", "Arrêts de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/arrets", true, DemoOnly: true),
+        new NavItem("fab-fiche", "Fiche de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/fiche", true, DemoOnly: true),
+        new NavItem("fab-presences", "Présences des brigades", FabricationGroup, Modules.FabPresences, "fabrication/presences", true, DemoOnly: true),
+
+        new NavItem("a-conditionner", "À conditionner", ConditionnementGroup, Modules.SemiFini, "conditionnement/a-venir", true, DemoOnly: true),
         new NavItem("conditionnement", "Conditionnement", "Production", Modules.Conditionnement, "production/conditionnement", true),
         // One entry for waste: dashboard, emballage, produit and à valider are its tabs.
         new NavItem("dechets", "Déchets", "Production", Modules.Dechets, "production/dechets", true,
@@ -145,6 +163,48 @@ public static class ModuleCatalog
         new NavItem("sources", "Sources de données", "Administration", Modules.Sources, "admin/sources", true),
         new NavItem("audit", "Journal d'audit", "Administration", Modules.Audit, "admin/audit", true),
     };
+
+    public const string UsineGroup = "Usine", FabricationGroup = "Fabrication", ConditionnementGroup = "Conditionnement",
+        ConditionnementStopsGroup = "Conditionnement · Arrêts", ConditionnementTeamsGroup = "Conditionnement · Équipes";
+
+    // The menu of the demonstration: one part per atelier, and what is of the
+    // conditionnement says so. The live site keeps Navigation as it is.
+    private static readonly Dictionary<string, (string Group, string Label)> DemoNames = new()
+    {
+        ["vue-ensemble"] = (ConditionnementGroup, "Vue d'ensemble"),
+        ["tableau"] = (ConditionnementGroup, "Tableau de bord"),
+        ["poste"] = (ConditionnementGroup, "Mon poste conditionnement"),
+        ["conditionnement"] = (ConditionnementGroup, "Machines"),
+        ["dechets"] = (ConditionnementGroup, "Déchets"),
+        ["arrets"] = (ConditionnementStopsGroup, "Arrêts des machines"),
+        ["qualification"] = (ConditionnementStopsGroup, "Qualification des arrêts"),
+        ["statistiques-arrets"] = (ConditionnementStopsGroup, "Statistiques des arrêts"),
+        ["planification"] = (ConditionnementStopsGroup, "Planification des arrêts"),
+        ["pointage"] = (ConditionnementTeamsGroup, "Pointage"),
+        ["heures-sup"] = (ConditionnementTeamsGroup, "Heures supplémentaires"),
+        ["absences"] = (ConditionnementTeamsGroup, "Absences et retards"),
+        ["calendrier"] = (ConditionnementTeamsGroup, "Calendrier des présences"),
+        ["polyvalence"] = (ConditionnementTeamsGroup, "Polyvalence et performance"),
+        ["rendement"] = (UsineGroup, "Rendement matière"),
+        ["silos"] = (UsineGroup, "Silos"),
+        ["maintenance"] = (UsineGroup, "Indicateurs de maintenance"),
+        ["couts"] = (UsineGroup, "Pièces et consommables"),
+        ["humidite"] = (UsineGroup, "Humidité"),
+        ["energie"] = (UsineGroup, "Électricité et vapeur"),
+    };
+
+    // Its address on the demonstration, where "/" opens the home of the role.
+    public const string DemoOverview = "production/vue-ensemble";
+
+    public static readonly IReadOnlyList<NavItem> DemoNavigation = Navigation
+        .Select(n => DemoNames.TryGetValue(n.Key, out var d) ? n with { Group = d.Group, Label = d.Label, Route = n.Key == "vue-ensemble" ? DemoOverview : n.Route } : n)
+        .OrderBy(n => Array.IndexOf(new[] { UsineGroup, FabricationGroup, ConditionnementGroup, ConditionnementStopsGroup, ConditionnementTeamsGroup }, n.Group) is var i && i < 0 ? 99 : i)
+        .ToList();
+
+    public static IReadOnlyList<NavItem> Menu(bool demo) => demo ? DemoNavigation : Navigation;
+
+    // The modules whose rights are offered.
+    public static IEnumerable<ModuleInfo> Offered(bool demo) => All.Where(m => demo || !m.DemoOnly);
 
     public static NavItem? FindNav(string key) => Navigation.FirstOrDefault(n => n.Key == key);
 }

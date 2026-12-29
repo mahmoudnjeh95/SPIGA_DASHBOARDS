@@ -49,9 +49,15 @@
         {
             <div class="demo-accounts" role="group" aria-label="Comptes de démonstration">
                 <span>Ouvrir la démonstration comme</span>
-                @foreach (var (login, label) in DemoMode.Accounts(Teams.GetCurrentTeam(DateTime.Now)))
+                @foreach (var atelier in DemoMode.Accounts(Teams.GetCurrentTeam(DateTime.Now), Spiga.UI.Demo.FabTeams.On(Shifts.ProductionDate(DateTime.Now), Shifts.At(DateTime.Now))).GroupBy(a => a.Group))
                 {
-                    <button type="button" class="bar" disabled="@(_busy || _greeting != null)" @onclick="() => OpenAsync(login)">@label</button>
+                    <div class="demo-shop" data-shop="@Shop.Key(atelier.Key)">
+                        <b>@Icons.Svg(Shop.Icon(Shop.Key(atelier.Key)))@atelier.Key</b>
+                        @foreach (var (_, login, label) in atelier)
+                        {
+                            <button type="button" class="bar" disabled="@(_busy || _greeting != null)" @onclick="() => OpenAsync(login)">@label</button>
+                        }
+                    </div>
                 }
             </div>
         }

@@ -7,9 +7,9 @@
 
 @* Preview of the next phase: the 30-minute daily review, ready when
    the meeting starts. Simulated lines (FabricationDemo). *@
-@if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
+@if (!Demo.Enabled || !Session.Can(Modules.Pilotage, AppAction.Voir))
 {
-    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Cet aperçu est réservé au site de démonstration.</p></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Réservé aux rôles qui pilotent l'usine, sur le site de démonstration.</p></div>
 }
 else if (_v is { } v)
 {
@@ -17,10 +17,10 @@ else if (_v is { } v)
     <div class="head">
         <div>
             <span class="pre">Pilotage</span><h1>Daily 30 min</h1>
-            <p>Revue du @Long(v.Day) · les trois postes</p>
+            <p>Revue du @Long(v.Day) · les trois postes · chiffres de la fabrication ; le conditionnement est dans <a class="link" href="pilotage/ateliers">Les deux ateliers</a></p>
         </div>
         <div class="pl-day">
-            <span class="chip acc">Aperçu · lignes simulées</span>
+            <span class="chip acc">Fabrication · lignes simulées</span>
             <button type="button" class="bar small" @onclick="() => Show(v.Day.AddDays(-1))" aria-label="Jour précédent">‹</button>
             <button type="button" class="bar small" @onclick="() => Show(Yesterday)" disabled="@(v.Day == Yesterday)">Hier</button>
             <button type="button" class="bar small" @onclick="() => Show(v.Day.AddDays(1))" disabled="@(v.Day >= Yesterday)" aria-label="Jour suivant">›</button>
@@ -58,7 +58,10 @@ else if (_v is { } v)
                     <span class="dot @Pilotage.Class(p.Level)" title="@Pilotage.Word(p.Level)"></span>
                     <div><b>@p.Title</b><small>@light · @p.Detail</small></div>
                     <PilotageSource Kind="p.Source" />
-                    <button type="button" class="bar small" @onclick="() => OpenAction(p.Title)">Créer une action</button>
+                    @if (MayAct)
+                    {
+                        <button type="button" class="bar small" @onclick="() => OpenAction(p.Title)">Créer une action</button>
+                    }
                 </div>
             }
         </div>
@@ -67,7 +70,7 @@ else if (_v is { } v)
     <div class="row" id="pl-hier" @ref="_lines">
         <section class="card" style="flex:7 1 720px">
             <div class="card-head">
-                <h2>Résultats par ligne <small>06 h à 06 h, trois postes</small></h2>
+                <h2>Fabrication : résultats par ligne <small>06 h à 06 h, trois postes</small></h2>
                 <span class="pl-legend">Tonnage et déchets <PilotageSource Kind="PilotSource.Fiche" /> TRS et arrêts <PilotageSource Kind="PilotSource.Automatique" /></span>
             </div>
             <div class="scroll">
@@ -90,7 +93,7 @@ else if (_v is { } v)
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td>Usine</td>
+                            <td>Total fabrication</td>
                             <td class="r">@Fmt.Num(v.Total.Tonnes, 1)&nbsp;t</td>
                             <td class="r @Pilotage.Class(Pilotage.OfTarget(v.TotalPercent))">@Fmt.Pct(v.TotalPercent, 0)</td>
                             <td class="r">@Fmt.Pct(v.Total.Trs)</td>
@@ -105,15 +108,15 @@ else if (_v is { } v)
         </section>
         <div class="pl-col" style="flex:4 1 380px">
             <section class="card">
-                <div class="card-head"><h2>De la semoule au produit fini <small>simulé</small></h2></div>
+                <div class="card-head"><h2>De la semoule au semi-fini <small>simulé</small></h2></div>
                 <div class="pl-flow">
                     <div><small>Semoule</small><b>@T(v.Site.SemolinaT)</b><PilotageSource Kind="PilotSource.Jour" /></div>
                     <span class="loss"><b>−@T(v.Site.SemolinaT - v.Total.Tonnes)</b><small>@Fmt.SharePct((v.Site.SemolinaT - v.Total.Tonnes) / v.Site.SemolinaT * 100)</small></span>
-                    <div><small>Fabriqué</small><b>@T(v.Total.Tonnes)</b><PilotageSource Kind="PilotSource.Fiche" /></div>
+                    <div><small>Fabriqué brut</small><b>@T(v.Total.Tonnes)</b><PilotageSource Kind="PilotSource.Fiche" /></div>
                     <span class="loss"><b>−@T(v.Total.WasteKg / 1000)</b><small>@Fmt.SharePct(v.Total.WastePercent)</small></span>
-                    <div><small>Bon à emballer</small><b>@T(v.Total.Tonnes - v.Total.WasteKg / 1000)</b><PilotageSource Kind="PilotSource.Automatique" /></div>
+                    <div><small>Semi-fini vers silos</small><b>@T(v.Total.NetT)</b><PilotageSource Kind="PilotSource.Fiche" /></div>
                 </div>
-                <p class="nd">Dernière étape, le conditionné : déjà pesé sac par sac, voir <a class="link" href="production/conditionnement">Conditionnement</a>.</p>
+                <p class="nd">Première perte : évaporation au séchage et pertes ; seconde : déchets. La suite, le produit fini, est au conditionnement : <a class="link" href="pilotage/ateliers">Les deux ateliers</a>.</p>
             </section>
             <section class="card">
                 <SpigaChart Title="Tonnage et cible par ligne" Key="pl-daily-lines" Height="238" Labels="v.Rows.Select(r => Short(r.Line.Name)).ToList()"
@@ -157,14 +160,17 @@ else if (_v is { } v)
     <section class="card" id="pl-actions" @ref="_todo">
         <div class="card-head">
             <h2>Actions <small>@Plural.Of(v.Actions.Count(a => !a.Done), "ouverte") · @v.Actions.Count(IsLate) en retard</small></h2>
-            <button type="button" class="bar acc" @onclick="@(() => OpenAction(""))">Nouvelle action</button>
+            @if (MayAct)
+            {
+                <button type="button" class="bar acc" @onclick="@(() => OpenAction(""))">Nouvelle action</button>
+            }
         </div>
         <div class="pl-acts">
             @foreach (var a in v.Actions)
             {
                 <div class="pl-act @(a.Done ? "done" : IsLate(a) ? "late" : "")" @key="a.Id">
-                    <label class="tick"><input type="checkbox" checked="@a.Done" @onchange="() => SetDone(a)" aria-label="@($"Action faite : {a.Text}")" /></label>
-                    <div class="tx"><b>@a.Text</b><small>@a.Origin</small></div>
+                    <label class="tick"><input type="checkbox" checked="@a.Done" disabled="@(!MayAct)" @onchange="() => SetDone(a)" aria-label="@($"Action faite : {a.Text}")" /></label>
+                    <div class="tx"><b>@a.Text</b><small>@a.Origin@(a.By.Length > 0 ? " · créée par " + a.By : "")</small></div>
                     <span class="who">@a.Owner</span>
                     <span class="due">@(a.Done ? "faite le " + (a.DoneAt ?? Now).ToString("dd/MM") : a.Due.Date == Fab.Today ? "aujourd'hui" : a.Due.ToString("dd/MM"))</span>
                     <span class="st">
@@ -181,7 +187,7 @@ else if (_v is { } v)
                             <span class="chip ok">Faite</span>
                         }
                     </span>
-                    <button type="button" class="bar small" disabled="@a.Done" title="Reparlée aujourd'hui sans être faite : à la troisième fois, escalade" @onclick="() => Again(a)">Rediscutée (@a.Discussed)</button>
+                    <button type="button" class="bar small" disabled="@(a.Done || !MayAct)" title="Reparlée aujourd'hui sans être faite : à la troisième fois, escalade" @onclick="() => Again(a)">Rediscutée (@a.Discussed)</button>
                 </div>
             }
         </div>
@@ -195,7 +201,7 @@ else if (_v is { } v)
                     <div class="f"><label for="pl-a-text">Que faut-il faire ?</label><textarea id="pl-a-text" rows="2" autofocus @bind="e.Text" @bind:event="oninput"></textarea></div>
                     <div class="f"><label for="pl-a-origin">Origine</label><input id="pl-a-origin" @bind="e.Origin" /></div>
                     <div class="f"><label for="pl-a-owner">Responsable</label><input id="pl-a-owner" list="pl-owners" @bind="e.Owner" @bind:event="oninput" />
-                        <datalist id="pl-owners"><option value="Chef d'équipe" /><option value="Maintenance" /><option value="Planning" /><option value="Production" /><option value="Qualité" /></datalist></div>
+                        <datalist id="pl-owners"><option value="Chef de fabrication" /><option value="Chef de conditionnement" /><option value="Maintenance" /><option value="Planning" /><option value="Production" /><option value="Qualité" /></datalist></div>
                     <div class="f"><label for="pl-a-due">Échéance</label><input id="pl-a-due" type="date" @bind="e.Due" /></div>
                 </div>
             }
@@ -223,6 +229,7 @@ else if (_v is { } v)
     private View? _v;
     private DemoAction? _edit;
 
+    private bool MayAct => Session.Can(Perm.PilotageActions);
     private DateTime Yesterday => Fab.Today.AddDays(-1);
 
     protected override void OnInitialized()
@@ -273,14 +280,14 @@ else if (_v is { } v)
                     $"reste {T(e.RemainingT)}, prévue le {e.Due:dd/MM}", PilotSource.Sage));
 
         if (Pilotage.OfTarget(percent) is not PilotLevel.Vert and var level)
-            output.Add(new(level, $"Usine à {Fmt.Pct(percent, 0)} de la cible du jour", $"{T(rows.Sum(r => r.Kpi.Tonnes))} pour {T(rows.Sum(r => r.Line.DayTargetT))}", PilotSource.Automatique));
+            output.Add(new(level, $"Fabrication à {Fmt.Pct(percent, 0)} de la cible du jour", $"{T(rows.Sum(r => r.Kpi.Tonnes))} pour {T(rows.Sum(r => r.Line.DayTargetT))}", PilotSource.Automatique));
         foreach (var r in rows)
             if (Pilotage.OfTrs(r.Kpi.Trs, r.Line.TrsTarget) is not PilotLevel.Vert and var trs)
                 output.Add(new(trs, $"{r.Line.Name} : TRS {Fmt.Pct(r.Kpi.Trs)}",
                     $"cible {Fmt.TargetPct(r.Line.TrsTarget)} · {Fmt.Num(r.Kpi.StopMinutes)} min d'arrêt{(r.Cause is { } c ? ", surtout : " + c.Cause.ToLower(Fmt.French) : "")}", PilotSource.Automatique));
 
         var present = s.Present * 100.0 / s.Planned;
-        Add(staff, Pilotage.Below(present, 95, 85), $"Effectif à {Fmt.Pct(present, 0)}", $"{s.Present} présents sur {s.Planned} prévus", PilotSource.Automatique);
+        Add(staff, Pilotage.Below(present, 95, 85), $"Effectif fabrication à {Fmt.Pct(present, 0)}", $"{s.Present} présents sur {s.Planned} prévus", PilotSource.Automatique);
         Add(staff, Pilotage.Below(s.SemolinaDays, 5, 3), $"Semoule : {Fmt.Num(s.SemolinaDays, 1)} jours de couverture", "alerte sous 5 jours", PilotSource.Jour);
         Add(staff, Pilotage.Below(s.PackagingDays, 5, 3), $"Emballages : {Fmt.Num(s.PackagingDays, 1)} jours de couverture", "alerte sous 5 jours", PilotSource.Jour);
         Add(staff, Pilotage.Below(s.Preventive, 90, 70), $"Préventif réalisé à {Fmt.Pct(s.Preventive, 0)}", "cible 90 %", PilotSource.Automatique);
@@ -288,7 +295,7 @@ else if (_v is { } v)
         return new PilotLight[]
         {
             new("Sécurité", "acces", safety), new("Qualité", "check", quality), new("Livraison", "commandes", delivery),
-            new("Productivité", "statistiques-arrets", output), new("Équipe et appro", "absences", staff),
+            new("Productivité", "statistiques-arrets", output), new("Effectif et appro", "absences", staff),
         };
     }
 
@@ -308,7 +315,9 @@ else if (_v is { } v)
     {
         if (_edit is not { } e || _v == null)
             return;
-        Fab.AddAction(string.IsNullOrWhiteSpace(e.Origin) ? "Daily" : e.Origin.Trim(), e.Text.Trim(), e.Owner.Trim(), e.Due);
+        if (!MayAct)
+            return;
+        Fab.AddAction(Actor, string.IsNullOrWhiteSpace(e.Origin) ? "Daily" : e.Origin.Trim(), e.Text.Trim(), e.Owner.Trim(), e.Due);
         _edit = null;
         _v.Actions = Fab.Actions();
         Info = "Action ajoutée.";
@@ -316,11 +325,17 @@ else if (_v is { } v)
 
     private void SetDone(DemoAction a)
     {
-        Fab.SetDone(a.Id, !a.Done);
+        if (!MayAct)
+            return;
+        Fab.SetDone(Actor, a.Id, !a.Done);
         _v!.Actions = Fab.Actions();
     }
 
-    private static void Again(DemoAction a) => a.Discussed++;
+    private void Again(DemoAction a)
+    {
+        if (MayAct)
+            Fab.Discuss(Actor, a.Id);
+    }
 
     // ---------- text ----------
 

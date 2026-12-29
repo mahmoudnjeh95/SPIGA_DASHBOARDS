@@ -1,0 +1,116 @@
+@page "/fabrication/presences"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+
+@* The brigades of the fabrication: their own list, apart from the pointage of
+   the conditionnement. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<RequireAccess Module="@Modules.FabPresences">
+    <div class="head">
+        <div>
+            <span class="pre">Fabrication</span><h1>Présences de fabrication</h1>
+            <p>Brigades 1 à 4 seulement. Les équipes A à D sont pointées au conditionnement.</p>
+        </div>
+    </div>
+
+    <div class="filters">
+        <div class="f">
+            <span>Journée</span>
+            <div class="fab-day">
+                <button type="button" class="icon-btn" aria-label="Jour précédent" disabled="@(_day <= Fab.Today.AddDays(-30))" @onclick="() => Go(_day.AddDays(-1), _shift)">‹</button>
+                <span><b>@_day.ToString("ddd d MMM", Fmt.French)</b></span>
+                <button type="button" class="icon-btn" aria-label="Jour suivant" disabled="@(_day >= Fab.Today)" @onclick="() => Go(_day.AddDays(1), _shift)">›</button>
+            </div>
+        </div>
+        <div class="f">
+            <span>Poste</span>
+            <div class="segs" role="group" aria-label="Poste">
+                @foreach (var s in Shifts.All)
+                {
+                    <button type="button" class="seg @(_shift == s ? "on" : "")" aria-pressed="@(_shift == s)" disabled="@(Shifts.Start(_day, s) > Now)" @onclick="() => Go(_day, s)">@Shifts.Label(s) · @Fab.Team(_day, s)</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    <Flash Error="@Error" Info="@Info" />
+
+    <div class="row">
+        <KpiTile Label="Présents" Value="@($"{_people.Count(p => p.Working)} / {_people.Count}")" Css="@(_people.All(p => p.Working) ? "ok" : "warn")" Sub="@Team" />
+        <KpiTile Label="Retards" Value="@_people.Count(p => p.State == FabPresence.Retard).ToString()" Sub="@FabText.Minutes(_people.Sum(p => p.LateMinutes))" />
+        <KpiTile Label="Absents et congés" Value="@_people.Count(p => !p.Working).ToString()" Sub="@($"{_people.Count(p => p.Replacement != null)} remplacés par la brigade au repos")" />
+    </div>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>@Team <small>@Shifts.Label(_shift) · @_day.ToString("dd/MM")</small></h2>
+            <span class="chip @(Fab.PresenceDone(_day, _shift) ? "ok" : "warn")">@(Fab.PresenceDone(_day, _shift) ? "Validée" : "À valider")</span>
+        </div>
+        @if (!MayType && Session.Can(Perm.FabPointer))
+        {
+            <p class="nd">Vous pointez seulement @Actor.Team : cette feuille est en lecture.</p>
+        }
+        @foreach (var a in _people)
+        {
+            <div class="fab-who" @key="a.Person.Matricule">
+                <span><b>@a.Person.Function@(a.Person.Atelier == FabPeople.Plant ? "" : " · " + a.Person.Atelier)</b><small>@a.Person.Name@(a.Replacement is { } r ? $" · remplacé par {r.Name} ({r.Team})" : "")@(a.LateMinutes > 0 ? $" · {a.LateMinutes} min de retard" : "")</small></span>
+                @if (MayType)
+                {
+                    <div class="segs" role="group" aria-label="@($"Présence de {a.Person.Name}")">
+                        @foreach (var state in Enum.GetValues<FabPresence>())
+                        {
+                            <button type="button" class="seg @(a.State == state ? "on" : "")" aria-pressed="@(a.State == state)" @onclick="() => SetAsync(a, state)">@FabText.PresenceWord(state)</button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <span class="chip @FabText.PresenceCss(a.State)">@FabText.PresenceWord(a.State)</span>
+                }
+            </div>
+        }
+        @if (MayType && !Fab.PresenceDone(_day, _shift))
+        {
+            <div class="fab-send"><button type="button" class="bar acc big" @onclick="ValidateAsync">Valider la feuille de @Team</button></div>
+        }
+    </section>
+</RequireAccess>
+}
+
+@code {
+    private DateTime _day;
+    private int _shift;
+    private IReadOnlyList<FabAttendance> _people = Array.Empty<FabAttendance>();
+
+    private string Team => Fab.Team(_day, _shift);
+    private bool MayType => Session.Can(Perm.FabPointer) && Actor.AllowsTeam(Perm.FabPointer, Team);
+
+    protected override void OnInitialized()
+    {
+        if (Demo.Enabled)
+            Go(Fab.Today, Shifts.At(Now));
+    }
+
+    private void Go(DateTime day, int shift)
+    {
+        // Back on today from a poste that has not begun: the one going on.
+        if (Shifts.Start(day, shift) > Now)
+            shift = Shifts.At(Now);
+        (_day, _shift, _people) = (day, shift, Fab.Attendance(day, shift));
+    }
+
+    private Task SetAsync(FabAttendance a, FabPresence state)
+        => a.State == state ? Task.CompletedTask : Run(() =>
+        {
+            Fab.SetPresence(Actor, _day, _shift, a.Person.Matricule, state);
+            Go(_day, _shift);
+            return Task.CompletedTask;
+        });
+
+    private Task ValidateAsync()
+        => Run(() => { Fab.ValidatePresence(Actor, _day, _shift); return Task.CompletedTask; }, $"Feuille de {Team} validée.");
+}

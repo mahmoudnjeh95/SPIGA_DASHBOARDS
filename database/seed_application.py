@@ -51,18 +51,32 @@ def migrations():
     return out
 
 
-def role_templates():
+def role_templates(demo=False):
     """[(code, name, description, permissions, assignable codes)] of
-    RoleTemplates.cs. Stops on anything it does not know, rather than giving
-    a role fewer rights than the application would."""
+    RoleTemplates.cs; demo: with those of its Demo list, whose entries of a
+    code already there only add rights to it. Stops on anything it does not
+    know, rather than giving a role fewer rights than the application would."""
     constant = r'public const string (\w+) = "([^"]+)"'
     modules = dict(re.findall(constant, source("Spiga.Core", "Security", "ModuleCatalog.cs").split("class ModuleCatalog")[0]))
     perms = dict(re.findall(constant, source("Spiga.Core", "Security", "PermissionCatalog.cs")))
-    text = source("Spiga.Core", "Security", "RoleTemplates.cs").split("WithOpening(new Template[]")[1].split("\n    });")[0]
+    if demo:
+        roles = {r[0]: r for r in role_templates()}
+        for code, name, description, keys, assignable in read_templates(2, modules, perms):
+            if code in roles:
+                was = roles[code]
+                roles[code] = (*was[:3], sorted({*was[3], *keys}), was[4])
+            else:
+                roles[code] = (code, name, description, keys, assignable)
+        return list(roles.values())
+    return read_templates(1, modules, perms)
+
+
+def read_templates(which, modules, perms):
+    text = source("Spiga.Core", "Security", "RoleTemplates.cs").split("WithOpening(new Template[]")[which].split("\n    });")[0]
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
     roles = []
     for part in re.split(r'\n\s*new\((?=")', text)[1:]:
-        code, name, description, body = re.match(r'"([^"]+)", "([^"]+)", "([^"]*)",(.*)', part, re.S).groups()
+        code, name, description, body = re.match(r'"([^"]+)", "([^"]*)", "([^"]*)",(.*)', part, re.S).groups()
         last = re.search(r"(?:Array\.Empty<string>\(\)|new\[\] \{([^{}]*)\})\s*\),?\s*$", body)
         assignable = re.findall(r'"([^"]+)"', last.group(1) or "")
         body, keys = body[:last.start()], []
@@ -181,7 +195,8 @@ class Maintenance:
 # ---------- the database ----------
 
 class Application:
-    def __init__(self, conn, history, staff, maintenance, seed):
+    def __init__(self, conn, history, staff, maintenance, seed, demo=False):
+        self.demo = demo                        # the demonstration site: the fabrication too
         self.conn, self.history, self.staff, self.maintenance = conn, history, staff, maintenance
         self.rnd = random.Random(seed + 303)
         self.now, self.start = history.now, history.start
@@ -226,7 +241,7 @@ class Application:
                 (code, name, description, system, fmt(first), fmt(first))).lastrowid
 
         role("admin", "Administrateur", "Tous les droits. Rôle système, non modifiable.", 1)
-        templates = role_templates()
+        templates = role_templates(self.demo)
         for code, name, description, permissions, _ in templates:
             role(code, name, description)
             conn.executemany("INSERT INTO RoleGrants (RoleId, Permission) VALUES (?,?)", [(roles[code], p) for p in permissions])
@@ -277,6 +292,12 @@ class Application:
             ("nouveau", "Premier accès", [("operateur", d, "", None, None)], {"MustChangePassword": 1}),
             ("bloque", "Compte bloqué", [("operateur", b, "", None, None)], {"FailedAttempts": 5, "LockedUntil": FOREVER}),
         ]
+        if self.demo:
+            users.append(("resp.fab", "Responsable Fabrication", [("resp-fabrication", "", "", None, None)], {}))
+            users.append(("resp.cond", "Responsable Conditionnement", [("resp-conditionnement", "", "", None, None)], {}))
+            for n in range(1, 5):               # FabTeams.All (FabricationPeople.cs)
+                users.append((f"fab.{n}", f"Chef de fabrication {n}", [("chef-fabrication", f"Brigade {n}", "", None, None)], {}))
+                users.append((f"ligne.{n}", f"Chef de ligne {n}", [("conducteur-fabrication", f"Brigade {n}", "", None, None)], {}))
         for i, (login, name, given, columns) in enumerate(users):
             at = first + timedelta(minutes=5 * i)
             signed = None if login in ("nouveau", "inactif") else now - timedelta(hours=1 + i * 1.7)
@@ -525,12 +546,12 @@ class Application:
             " VALUES (?,?,?,?,?,?,?,?,?)", [(*row, WORKSTATION) for row in sorted(self.journal, key=lambda r: r[0])])
 
 
-def write(path, history, staff, maintenance, seed):
+def write(path, history, staff, maintenance, seed, demo=False):
     """A new application database at `path` (which must not exist)."""
     conn = sqlite3.connect(path)
     try:
         conn.execute("PRAGMA foreign_keys = ON")
-        Application(conn, history, staff, maintenance, seed).write()
+        Application(conn, history, staff, maintenance, seed, demo).write()
         broken = conn.execute("PRAGMA foreign_key_check").fetchall()
         if broken:
             raise RuntimeError(f"foreign keys: {broken[:3]}")

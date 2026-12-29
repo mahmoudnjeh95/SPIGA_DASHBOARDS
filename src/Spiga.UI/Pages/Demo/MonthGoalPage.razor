@@ -6,9 +6,9 @@
 
 @* Preview of the next phase: the month's objective (required pace,
    month-end range, catch-up simulator). Simulated lines (FabricationDemo). *@
-@if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
+@if (!Demo.Enabled || !Session.Can(Perm.PilotageObjectifs))
 {
-    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Cet aperçu est réservé au site de démonstration.</p></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Réservé aux responsables, sur le site de démonstration.</p></div>
 }
 else if (_month.Count > 0)
 {
@@ -17,7 +17,7 @@ else if (_month.Count > 0)
     <link rel="stylesheet" href="@Pilotage.Css" />
     <div class="head">
         <div>
-            <span class="pre">Pilotage</span><h1>Objectif du mois</h1>
+            <span class="pre">Pilotage</span><h1>Objectif du mois · fabrication</h1>
             <p>Mois de @Fab.Today.ToString("MMMM yyyy", Fmt.French) · @Days(_left) restants, le reste de la journée compris</p>
         </div>
         <div class="pl-day"><span class="chip acc">Aperçu · lignes simulées</span><AutoRefresh At="_at" OnRefresh="RefreshAsync" /></div>
@@ -83,7 +83,7 @@ else if (_month.Count > 0)
         <div class="pl-raise">
             <label>Et si l'objectif montait de <b>@Fmt.Pct(_raise, 0)</b>
                 <input type="range" min="0" max="10" step="1" value="0" @key="_round" @oninput="e => _raise = Read(e)" aria-label="Hausse de l'objectif en pour cent" /></label>
-            <small>@(_raise > 0 ? $"L'objectif de l'usine passerait de {T0(plant.TargetT)} à {T0(Goal(plant))}." : $"Une commande de plus ce mois-ci, par exemple. Objectif de l'usine : {T0(plant.TargetT)}.")</small>
+            <small>@(_raise > 0 ? $"L'objectif de fabrication passerait de {T0(plant.TargetT)} à {T0(Goal(plant))}." : $"Une commande de plus ce mois-ci, par exemple. Objectif de fabrication : {T0(plant.TargetT)}.")</small>
         </div>
         <div class="pl-sim">
             @foreach (var s in _sims)
@@ -113,7 +113,7 @@ else if (_month.Count > 0)
                 var beyond = _sims.Any(s => Beyond(_month.First(x => x.Atelier == s.Atelier), s));
             }
             <div class="sim total">
-                <div class="nm"><b>Usine</b><small>les trois ateliers</small></div>
+                <div class="nm"><b>Fabrication</b><small>les trois familles</small></div>
                 <div class="res"><small>Fin de mois</small><b>@T0(sum)</b><small>@Fmt.Pct(sum / Goal(plant) * 100) de l'objectif</small></div>
                 <div class="say"><span class="chip @(sum < Goal(plant) ? "warn" : beyond ? "bad" : "ok")">@(sum < Goal(plant) ? "Insuffisant" : beyond ? "Au-delà de la cadence des lignes" : "Objectif couvert")</span>
                     <small>@(sum >= Goal(plant) ? $"marge de {T0(sum - Goal(plant))}" : $"il manque {T0(Goal(plant) - sum)}")</small></div>
@@ -140,7 +140,7 @@ else if (_month.Count > 0)
     private double _left, _elapsed, _raise;
     private int _round;
     private DateTime _at;
-    private string _shown = "Usine";
+    private string _shown = Pilotage.Whole;
     private IReadOnlyList<string> _days = Array.Empty<string>();
     private IReadOnlyList<ChartSeries> _run = Array.Empty<ChartSeries>();
 
@@ -187,7 +187,7 @@ else if (_month.Count > 0)
         _shown = atelier;
         var f = _month.First(x => x.Atelier == atelier);
         var (first, length) = (new DateTime(Fab.Today.Year, Fab.Today.Month, 1), DateTime.DaysInMonth(Fab.Today.Year, Fab.Today.Month));
-        var byDay = Fab.Postes(first, Fab.Today, atelier: atelier == "Usine" ? null : atelier).GroupBy(p => p.ProductionDate.Day).ToDictionary(g => g.Key, g => g.Sum(p => p.Tonnes));
+        var byDay = Fab.Postes(first, Fab.Today, atelier: atelier == Pilotage.Whole ? null : atelier).GroupBy(p => p.ProductionDate.Day).ToDictionary(g => g.Key, g => g.Sum(p => p.Tonnes));
         double?[] made = new double?[length], low = new double?[length], high = new double?[length];
         var sum = 0.0;
         for (var d = 1; d <= length; d++)

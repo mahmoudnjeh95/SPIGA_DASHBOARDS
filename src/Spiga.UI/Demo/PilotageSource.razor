@@ -7,7 +7,7 @@
     private string Text => Kind switch
     {
         PilotSource.Automatique => "Automatique",
-        PilotSource.Fiche => "Fiche de poste",
+        PilotSource.Fiche => "Fiche de fabrication",
         PilotSource.Sage => "Sage",
         _ => "Saisie du jour",
     };
@@ -15,7 +15,7 @@
     private string Tip => Kind switch
     {
         PilotSource.Automatique => "Mesuré ou calculé par l'application, rien à saisir",
-        PilotSource.Fiche => "Saisi une fois par le chef d'équipe en fin de poste",
+        PilotSource.Fiche => "Saisi une fois par le chef de ligne de fabrication en fin de poste",
         PilotSource.Sage => "Repris de Sage",
         _ => "Formulaire court rempli une fois par jour",
     };

@@ -414,7 +414,7 @@ def make(out, now, days, ahead, seed_number):
         production, application = (os.path.join(folder, n) for n in (plant.PRODUCTION_FILE, plant.APPLICATION_FILE))
         timeline = os.path.join(folder, "demo-timeline.db")
         seed_production.write(history, production)
-        seed_application.write(application, history, staff, maintenance, seed_number)
+        seed_application.write(application, history, staff, maintenance, seed_number, demo=True)
         steps = Steps()
         slots = plan(steps, maintenance, history, now, end, rnd)
         script = scenes(now, end, slots)

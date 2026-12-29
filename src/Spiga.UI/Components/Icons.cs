@@ -41,6 +41,11 @@ public static class Icons
         ["parametres"] = "<path d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/>",
         // preview of the next phase (demonstration site)
         ["fabrication"] = "<path d='M3 21V9l6 4V9l6 4V5h6v16z'/><path d='M8 17h.01M12 17h.01M16 17h.01'/>",
+        ["a-conditionner"] = "<path d='M5 3h9v7a4.500 4.500 0 0 1-9 0z'/><path d='M9.500 14.500V21'/><path d='M13 18h8'/><path d='m18 15 3 3-3 3'/>",
+        ["ateliers"] = "<rect x='2' y='5' width='8' height='14' rx='1.5'/><rect x='14' y='5' width='8' height='14' rx='1.5'/><path d='M10 12h4'/>",
+        ["epi"] = "<path d='M12 22V8'/><path d='M12 8c-2-1.500-2-4 0-6 2 2 2 4.500 0 6z'/><path d='M12 13c-3 0-5-1.500-5-4.500 3 0 5 1.500 5 4.500zM12 13c3 0 5-1.500 5-4.500-3 0-5 1.500-5 4.500z'/><path d='M12 18c-3 0-5-1.500-5-4.500 3 0 5 1.500 5 4.500zM12 18c3 0 5-1.500 5-4.500-3 0-5 1.500-5 4.500z'/>",
+        ["fab-poste"] = "<path d='M4 21v-6h16v6'/><path d='M12 15V8'/><circle cx='12' cy='5' r='3'/><path d='M8 18h.01M12 18h.01M16 18h.01'/>",
+        ["fab-presences"] = "<circle cx='9' cy='7' r='4'/><path d='M2 21v-2a4 4 0 0 1 4-4h5'/><path d='m15 17 2.500 2.500L22 15'/>",
         ["fab-arrets"] = "<path d='M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z'/><path d='M12 7v6M12 16.5h.01'/>",
         ["fab-fiche"] = "<rect x='4' y='3' width='16' height='18' rx='2'/><path d='M8 8h8M8 12h8M8 16h5'/>",
         ["daily"] = "<circle cx='12' cy='13' r='8'/><path d='M12 9v4l3 2M9 2h6'/>",

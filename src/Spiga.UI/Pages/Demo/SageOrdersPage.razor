@@ -6,9 +6,9 @@
 
 @* Preview of the next phase: orders read from Sage beside what the lines made.
    Nothing is connected yet: orders and clients are made up. *@
-@if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
+@if (!Demo.Enabled || !Session.Can(Perm.PilotageObjectifs))
 {
-    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Cet aperçu est réservé au site de démonstration.</p></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Réservé aux responsables, sur le site de démonstration.</p></div>
 }
 else
 {
@@ -19,7 +19,7 @@ else
     <div class="head">
         <div>
             <span class="pre">Pilotage</span><h1>OF et commandes</h1>
-            <p>Les OF viennent de Sage, l'avancement vient des lignes, en direct.</p>
+            <p>Les OF viennent de Sage, l'avancement est celui de la fabrication (tonnes fabriquées, pas encore conditionnées).</p>
         </div>
         <div class="pl-day"><span class="chip warn pl-sage">Aperçu : liaison Sage simulée</span><AutoRefresh At="_at" OnRefresh="RefreshAsync" /></div>
     </div>
@@ -37,7 +37,7 @@ else
             <div class="card-head"><h2>Commandes export <small>les plus urgentes d'abord</small></h2></div>
             <div class="scroll">
                 <table class="t pl-exp">
-                    <thead><tr><th>Commande</th><th>Atelier</th><th>Avancement</th><th class="r">Reste</th><th>Date prévue</th><th>État</th></tr></thead>
+                    <thead><tr><th>Commande</th><th>Famille</th><th>Fabriqué</th><th class="r">Reste</th><th>Date prévue</th><th>État</th></tr></thead>
                     <tbody>
                         @foreach (var e in _exports)
                         {
@@ -87,7 +87,7 @@ else
         </div>
         <div class="scroll">
             <table class="t pl-of">
-                <thead><tr><th>OF</th><th>Article</th><th>Ligne</th><th>Destination</th><th class="r">Lancé</th><th class="r">Aujourd'hui</th><th>Avancement</th><th class="r">Reste</th></tr></thead>
+                <thead><tr><th>OF</th><th>Article</th><th>Ligne</th><th>Destination</th><th class="r">Lancé</th><th class="r">Aujourd'hui</th><th>Fabriqué</th><th class="r">Reste</th></tr></thead>
                 <tbody>
                     @foreach (var o in Shown)
                     {

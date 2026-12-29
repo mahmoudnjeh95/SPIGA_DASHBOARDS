@@ -439,7 +439,7 @@ public sealed partial class AccessAdminService(
         }
         // Only the responsables (right "Couvrir plusieurs équipes") cover
         // several teams; anyone else is bound to one, the same on every role.
-        if (result.Count == requested.Count && !result.Any(a => all[a.RoleId].EffectivePermissions.Has(Perm.EquipesMultiples)))
+        if (result.Count == requested.Count && !result.Any(a => all[a.RoleId].EffectivePermissions is var p && (p.Has(Perm.EquipesMultiples) || p.Has(Perm.FabEquipes))))
         {
             var teams = result.Select(a => a.Scope.Team ?? "").ToList();
             // The field to correct: one with no team, or not the team of the first role.

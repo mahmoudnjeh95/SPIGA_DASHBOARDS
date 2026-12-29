@@ -13,7 +13,7 @@
 @inject UnsavedChanges Unsaved
 @inject IJSRuntime JS
 
-<div class="@(RailOnly ? "app rail-only" : Ui.RailMini ? "app rail-mini" : "app")">
+<div class="@(RailOnly ? "app rail-only" : Ui.RailMini ? "app rail-mini" : "app")" data-shop="@CurrentShop">
     <a class="skip" href="@CurrentPath#contenu" data-sp-skip>Aller au contenu</a>
     @* Up to 1023 px the rail is a drawer, opened by the button of the top bar
        (spiga.js, spigaShell: no round trip to the server). *@
@@ -34,7 +34,7 @@
                 var folded = group.Key != null && Ui.FoldedGroups.Contains(group.Key);
                 @if (group.Key != null)
                 {
-                    <button type="button" class="grp" aria-expanded="@(folded ? "false" : "true")" title="@(folded ? "Déplier" : "Replier")"
+                    <button type="button" class="grp" data-shop="@(Demo.Enabled ? Shop.Key(group.Key) : null)" aria-expanded="@(folded ? "false" : "true")" title="@(folded ? "Déplier" : "Replier")"
                             @onclick="() => FoldGroupAsync(group.Key)"><span>@group.Key</span>@Icons.Svg("more")</button>
                 }
                 @* Folded: the screen being shown stays in sight. *@
@@ -89,8 +89,16 @@
         <header class="ctx">
             <button type="button" class="icon-btn ctx-menu" data-sp-menu="open" aria-controls="menu" aria-expanded="false" aria-label="Ouvrir le menu">@Icons.Svg("menu")</button>
             <span class="crumb">@if (Path().Count > 1) { <span class="crumb-path">@string.Join(" › ", Path().SkipLast(1)) › </span> }<b>@Path()[^1]</b></span>
+            @* Demonstration: said by atelier in the band under the bar. *@
+            @if (!Demo.Enabled)
+            {
             <span class="pill @(_shiftChanges > 0 ? "announce" : "")" @key="_shiftChanges" title="@($"Équipe en poste selon le roulement : {_shift}")"><span class="dot"></span><span class="pill-t">@_shift</span></span>
+            }
             <span class="sp"></span>
+            @if (Demo.Enabled)
+            {
+                <span class="chip demo-chip" title="Site de démonstration : aucune donnée réelle">DÉMO · données simulées</span>
+            }
             @if (Session.Actor?.IsAdministrator == true && _backupAlerts.Count > 0)
             {
                 @* Administrators only: a late or missing database backup. *@
@@ -127,6 +135,15 @@
             <button type="button" class="bar ctx-act" title="Se déconnecter" @onclick="SignOutAsync">@Icons.Svg("logout")<span class="ctx-lbl">Se déconnecter</span></button>
         </header>
         <main class="view" id="contenu" tabindex="-1">
+            @if (CurrentShop is { Length: > 0 } here)
+            {
+                <div class="shop-band" data-shop="@here"><span class="shop-ic">@Icons.Svg(Shop.Icon(here))</span><b>@Shop.Name(here)</b><small>@Shop.Says(here)</small>
+                    @* One badge by atelier: their teams are not the same people. *@
+                    <span class="on-now">@foreach (var (shop, text) in ShopShifts())
+                    {
+                        <span class="shop-pill" data-shop="@shop" title="@($"{Shop.Name(shop)}, en poste : {text}")"><span class="shop-ic">@Icons.Svg(Shop.Icon(shop))</span>@(here == Shop.Usine ? Shop.Name(shop) + " · " : "En poste : ")@text</span>
+                    }</span></div>
+            }
             <PageBoundary>@Body</PageBoundary>
         </main>
     </div>
@@ -275,7 +292,7 @@
             var parts = kept.Split('|');
             Ui.RailMini = parts.Contains(MiniMark);
             Ui.FoldedGroups.Clear();
-            Ui.FoldedGroups.UnionWith(parts.Where(g => g != MiniMark && ModuleCatalog.Navigation.Any(n => n.Group == g)));
+            Ui.FoldedGroups.UnionWith(parts.Where(g => g != MiniMark && ModuleCatalog.Menu(Demo.Enabled).Any(n => n.Group == g)));
             StateHasChanged();
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
@@ -316,7 +333,7 @@
         });
 
     private IEnumerable<NavItem> Allowed()
-        => ModuleCatalog.Navigation.Where(n => n.IsOpenTo(Session.Can) && (!n.DesktopOnly || Desktop.IsAvailable) && (!n.DemoOnly || Demo.Enabled)
+        => ModuleCatalog.Menu(Demo.Enabled).Where(n => n.IsOpenTo(Session.Can) && (!n.DesktopOnly || Desktop.IsAvailable) && (!n.DemoOnly || Demo.Enabled)
                                                && (NativePages.FromRoute(n.Route) is not { } page || NativePages.IsAllowed(Session.Actor, page))
                                                && (n.Module != Modules.Audit || Session.Actor?.CanUnrestricted(Perm.View(Modules.Audit)) == true));
 
@@ -349,6 +366,29 @@
             && (path.StartsWith(item.Route + "/") || Inner.TryGetValue(path, out var inner) && inner.Parent == item.Route);
     }
 
+    private NavItem? CurrentItem => ModuleCatalog.Menu(Demo.Enabled).Where(IsCurrent).MaxBy(n => n.Route.Length);
+
+    // The atelier of the page (demonstration): "" on the live site.
+    private string CurrentShop => !Demo.Enabled ? "" : CurrentPath == "production/cibles" ? Shop.Cond : Shop.Key(CurrentItem?.Group);
+
+    // Who is on duty in the atelier of the page; in both on the pages of the
+    // plant, for the ateliers the account opens.
+    private IEnumerable<(string Shop, string Text)> ShopShifts()
+    {
+        var fab = Session.Can(Modules.Fabrication, AppAction.Voir) || Session.Can(Modules.FabPresences, AppAction.Voir);
+        var cond = Session.Can(Modules.Conditionnement, AppAction.Voir) || Session.Can(Modules.VueEnsemble, AppAction.Voir);
+        if (fab && CurrentShop != Shop.Cond)
+        {
+            var now = DateTime.Now;
+            var (day, shift) = (Shifts.ProductionDate(now), Shifts.At(now));
+            var team = Spiga.UI.Demo.FabTeams.On(day, shift);
+            var mine = Session.Actor?.Team;
+            yield return (Shop.Fab, $"{team} · {Shifts.Label(shift)}{(mine != null && mine != team ? $" · votre brigade ({mine}) hors poste" : "")}");
+        }
+        if (cond && CurrentShop != Shop.Fab)
+            yield return (Shop.Cond, _shift.Replace(" - Poste ", " · "));
+    }
+
     // Where we are: « Usine › Production › Conditionnement ».
     private IReadOnlyList<string> Path()
     {
@@ -360,15 +400,15 @@
             return steps;
         }
         // A tab of a screen (production/dechets/produit) belongs to its menu entry.
-        var item = ModuleCatalog.Navigation.Where(IsCurrent).MaxBy(n => n.Route.Length);
-        if (item?.Group != null)
+        var item = CurrentItem;
+        if (item?.Group != null && item.Group != steps[0])
             steps.Add(item.Group);
         if (item != null)
             steps.Add(item.Label);
         if (Inner.TryGetValue(path, out var inner))
         {
             if (inner.Parent.Length == 0)
-                steps.Add("Production");
+                steps.Add(Demo.Enabled ? ModuleCatalog.ConditionnementGroup : "Production");
             steps.Add(inner.Name);
         }
         // An address of no screen: said in the crumb and in the browser tab.

@@ -1,4 +1,6 @@
 @page "/"
+@page "/production/vue-ensemble"
+@inject DemoMode Demo
 @inherits SpigaPage
 @inject DashboardQueries Queries
 @inject WasteService Waste
@@ -10,11 +12,11 @@
 @inject DashboardDeckService Deck
 @inject TargetCheckService Targets
 
-@if (Session.Can(Modules.VueEnsemble, AppAction.Voir))
+@if (_period != null && Session.Can(Modules.VueEnsemble, AppAction.Voir))
 {
     <div class="head">
         <div>
-            <span class="pre">Usine</span><h1>Vue d'ensemble</h1>
+            <span class="pre">Usine</span><h1>Vue d'ensemble@(Demo.Enabled ? " · conditionnement" : "")</h1>
             <p>@_period.Label(Now)@Subtitle()@if (Actor.Team is { } team)
                 {
                     <span class="chip acc" style="margin-left:8px" title="Les chiffres ne comptent que les postes de votre équipe">@team</span>
@@ -204,13 +206,29 @@
         => Session.Can(Modules.RhNominatif, AppAction.Voir) ? "rh/calendrier"
             : Session.Can(Modules.Rh, AppAction.Voir) ? "rh/absences" : null;
 
+    // On the demonstration "/" opens the home of the role: the plant for who
+    // follows both ateliers, the own poste for the fabrication.
+    private string? DemoHome
+        => !Demo.Enabled || Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Length > 0 ? null
+            : Session.Can(Modules.Pilotage, AppAction.Voir) && Session.Can(Modules.VueEnsemble, AppAction.Voir) ? "pilotage/ateliers"
+            : Session.Can(Perm.FabSaisir) ? "fabrication/poste"
+            : null;
+
+    protected override void OnParametersSet()
+    {
+        if (DemoHome is { } home)
+            Nav.NavigateTo(home, replace: true);
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        if (DemoHome != null)
+            return;
         // A role without the overview lands on its first screen instead
         // (an operator: Mon poste).
         if (!Session.Can(Modules.VueEnsemble, AppAction.Voir))
         {
-            var first = ModuleCatalog.Navigation.FirstOrDefault(n => n.Ready && !n.DemoOnly && n.IsOpenTo(Session.Can)
+            var first = ModuleCatalog.Menu(Demo.Enabled).FirstOrDefault(n => n.Ready && (!n.DemoOnly || Demo.Enabled) && n.IsOpenTo(Session.Can)
                                                                      && (!n.DesktopOnly || Desktop.IsAvailable));
             Nav.NavigateTo(first?.Route ?? "compte", replace: true);
             return;

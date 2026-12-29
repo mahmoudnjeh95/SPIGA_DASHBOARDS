@@ -63,6 +63,15 @@ public static class Perm
     // The rules of « À traiter » (machines, personnel) and of the permutation.
     public const string Regles = "vue-ensemble:regles";
 
+    // Fabrication and pilotage (demonstration site only).
+    public const string FabQualifier = "fabrication:qualifier";
+    public const string FabSaisir = "fabrication:saisir";
+    public const string FabValider = "fabrication:valider";
+    public const string FabEquipes = "fabrication:equipes";
+    public const string FabPointer = "fab-presences:saisir";
+    public const string PilotageActions = "pilotage:actions";
+    public const string PilotageObjectifs = "pilotage:objectifs";
+
     public static string View(string module) => module + ":voir";
 }
 
@@ -179,6 +188,18 @@ public static class PermissionCatalog
         View(Modules.Sources); Add(Modules.Sources, "administrer", "Configurer les connexions");
         View(Modules.Audit); Export(Modules.Audit);
         View(Modules.Parametres); Add(Modules.Parametres, "administrer", "Modifier les paramètres du poste", "Connexion base, écran TV, cadences");
+
+        View(Modules.Fabrication, "Consulter lignes, arrêts et fiches");
+        Add(Modules.Fabrication, "qualifier", "Donner la cause des arrêts de fabrication", "Un compte rattaché à une brigade : ses postes seulement");
+        Add(Modules.Fabrication, "saisir", "Saisir la fiche de fabrication", "Tonnage, humidité, déchets ; liste des tâches du poste");
+        Add(Modules.Fabrication, "valider", "Valider les fiches d'autrui", "Jamais sa propre saisie");
+        Add(Modules.Fabrication, "equipes", "Couvrir plusieurs brigades", "Responsable de fabrication");
+        View(Modules.FabPresences, "Consulter les présences des brigades");
+        Add(Modules.FabPresences, "saisir", "Pointer sa brigade", "Sans lien avec le pointage du conditionnement");
+        View(Modules.SemiFini, "Voir ce que la fabrication prépare");
+        View(Modules.Pilotage, "Les deux ateliers et le Daily");
+        Add(Modules.Pilotage, "actions", "Créer et clore les actions du Daily");
+        Add(Modules.Pilotage, "objectifs", "Objectif du mois, OF et commandes");
         return list;
     }
 }

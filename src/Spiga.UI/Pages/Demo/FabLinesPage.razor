@@ -8,7 +8,7 @@
 @if (Demo.Enabled)
 {
 <link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
-<RequireAccess Module="@Modules.Conditionnement">
+<RequireAccess Module="@Modules.Fabrication">
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>Lignes de fabrication</h1>
@@ -25,14 +25,14 @@
                 <AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="15" Paused="@(!IsLive)" />
             </span>
         </div>
-        <a class="bar" href="fabrication/fiche">Fiche de poste</a>
+        <a class="bar" href="fabrication/fiche">Fiches de fabrication</a>
     </div>
 
     <div class="filters">
         <PeriodPicker Value="_period" ValueChanged="p => SetAsync(() => _period = p)" Id="fab-period" Kinds="Kinds" />
         <div class="f">
-            <span>Atelier</span>
-            <div class="segs" role="group" aria-label="Atelier">
+            <span>Famille</span>
+            <div class="segs" role="group" aria-label="Famille de produits">
                 <button type="button" class="seg @(_atelier == null ? "on" : "")" aria-pressed="@(_atelier == null)" @onclick="() => SetAsync(() => _atelier = null)">Tous</button>
                 @foreach (var a in Ateliers.All)
                 {
@@ -53,15 +53,15 @@
         <div class="f">
             @if (Actor.Team is { } own)
             {
-                <span>Votre équipe</span>
-                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Les chiffres ne comptent que les postes de votre équipe">@own</span>
+                <span>Votre brigade</span>
+                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Les chiffres ne comptent que les postes de votre brigade">@own</span>
             }
             else
             {
-                <label for="fab-team">Équipe</label>
+                <label for="fab-team">Brigade</label>
                 <select id="fab-team" value="@(_team ?? "")" @onchange="e => SetAsync(() => _team = e.Value as string is { Length: > 0 } t ? t : null)">
-                    <option value="">Toutes les équipes</option>
-                    @foreach (var t in Plant.Teams)
+                    <option value="">Toutes les brigades</option>
+                    @foreach (var t in FabTeams.All)
                     {
                         <option value="@t">@t</option>
                     }
@@ -75,19 +75,19 @@
     <div class="row">
         <KpiTile Label="TRS" Hint="@Fmt.TargetHint(_trsTarget)" Value="@Fmt.Pct(_total.Trs)" Css="@Fmt.Css(TrsBand.SeverityOf(_trsTarget, _total.Trs))"
                  Ring="_total.Trs" RingTarget="_trsTarget" Sub="@Fmt.Factors(_total.Dispo, _total.Perf, _total.Qualite)" />
-        <KpiTile Label="Tonnage fabriqué" Value="@FabText.Tonnes(_total.Tonnes)" Css="@(_target <= 0 ? "nd" : _total.Tonnes >= _target ? "ok" : _total.Tonnes >= .9 * _target ? "warn" : "bad")"
-                 Sub="@($"objectif {FabText.Tonnes(_target)}{(IsLive ? " à cette heure" : "")}{(_target > 0 ? $" · {Fmt.Pct(_total.Tonnes / _target * 100, 0)}" : "")}")" />
+        <KpiTile Label="Tonnage brut" Value="@FabText.Tonnes(_total.Tonnes)" Css="@(_target <= 0 ? "nd" : _total.Tonnes >= _target ? "ok" : _total.Tonnes >= .9 * _target ? "warn" : "bad")"
+                 Sub="@($"déchets compris · objectif {FabText.Tonnes(_target)}{(IsLive ? " à cette heure" : "")}{(_target > 0 ? $" · {Fmt.Pct(_total.Tonnes / _target * 100, 0)}" : "")}")" />
         <KpiTile Label="Temps d'arrêt" Value="@FabText.Minutes(_total.StopMinutes)"
                  Sub="@($"{Plural.Of(_stopCount, "arrêt")}{(_toQualify > 0 ? $" · {_toQualify} à qualifier" : "")}")" />
-        <KpiTile Label="Humidité sortie" Value="@Fmt.Pct(_total.Humidity)" Css="@(_postes.Count == 0 ? "nd" : _tooWet > 0 ? "warn" : "ok")"
-                 Sub="@(_postes.Count == 0 ? "aucun poste" : _tooWet == 0 ? "tous les postes sous la limite" : $"{Plural.Of(_tooWet, "poste")} au-dessus de la limite")" />
+        <KpiTile Label="Postes trop humides" Value="@(_postes.Count == 0 ? Fmt.Missing : _tooWet.ToString())" Css="@(_postes.Count == 0 ? "nd" : _tooWet > 0 ? "warn" : "ok")"
+                 Sub="@(_postes.Count == 0 ? "aucun poste" : _tooWet == 0 ? "tous sous la limite de leur ligne" : $"sur {_postes.Count}, au-dessus de la limite de leur ligne")" />
         <KpiTile Label="Déchets" Value="@Fmt.SharePct(_total.WastePercent)" Css="@FabText.WasteCss(_total.WastePercent)"
                  Sub="@($"{Fmt.Mass(_total.WasteKg)} sur la période")" />
     </div>
 
     @if (_postes.Count == 0)
     {
-        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre équipe ({resting}) sur cette période : l'état des lignes reste visible." : "Aucun poste ne correspond à ces filtres pour l'instant.")</div>
+        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre brigade ({resting}) sur cette période : l'état des lignes reste visible." : "Aucun poste ne correspond à ces filtres pour l'instant.")</div>
     }
 
     <div class="fab-grid">
@@ -101,7 +101,7 @@
 
     @if (_postes.Count > 0)
     {
-        var bars = Shown.Select(l => (Line: l, Postes: _postes.Where(p => p.Line == l).ToList())).ToList();
+        var bars = Fab.Lines.Where(Shown.Contains).Select(l => (Line: l, Postes: _postes.Where(p => p.Line == l).ToList())).ToList();
         <div class="row">
             <section class="card" style="flex:1 1 440px">
                 <SpigaChart Title="TRS par ligne" Key="fab-trs-line" YMin="0" YMax="100" Labels="@bars.Select(b => Short(b.Line)).ToList()" Format="@(v => Fmt.Pct(v, 0))"
@@ -120,7 +120,7 @@
                             })" />
             </section>
         </div>
-        <p class="nd stat-cap">TRS = disponibilité × performance × qualité, calculé comme au conditionnement : les temps et les tonnes sont additionnés avant de diviser, jamais une moyenne de pourcentages.</p>
+        <p class="nd stat-cap">TRS = disponibilité × performance × qualité, sur tout le temps du poste (le conditionnement, lui, déduit ses pauses : les deux TRS ne se comparent pas) ; les temps et les tonnes sont additionnés avant de diviser, jamais une moyenne de pourcentages.</p>
     }
 
     <Dialog Open="_open != null" Size="large fab-dlg" Title="@(_open == null ? "" : $"{Fab.Line(_open).Name} · {DetailDay.ToString("dddd d MMMM", Fmt.French)}")" OnClose="() => _open = null">
@@ -133,8 +133,6 @@
 }
 
 @code {
-    [Inject] private IPlantReferential Plant { get; set; } = default!;
-
     private static readonly PeriodKind[] Kinds = { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.Custom };
 
     private Period _period = default!;
@@ -150,7 +148,9 @@
 
     private bool IsLive => _period.Days(Now).Last == Fab.Today;
     private DateTime DetailDay => _period.Days(Now).Last;
-    private IEnumerable<FabLine> Shown => Fab.Lines.Where(l => _atelier == null || l.Atelier == _atelier);
+    // The stopped lines first: they are what somebody has to look at.
+    private IEnumerable<FabLine> Shown => Fab.Lines.Where(l => _atelier == null || l.Atelier == _atelier)
+        .OrderBy(l => IsLive && _lives.GetValueOrDefault(l.Id) is { Running: false } ? 0 : 1);
 
     // « Pâtes Courtes 1 » under its bar.
     private static string Short(FabLine line) => line.Name.Replace("Ligne ", "");
@@ -159,7 +159,7 @@
     {
         _period = Period.Today(Now);
         _team = Session.Actor?.Team;
-        return Demo.Enabled && Session.Can(Modules.Conditionnement, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
+        return Demo.Enabled && Session.Can(Modules.Fabrication, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
     }
 
     private Task SetAsync(Action change)

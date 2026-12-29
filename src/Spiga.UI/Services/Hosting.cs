@@ -267,7 +267,7 @@ public static class SpigaServices
         services.AddSingleton<PlantData>();
         // The demonstration site gives its own DemoMode before calling this.
         services.TryAddSingleton(new DemoMode(false));
-        services.AddSingleton(sp => new Spiga.UI.Demo.FabricationDemo(sp.GetRequiredService<TimeProvider>(), productionSettings));
+        services.AddSingleton(sp => new Spiga.UI.Demo.FabricationDemo(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new SharedSettingsWatch(sp.GetRequiredService<SharedSettingsSync>(), productionSettings,
             sp.GetRequiredService<ProductionRepository>(), sp.GetRequiredService<PlantData>()));
         services.AddSingleton<IPlantReferential>(sp => sp.GetRequiredService<PlantData>());

@@ -1,0 +1,205 @@
+@page "/fabrication/poste"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+
+@* The home of the fabrication: what the brigade on duty has to do now, in the
+   order it has to be done. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<RequireAccess Module="@Modules.Fabrication" Action="AppAction.Saisir">
+    <div class="head">
+        <div>
+            <span class="pre">Fabrication</span><h1>@(Actor.Team == null ? "Poste en cours" : "Mon poste")</h1>
+            <p>@_onDuty · @Shifts.Label(_shift) · jusqu'à @Shifts.Start(_day, _shift).AddHours(8).ToString("HH:mm")</p>
+            <span class="page-live"><AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="30" /></span>
+        </div>
+    </div>
+
+    <Flash Error="@Error" Info="@Info" />
+
+    @if (!Working)
+    {
+        <div class="notice info">
+            <b>@Actor.Team n'est pas en poste.</b>
+            Prochain poste : @_next.Day.ToString("dddd d MMMM", Fmt.French), @Shifts.Label(_next.Shift).ToLower(Fmt.French), à @Shifts.Start(_next.Day, _next.Shift).ToString("HH:mm").
+            Il reste ci-dessous ce que votre brigade n'a pas terminé.
+        </div>
+    }
+
+    @if (_stops.FirstOrDefault() is { } stop)
+    {
+        <section class="card fab-now @(stop.End == null ? "bad" : "")">
+            <div class="card-head">
+                <h2>@(stop.End == null ? "Ligne à l'arrêt : pourquoi ?" : "Donnez la cause de cet arrêt") <small>@(_stops.Count > 1 ? $"encore {_stops.Count - 1} ensuite" : "le dernier")</small></h2>
+                @if (_stops.Count > 1)
+                {
+                    <a class="link" href="fabrication/arrets">Voir les @_stops.Count</a>
+                }
+            </div>
+            <div class="fab-todo-h">
+                <span class="dot @(stop.End == null ? "bad" : "warn")"></span>
+                <span><b>@stop.LineName</b><small>@stop.Start.ToString("HH:mm") → @(stop.End?.ToString("HH:mm") ?? "en cours")</small></span>
+                <em>@FabText.Minutes(stop.MinutesAt(_readAt))</em>
+            </div>
+            @if (Session.Can(Perm.FabQualifier))
+            {
+                <FabricationCausePicker @key="(stop.LineId, stop.Start)" Atelier="@Fab.Line(stop.LineId).Atelier" Label="@($"Cause de l'arrêt de {stop.LineName}")" OnPick="code => QualifyAsync(stop, code)" />
+            }
+        </section>
+    }
+
+    @if (Working)
+    {
+        <div class="row">
+            <KpiTile Label="Semi-fini net" Value="@FabText.Tonnes(_kpi.NetT)" Css="@(_target > 0 ? Pilotage.Class(Pilotage.OfTarget(_kpi.Tonnes / _target * 100)) : "nd")" Sub="@($"brut {FabText.Tonnes(_kpi.Tonnes)} pour {FabText.Tonnes(_target)} attendues à cette heure")" />
+            <KpiTile Label="Arrêts du poste" Value="@FabText.Minutes(_kpi.StopMinutes)" Sub="@($"toutes lignes additionnées · disponibilité {Fmt.Pct(_kpi.Dispo)}")" />
+            <KpiTile Label="Déchets" Value="@Fmt.SharePct(_kpi.WastePercent)" Css="@FabText.WasteCss(_kpi.WastePercent)" Sub="@($"{Fmt.Kg(_kpi.WasteKg)} · cible 1,5 %")" />
+        </div>
+    }
+
+    <div class="row">
+        @if (Working)
+        {
+            <section class="card" style="flex:3 1 420px">
+                <div class="card-head"><h2>À faire sur ce poste <small>@_tasks.Count(t => t.Done) sur @_tasks.Count</small></h2></div>
+                @foreach (var step in _tasks.GroupBy(t => t.Task.When))
+                {
+                    <h3 class="fab-when">@(step.Key == "Pendant" ? "Pendant le poste" : step.Key + " de poste")</h3>
+                    @foreach (var (task, done) in step)
+                    {
+                        @if (task.Auto)
+                        {
+                            <a class="fab-task @(done ? "done" : "")" href="@task.Route"><i aria-hidden="true">@(done ? "✓" : "")</i><span>@task.Text<small>@(done ? "fait" : "à faire : ouvrir l'écran")</small></span><em aria-hidden="true">›</em></a>
+                        }
+                        else
+                        {
+                            <button type="button" class="fab-task @(done ? "done" : "")" aria-pressed="@done" @onclick="() => TickAsync(task, !done)"><i aria-hidden="true">@(done ? "✓" : "")</i><span>@task.Text</span></button>
+                        }
+                    }
+                }
+            </section>
+        }
+        <div class="fab-side" style="flex:2 1 340px">
+            <section class="card">
+                <div class="card-head"><h2>Fiches à envoyer <small>@Plural.Of(_sheets.Count, "poste terminé", "postes terminés")</small></h2></div>
+                @if (_sheets.Count == 0)
+                {
+                    <p class="empty">Toutes les fiches de la brigade sont envoyées.</p>
+                }
+                @foreach (var p in _sheets.Take(6))
+                {
+                    <a class="fab-task" href="@SheetHref(p)"><span>@p.Line.Name<small>@p.ProductionDate.ToString("ddd dd/MM", Fmt.French) · @Shifts.Label(p.ShiftId)</small></span><em aria-hidden="true">›</em></a>
+                }
+                @if (_sheets.Count > 6)
+                {
+                    <a class="link" href="fabrication/fiche">Voir les @_sheets.Count fiches</a>
+                }
+            </section>
+            @if (Session.Can(Perm.FabValider) && _toValidate.Count > 0)
+            {
+                <section class="card">
+                    <div class="card-head"><h2>Fiches à valider <small>envoyées par vos chefs de ligne</small></h2></div>
+                    @foreach (var p in _toValidate.Take(4))
+                    {
+                        <a class="fab-task" href="@SheetHref(p)"><span>@p.Line.Name<small>@p.ProductionDate.ToString("ddd dd/MM", Fmt.French) · @Shifts.Label(p.ShiftId) · @p.Team</small></span><em aria-hidden="true">›</em></a>
+                    }
+                    @if (_toValidate.Count > 4)
+                    {
+                        <a class="link" href="fabrication/fiche">Voir les @_toValidate.Count fiches</a>
+                    }
+                </section>
+            }
+            @if (Working)
+            {
+                <section class="card">
+                    <div class="card-head">
+                        <h2>La brigade <small>@_people.Count(p => p.Working) présents sur @_people.Count</small></h2>
+                        @if (Session.Can(Modules.FabPresences, AppAction.Voir) || Session.Can(Perm.FabPointer))
+                        {
+                            <a class="link" href="fabrication/presences">Présences</a>
+                        }
+                    </div>
+                    @foreach (var a in _people.Where(p => p.State != FabPresence.Present))
+                    {
+                        <div class="alert">
+                            <span class="dot @(a.Working ? "warn" : "bad")"></span>
+                            <div><b>@a.Person.Function @(a.Person.Atelier == FabPeople.Plant ? "" : "· " + a.Person.Atelier)</b><small>@FabText.Presence(a)</small></div>
+                        </div>
+                    }
+                    @if (_people.All(p => p.State == FabPresence.Present))
+                    {
+                        <p class="empty">Tous les postes sont tenus.</p>
+                    }
+                </section>
+                <section class="card">
+                    <div class="card-head"><h2>Consignes</h2></div>
+                    <p class="fab-note"><small>De @_before</small>@(_noteBefore.Length > 0 ? _noteBefore : "Rien de signalé.")</p>
+                    <div class="f">
+                        <label for="fab-note">Pour la brigade suivante</label>
+                        <textarea id="fab-note" rows="2" maxlength="400" value="@_note" @onchange="NoteAsync" placeholder="Ce qu'elle doit savoir en arrivant"></textarea>
+                    </div>
+                </section>
+            }
+        </div>
+    </div>
+</RequireAccess>
+}
+
+@code {
+    private DateTime _day, _readAt;
+    private int _shift;
+    private string _onDuty = "", _before = "", _note = "", _noteBefore = "";
+    private (DateTime Day, int Shift) _next;
+    private FabKpi _kpi = FabKpi.Of(Array.Empty<FabPoste>());
+    private double _target;
+    private IReadOnlyList<FabStop> _stops = Array.Empty<FabStop>();
+    private IReadOnlyList<FabPoste> _sheets = Array.Empty<FabPoste>();
+    private IReadOnlyList<FabPoste> _toValidate = Array.Empty<FabPoste>();
+    private IReadOnlyList<FabAttendance> _people = Array.Empty<FabAttendance>();
+    private IReadOnlyList<(FabTask Task, bool Done)> _tasks = Array.Empty<(FabTask, bool)>();
+
+    // Without a brigade of its own (responsable), the one on duty.
+    private bool Working => Actor.Team == null || Actor.Team == _onDuty;
+
+    private static string SheetHref(FabPoste p) => $"fabrication/fiche?jour={p.ProductionDate:yyyy-MM-dd}&ligne={p.Line.Id}&poste={p.ShiftId}";
+
+    protected override Task OnInitializedAsync()
+        => Demo.Enabled && Session.Can(Perm.FabSaisir) ? Load(ReadAsync) : Task.CompletedTask;
+
+    private Task ReadAsync()
+    {
+        var now = Now;
+        (_readAt, _day, _shift) = (now, Fab.Today, Shifts.At(now));
+        _onDuty = Fab.Team(_day, _shift);
+        var team = Actor.Team ?? _onDuty;
+        _next = FabTeams.Next(team, now);
+        _stops = Fab.Stops(_day.AddDays(-2), _day, team: team).Where(s => s.CauseCode == null).OrderBy(s => s.End == null ? 0 : 1).ThenByDescending(s => s.Start).ToList();
+        var recent = Fab.Postes(_day.AddDays(-3), _day, team: team);
+        _sheets = recent.Where(p => p.Sheet == FabSheetState.ASaisir).ToList();
+        _toValidate = recent.Where(p => p.Sheet == FabSheetState.AValider && Fab.SheetBy(p) != Actor.Login).ToList();
+        var postes = Fab.Postes(_day, _day, shift: _shift);
+        (_kpi, _target) = (FabKpi.Of(postes), FabText.TargetT(postes));
+        _people = Fab.Attendance(_day, _shift);
+        _tasks = FabTasks.All.Select(t => (t, Fab.TaskDone(t, _day, _shift))).ToList();
+        var last = Shifts.Start(_day, _shift).AddHours(-1);
+        var (day, shift) = (Shifts.ProductionDate(last), Shifts.At(last));
+        _before = $"{Fab.Team(day, shift)} ({Shifts.Label(shift).ToLower(Fmt.French)})";
+        (_noteBefore, _note) = (Fab.Note(day, shift), Fab.Note(_day, _shift));
+        return Task.CompletedTask;
+    }
+
+    private async Task QualifyAsync(FabStop stop, string code)
+    {
+        if (await Run(() => { Fab.Qualify(Actor, stop, code); return ReadAsync(); }))
+            Done($"{stop.LineName}, arrêt de {stop.Start:HH:mm} : {FabCauses.Label(code)}", () => Run(() => { Fab.Qualify(Actor, stop, null); return ReadAsync(); }));
+    }
+
+    private Task TickAsync(FabTask task, bool done)
+        => Run(() => { Fab.SetTask(Actor, task.Key, _day, _shift, done); return ReadAsync(); });
+
+    private Task NoteAsync(ChangeEventArgs e)
+        => Run(() => { Fab.SetNote(Actor, _day, _shift, e.Value as string ?? ""); return ReadAsync(); }, "Consigne enregistrée.");
+}

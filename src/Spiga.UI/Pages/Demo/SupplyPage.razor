@@ -1,0 +1,120 @@
+@page "/conditionnement/a-venir"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+
+@* What the fabrication prepares, for who plans the conditionnement: products,
+   tonnes and dates. Read only; nothing about the brigades. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<link rel="stylesheet" href="@Pilotage.Css" />
+<RequireAccess Module="@Modules.SemiFini">
+    <div class="head">
+        <div>
+            <span class="pre">Conditionnement</span><h1>À conditionner</h1>
+            <p>Ce que la fabrication vous prépare : stock des silos, produit en cours et prochains changements.</p>
+            <span class="page-live"><AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="60" /></span>
+        </div>
+        <span class="chip acc">Silos et programme simulés</span>
+    </div>
+
+    <Flash Error="@Error" />
+
+    @if (_alerts.Count > 0)
+    {
+        <section class="card">
+            <div class="card-head"><h2>À prendre en compte dans votre planning</h2></div>
+            @foreach (var (css, title, detail) in _alerts)
+            {
+                <div class="alert"><span class="dot @css"></span><div><b>@title</b><small>@detail</small></div></div>
+            }
+        </section>
+    }
+
+    <div class="supply">
+        @foreach (var s in _supply)
+        {
+            <section class="card">
+                <div class="silo">
+                    <span class="silo-tank @s.Silo.Css" role="img" aria-label="@($"Silos {s.Silo.Atelier} : remplis à {Fmt.Pct(s.Silo.Percent, 0)}")"><i style="height:@(s.Silo.Percent.ToString("0", CultureInfo.InvariantCulture))%"></i></span>
+                    <span><b>@s.Silo.Atelier</b><em>@FabText.Tonnes(s.Silo.StockT, 0) en silo</em><small>@Fmt.Pct(s.Silo.Percent, 0) de @FabText.Tonnes(s.Silo.CapacityT, 0) · @s.Silo.Say</small></span>
+                </div>
+                <div class="supply-t">
+                    <div><small>Entré aujourd'hui</small><b>@FabText.Tonnes(s.MadeT, 0)</b></div>
+                    <div><small>Attendu sous 24 h, à ce rythme</small><b>+ @FabText.Tonnes(s.ComingT, 0)</b></div>
+                </div>
+                @foreach (var l in s.Lives)
+                {
+                    <div class="alert">
+                        <span class="dot @(l.Running ? "ok" : "bad")"></span>
+                        <div><b>@l.Poste.Article.Name</b><small>@l.Line.Name · @(l.Running ? $"{Fmt.Num(l.RateTph, 1)} t/h" : $"à l'arrêt depuis {FabText.Minutes((_readAt - l.Since).TotalMinutes)}")</small></div>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+
+    <section class="card">
+        <div class="card-head"><h2>Programme de la fabrication <small>tonnes prévues par jour ; un changement de produit est encadré</small></h2></div>
+        <div class="scroll">
+            <table class="t supply-plan">
+                <thead><tr><th>Ligne</th>@foreach (var d in _days) { <th>@(d == Fab.Today ? "Aujourd'hui" : d.ToString("ddd dd/MM", Fmt.French))</th> }</tr></thead>
+                <tbody>
+                    @foreach (var family in _plan.GroupBy(p => p.Line.Atelier))
+                    {
+                        <tr class="fam"><td colspan="@(_days.Count + 1)">@family.Key</td></tr>
+                        @foreach (var line in family.GroupBy(p => p.Line))
+                        {
+                            <tr>
+                                <td>@line.Key.Name.Replace("Ligne ", "")</td>
+                                @foreach (var p in line)
+                                {
+                                    <td><span class="@(p.Changes && p.Day != Fab.Today ? "chg" : "")">@p.Article.Name<small>@FabText.Tonnes(p.PlannedT, 0)</small></span></td>
+                                }
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</RequireAccess>
+}
+
+@code {
+    private const int Days = 5;
+
+    private DateTime _readAt;
+    private IReadOnlyList<FabSupply> _supply = Array.Empty<FabSupply>();
+    private IReadOnlyList<FabPlan> _plan = Array.Empty<FabPlan>();
+    private IReadOnlyList<DateTime> _days = Array.Empty<DateTime>();
+    private readonly List<(string Css, string Title, string Detail)> _alerts = new();
+
+    protected override Task OnInitializedAsync()
+        => Demo.Enabled && Session.Can(Modules.SemiFini, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
+
+    private Task ReadAsync()
+    {
+        _readAt = Now;
+        _supply = Fab.Supply();
+        _plan = Fab.Plan(Days);
+        _days = _plan.Select(p => p.Day).Distinct().ToList();
+        _alerts.Clear();
+        foreach (var s in _supply)
+        {
+            if (s.Silo.Percent > 82)
+                _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos remplis à {Fmt.Pct(s.Silo.Percent, 0)}", "à conditionner en premier, sinon les lignes de fabrication s'arrêtent"));
+            else if (s.Silo.Percent < 22)
+                _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos à {Fmt.Pct(s.Silo.Percent, 0)}", "gardez une autre famille en réserve pour vos machines"));
+            foreach (var l in s.Lives.Where(l => !l.Running))
+                _alerts.Add(("bad", $"{l.Poste.Article.Name} : arrivée interrompue", $"{l.Line.Name} à l'arrêt depuis {FabText.Minutes((_readAt - l.Since).TotalMinutes)}"));
+            foreach (var l in s.Lives.Where(l => l.Running && l.Humidity > l.Line.HumidityMax))
+                _alerts.Add(("warn", $"{l.Poste.Article.Name} : trop humide pour l'instant", $"{l.Line.Name} à {Fmt.Pct(l.Humidity)} pour {Fmt.Pct(l.Line.HumidityMax)} maximum · à voir avec la qualité avant d'emballer"));
+        }
+        foreach (var day in _plan.Where(p => p.Changes && p.Day > Fab.Today).GroupBy(p => p.Day).OrderBy(g => g.Key).Take(1))
+            _alerts.Add(("off", $"Prochains changements de produit : {day.Key.ToString("dddd d MMMM", Fmt.French)}", string.Join(" · ", day.Select(p => $"{p.Line.Name.Replace("Ligne ", "")} passe en {p.Article.Name}"))));
+        return Task.CompletedTask;
+    }
+}

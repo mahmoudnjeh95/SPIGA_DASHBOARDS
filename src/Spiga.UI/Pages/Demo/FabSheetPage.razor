@@ -7,12 +7,16 @@
 @if (Demo.Enabled)
 {
 <link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
-<RequireAccess Module="@Modules.Conditionnement">
+<RequireAccess Module="@Modules.Fabrication">
     <div class="head">
         <div>
-            <span class="pre">Fabrication</span><h1>Fiche de poste</h1>
+            <span class="pre">Fabrication</span><h1>Fiche de fabrication</h1>
             <p><b>3 chiffres à saisir</b> : tonnage, humidité, déchets. Tout le reste est rempli automatiquement.</p>
         </div>
+        @if (MaySend && FirstToType() is { } next && next != _poste)
+        {
+            <button type="button" class="bar big acc" @onclick="() => PickAsync(next.Line.Id, next.ShiftId)">Fiche suivante : @next.Line.Name.Replace("Ligne ", "")</button>
+        }
     </div>
 
     <Flash Error="@Error" Info="@Info" />
@@ -45,7 +49,7 @@
                                 <td>
                                     @if (p == null || !Mine(p))
                                     {
-                                        <span class="fab-cell none" title="@(p == null ? "Pas encore commencé" : "Poste d'une autre équipe")">—</span>
+                                        <span class="fab-cell none" title="@(p == null ? "Pas encore commencé" : "Poste d'une autre brigade")">—</span>
                                     }
                                     else
                                     {
@@ -70,43 +74,10 @@
         @if (_poste is { } poste)
         {
             <div class="fab-form">
-                <section class="card">
-                    <div class="card-head">
-                        <h2>@poste.Line.Name <small>@poste.Line.Atelier</small></h2>
-                        <span class="chip @FabText.SheetCss(poste.Sheet)">@FabText.SheetLabel(poste.Sheet)</span>
-                    </div>
-                    <div class="fab-auto-h"><span class="fab-auto-tag">Automatique</span><span class="nd">rien à saisir ici</span></div>
-                    <dl class="fab-auto">
-                        <div><dt>Date</dt><dd>@poste.ProductionDate.ToString("ddd d MMM", Fmt.French)</dd></div>
-                        <div><dt>Poste</dt><dd>@Shifts.Label(poste.ShiftId) <small>@Shifts.Hours(poste.ShiftId)</small></dd></div>
-                        <div><dt>Équipe</dt><dd>@poste.Team</dd></div>
-                        <div><dt>Produit</dt><dd>@poste.Article.Name</dd></div>
-                        <div><dt>OF Sage</dt><dd>@poste.OrderNo</dd></div>
-                        <div><dt>Temps ouvert</dt><dd>@FabText.Minutes(poste.OpenMinutes)</dd></div>
-                        <div><dt>Arrêts</dt><dd>@FabText.Minutes(poste.StopMinutes) <small>@Plural.Of(_stops.Count, "arrêt")</small></dd></div>
-                        <div><dt>Temps de marche</dt><dd>@FabText.Minutes(poste.RunMinutes)</dd></div>
-                    </dl>
-                    @if (_stops.Count > 0)
-                    {
-                        <ul class="fab-chips" aria-label="Arrêts du poste, par cause">
-                            @foreach (var g in _stops.GroupBy(s => s.CauseCode).OrderByDescending(g => g.Sum(s => s.MinutesAt(Fab.Now))))
-                            {
-                                <li class="@(g.Key == null ? "warn" : "")"><span class="cause-dot @FabText.FamilyClass(g.Key)"></span>@g.First().Cause <b>@FabText.Minutes(g.Sum(s => s.MinutesAt(Fab.Now)))</b></li>
-                            }
-                        </ul>
-                    }
-                    @if (_stops.FirstOrDefault(s => s.CauseCode == null) is { } unknown && Session.Can(Perm.QualifierArrets))
-                    {
-                        <div class="fab-ask">
-                            <p><b>Arrêt de @unknown.Start.ToString("HH:mm")</b> (@FabText.Minutes(unknown.MinutesAt(Fab.Now))) : quelle cause ?</p>
-                            <FabricationCausePicker OnPick="code => QualifyAsync(unknown, code)" />
-                        </div>
-                    }
-                </section>
-
                 <section class="card fab-type">
                     <div class="card-head">
-                        <h2>À saisir <small>@(poste.Sheet == FabSheetState.EnCours ? "à la fin du poste" : poste.Sheet == FabSheetState.Validee ? "fiche validée" : $"{Filled} sur 3")</small></h2>
+                        <h2>@poste.Line.Name <small>@Shifts.Label(poste.ShiftId) · @poste.Team · @(poste.Sheet == FabSheetState.EnCours ? "à la fin du poste" : poste.Sheet == FabSheetState.Validee ? "fiche validée" : $"{Filled} sur 3")</small></h2>
+                        <span class="chip @FabText.SheetCss(poste.Sheet)">@FabText.SheetLabel(poste.Sheet)</span>
                         <span class="fab-steps" aria-hidden="true">
                             @for (var i = 0; i < 3; i++)
                             {
@@ -115,7 +86,7 @@
                         </span>
                     </div>
                     <div class="fab-inputs">
-                        @Number("fab-t", "Tonnage", "t", _t, v => _t = v, TonnesCheck, $"attendu {Fmt.Num(Expected * .9, 1)} à {Fmt.Num(Expected * 1.02, 1)} t")
+                        @Number("fab-t", "Tonnage brut", "t", _t, v => _t = v, TonnesCheck, $"déchets compris · attendu {Fmt.Num(Expected * .9, 1)} à {Fmt.Num(Expected * 1.02, 1)} t")
                         @Number("fab-h", "Humidité", "%", _h, v => _h = v, HumidityCheck, $"limite {Fmt.Pct(poste.Line.HumidityMax)}")
                         @Number("fab-w", "Déchets", "kg", _w, v => _w = v, WasteCheck, WasteHint)
                     </div>
@@ -147,6 +118,39 @@
                         }
                     </div>
                 </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <h2>Le poste <small>@poste.Article.Name · @poste.OrderNo</small></h2>
+                    </div>
+                    <div class="fab-auto-h"><span class="fab-auto-tag">Automatique</span><span class="nd">rien à saisir ici</span></div>
+                    <dl class="fab-auto">
+                        <div><dt>Date</dt><dd>@poste.ProductionDate.ToString("ddd d MMM", Fmt.French)</dd></div>
+                        <div><dt>Poste</dt><dd>@Shifts.Label(poste.ShiftId) <small>@Shifts.Hours(poste.ShiftId)</small></dd></div>
+                        <div><dt>Brigade</dt><dd>@poste.Team</dd></div>
+                        <div><dt>Produit</dt><dd>@poste.Article.Name</dd></div>
+                        <div><dt>OF Sage</dt><dd>@poste.OrderNo</dd></div>
+                        <div><dt>Temps ouvert</dt><dd>@FabText.Minutes(poste.OpenMinutes)</dd></div>
+                        <div><dt>Arrêts</dt><dd>@FabText.Minutes(poste.StopMinutes) <small>@Plural.Of(_stops.Count, "arrêt")</small></dd></div>
+                        <div><dt>Temps de marche</dt><dd>@FabText.Minutes(poste.RunMinutes)</dd></div>
+                    </dl>
+                    @if (_stops.Count > 0)
+                    {
+                        <ul class="fab-chips" aria-label="Arrêts du poste, par cause">
+                            @foreach (var g in _stops.GroupBy(s => s.CauseCode).OrderByDescending(g => g.Sum(s => s.MinutesAt(Fab.Now))))
+                            {
+                                <li class="@(g.Key == null ? "warn" : "")"><span class="cause-dot @FabText.FamilyClass(g.Key)"></span>@g.First().Cause <b>@FabText.Minutes(g.Sum(s => s.MinutesAt(Fab.Now)))</b></li>
+                            }
+                        </ul>
+                    }
+                    @if (_stops.FirstOrDefault(s => s.CauseCode == null) is { } unknown && Session.Can(Perm.FabQualifier))
+                    {
+                        <div class="fab-ask">
+                            <p><b>Arrêt de @unknown.Start.ToString("HH:mm")</b> (@FabText.Minutes(unknown.MinutesAt(Fab.Now))) : quelle cause ?</p>
+                            <FabricationCausePicker Atelier="@poste.Line.Atelier" OnPick="code => QualifyAsync(unknown, code)" />
+                        </div>
+                    }
+                </section>
             </div>
         }
         else
@@ -161,8 +165,9 @@
     // Css "" = nothing to say yet; Block: cannot be sent like this.
     private readonly record struct Check(string Css, string Text, bool Block = false);
 
-    // Sheets sent from this screen: somebody else validates them.
-    private readonly HashSet<(string, DateTime, int)> _sentHere = new();
+    [SupplyParameterFromQuery(Name = "jour")] public string? DayParam { get; set; }
+    [SupplyParameterFromQuery(Name = "ligne")] public string? LineParam { get; set; }
+    [SupplyParameterFromQuery(Name = "poste")] public int? ShiftParam { get; set; }
 
     private DateTime _day;
     private string? _line;
@@ -196,16 +201,16 @@
     private bool ReadOnly => _poste!.Sheet is FabSheetState.EnCours or FabSheetState.Validee || !(MaySend || MayValidate);
     private bool Ready => Filled == 3 && !TonnesCheck.Block && !HumidityCheck.Block && !WasteCheck.Block;
 
-    private bool MaySend => Session.Can(Perm.DechetsSaisir);
-    private bool MayValidate => Actor.Team == null && Session.Can(Perm.DechetsValider);
+    private bool MaySend => Session.Can(Perm.FabSaisir);
+    private bool MayValidate => Session.Can(Perm.FabValider);
     private bool CanSend => MaySend && !ReadOnly;
-    private bool CanValidate => MayValidate && _poste!.Sheet == FabSheetState.AValider && !Dirty && !_sentHere.Contains((_poste.Line.Id, _poste.ProductionDate, _poste.ShiftId));
+    private bool CanValidate => MayValidate && _poste!.Sheet == FabSheetState.AValider && !Dirty && Fab.SheetBy(_poste) != Actor.Login;
 
     private string SendNote => _poste!.Sheet switch
     {
         FabSheetState.EnCours => $"Poste en cours : la fiche s'ouvre à {_poste.Start.AddHours(8):HH:mm}.",
         FabSheetState.Validee => "Fiche validée, comptée dans les chiffres de l'usine.",
-        FabSheetState.AValider when !Dirty => CanValidate ? "Vérifiez les 3 chiffres, puis validez." : "Envoyée : en attente de validation par un responsable.",
+        FabSheetState.AValider when !Dirty => CanValidate ? "Vérifiez les 3 chiffres, puis validez." : "Envoyée : une autre personne la valide (chef ou responsable de fabrication).",
         _ => Filled < 3 ? $"Encore {Plural.Of(3 - Filled, "chiffre")}." : Ready ? "Prête à envoyer." : "Corrigez le chiffre en rouge.",
     };
 
@@ -308,10 +313,21 @@
 
     protected override Task OnInitializedAsync()
     {
-        if (!Demo.Enabled || !Session.Can(Modules.Conditionnement, AppAction.Voir))
+        if (!Demo.Enabled || !Session.Can(Modules.Fabrication, AppAction.Voir))
             return Task.CompletedTask;
         return Load(() =>
         {
+            // From « Mon poste »: the sheet touched there.
+            if (DateTime.TryParse(DayParam, CultureInfo.InvariantCulture, out var asked) && asked <= Fab.Today && asked > Fab.Today.AddDays(-60))
+            {
+                _day = asked.Date;
+                Read();
+                if (_sheets.GetValueOrDefault((LineParam ?? "", ShiftParam ?? 0)) is { } wanted && Mine(wanted))
+                {
+                    Pick(wanted);
+                    return Task.CompletedTask;
+                }
+            }
             // Opens on the next sheet to type: today's, else yesterday's.
             foreach (var day in new[] { Fab.Today, Fab.Today.AddDays(-1) })
             {
@@ -380,10 +396,10 @@
 
     private Task QualifyAsync(FabStop stop, string code) => Run(() =>
     {
-        Fab.Qualify(stop.LineId, stop.Start, code);
+        Fab.Qualify(Actor, stop, code);
         _stops = Fab.Stops(_poste!.ProductionDate, _poste.ProductionDate, _poste.Line.Id, _poste.ShiftId);
         return Task.CompletedTask;
-    }, $"Arrêt de {stop.Start:HH:mm} : {StopCauses.Label(code)}");
+    }, $"Arrêt de {stop.Start:HH:mm} : {FabCauses.Label(code)}");
 
     private Task SaveAsync(bool validate)
     {
@@ -392,9 +408,7 @@
         var p = _poste!;
         return Run(() =>
         {
-            Fab.SaveSheet(p.Line.Id, p.ProductionDate, p.ShiftId, Tonnes!.Value, Waste!.Value, Humidity!.Value, _comment.Trim(), Actor.DisplayName, validate);
-            if (!validate)
-                _sentHere.Add((p.Line.Id, p.ProductionDate, p.ShiftId));
+            Fab.SaveSheet(Actor, p.Line.Id, p.ProductionDate, p.ShiftId, Tonnes!.Value, Waste!.Value, Humidity!.Value, _comment.Trim(), validate);
             Read();
             Pick(_sheets.GetValueOrDefault((p.Line.Id, p.ShiftId)));
             return Task.CompletedTask;

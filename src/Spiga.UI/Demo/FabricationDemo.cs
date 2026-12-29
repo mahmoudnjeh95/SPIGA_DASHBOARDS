@@ -1,5 +1,5 @@
 using Spiga.Core.Plant;
-using SpigaDashboards.App.Models;
+using Spiga.Core.Security;
 
 namespace Spiga.UI.Demo;
 
@@ -25,7 +25,7 @@ public sealed record FabLine(
 public sealed record FabStop(string LineId, string LineName, DateTime Start, DateTime? End, string? CauseCode, string Team, int ShiftId, DateTime ProductionDate)
 {
     public double MinutesAt(DateTime now) => Math.Max(0, ((End ?? now) - Start).TotalMinutes);
-    public string Cause => CauseCode == null ? "À qualifier" : StopCauses.Label(CauseCode);
+    public string Cause => CauseCode == null ? "À qualifier" : FabCauses.Label(CauseCode);
 }
 
 public enum FabSheetState { EnCours, ASaisir, AValider, Validee }
@@ -46,6 +46,8 @@ public sealed record FabPoste(
 // Sums first, then divides: never an average of percentages.
 public sealed record FabKpi(double Tonnes, double WasteKg, double OpenMinutes, double StopMinutes, double? Dispo, double? Perf, double? Qualite, double? Trs, double? Humidity)
 {
+    // What goes to the silos.
+    public double NetT => Math.Max(0, Tonnes - WasteKg / 1000);
     public double? WastePercent => Tonnes > 0 ? WasteKg / 1000 / Tonnes * 100 : null;
 
     public static FabKpi Of(IEnumerable<FabPoste> postes)
@@ -71,6 +73,25 @@ public sealed record SageOrder(string No, FabArticle Article, string LineId, str
 {
     public double Percent => LaunchedT > 0 ? ProducedT / LaunchedT * 100 : 0;
     public double RemainingT => Math.Max(0, LaunchedT - ProducedT);
+}
+
+// Semi-finished product waiting for the conditionnement.
+public sealed record FabSilo(string Atelier, double StockT, double CapacityT, double DayT)
+{
+    public double Percent => CapacityT > 0 ? StockT / CapacityT * 100 : 0;
+    public double Days => DayT > 0 ? StockT / DayT : 0;
+    // Full: the lines will stop. Nearly empty: the machines will.
+    public string Css => Percent is > 92 or < 12 ? "bad" : Percent is > 82 or < 22 ? "warn" : "ok";
+    public string Say => Percent > 82 ? "bientôt plein : risque d'arrêt des lignes" : Percent < 22 ? "bientôt vide : risque de manque au conditionnement" : "niveau normal";
+}
+
+// What a line sends to the silos on a day to come (or the one going on).
+public sealed record FabPlan(FabLine Line, DateTime Day, FabArticle Article, double PlannedT, bool Changes);
+
+// What the conditionnement can count on, by family.
+public sealed record FabSupply(FabSilo Silo, double MadeT, double ComingT, IReadOnlyList<FabLive> Lives)
+{
+    public int Running => Lives.Count(l => l.Running);
 }
 
 public enum ExportState { Soldee, EnRetard, ARisque, Planifiee, Bloquee }
@@ -112,11 +133,12 @@ public sealed class DemoAction
     public bool Done { get; set; }
     public DateTime? DoneAt { get; set; }
     public int Discussed { get; set; }
+    public string By { get; init; } = "";
 }
 
 public sealed record SheetEntry(double Tonnes, double WasteKg, double Humidity, string Comment, string By, DateTime At, bool Validated);
 
-public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
+public sealed class FabricationDemo(TimeProvider clock)
 {
     private static FabArticle A(string code, string name, string atelier) => new(code, name, atelier);
     private static readonly FabArticle Fin = A("CC-FIN", "Couscous fin", Ateliers.Couscous), Moyen = A("CC-MOY", "Couscous moyen", Ateliers.Couscous),
@@ -138,12 +160,6 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
         new FabLine("FPL2", "Ligne Pâtes Longues 2", Ateliers.Longues, 2.1, 84, 12.5, 44, new[] { Spaghetti7, Tagliatelle }),
     };
 
-    // Cause, weight, shortest and longest minutes.
-    private static readonly (string Code, int Weight, int Min, int Max)[] Causes =
-    {
-        ("REGLAGE", 24, 6, 16), ("NETT", 18, 10, 22), ("MATIERE", 12, 8, 20), ("FORMAT", 12, 15, 35), ("MECA", 12, 15, 50),
-        ("ELEC", 7, 10, 35), ("PNEU", 5, 8, 25), ("QUALITE", 10, 6, 14),
-    };
     // Chances of a stop and pace of each line: CC3 and PL1 are the weak ones.
     private static readonly Dictionary<string, (double Stops, double Pace)> Character = new()
     {
@@ -154,7 +170,7 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
     private readonly object _gate = new();
     private readonly Dictionary<(string, DateTime, int), FabPoste> _done = new();
     private readonly Dictionary<(string, DateTime, int), SheetEntry> _sheets = new();
-    private readonly Dictionary<(string, DateTime), string> _causes = new();
+    private readonly Dictionary<(string, DateTime), string?> _causes = new();
     private List<DemoAction>? _actions;
 
     public DateTime Now => clock.GetLocalNow().DateTime;
@@ -180,11 +196,12 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
         var rnd = Rnd($"{line.Id}{day:yyyyMMdd}{shift}");
         var start = Shifts.Start(day, shift);
         var count = (int)Math.Floor(Character[line.Id].Stops + rnd.NextDouble() * 1.4);
+        var causes = FabCauses.For(line.Atelier).ToList();
         var list = new List<(DateTime Start, DateTime End, string Code)>();
         for (var i = 0; i < count; i++)
         {
-            var draw = rnd.Next(Causes.Sum(c => c.Weight));
-            var cause = Causes.First(c => (draw -= c.Weight) < 0);
+            var draw = rnd.Next(causes.Sum(c => c.Weight));
+            var cause = causes.First(c => (draw -= c.Weight) < 0);
             var at = start.AddMinutes(10 + 440.0 / count * i + rnd.Next(0, Math.Max(1, 440 / count - 55)));
             list.Add((at, at.AddMinutes(rnd.Next(cause.Min, cause.Max + 1)), cause.Code));
         }
@@ -218,18 +235,33 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
         return stop.End < now.AddHours(-3) ? stop.Code : null;
     }
 
-    public void Qualify(string lineId, DateTime start, string causeCode)
+    // Every change is checked here, whatever the screen shows: the right, held
+    // for the brigade that worked the poste.
+    private static void Demand(Actor actor, string permission, string? team = null)
     {
+        actor.Demand(permission);
+        if (team != null && !actor.AllowsTeam(permission, team))
+            throw new AccessDeniedException($"Ce poste est celui de {team} : vous ne modifiez que les postes de {actor.Team ?? "votre brigade"}.");
+    }
+
+    // causeCode null: takes back the cause just given.
+    public void Qualify(Actor actor, FabStop stop, string? causeCode)
+    {
+        Demand(actor, Perm.FabQualifier, Team(stop.ProductionDate, stop.ShiftId));
+        if (causeCode != null && FabCauses.For(Line(stop.LineId).Atelier).All(c => c.Code != causeCode))
+            throw new RuleViolationException("Cette cause n'existe pas sur cette ligne de fabrication.");
         lock (_gate)
-            _causes[(lineId, start)] = causeCode;
+            _causes[(stop.LineId, stop.Start)] = causeCode;
     }
 
     // ---------- postes ----------
 
-    public string Team(DateTime day, int shift) => settings.TeamRotation.TeamOn(day, shift);
+    // The brigades of the fabrication: not the teams of the conditionnement.
+    public string Team(DateTime day, int shift) => FabTeams.On(day, shift);
 
+    // Another product every three days, not on every line the same day.
     private static FabArticle ArticleOf(FabLine line, DateTime day)
-        => line.Articles[(int)((day.Date - new DateTime(2026, 1, 1)).TotalDays / 3 + line.Id[^1]) % line.Articles.Count];
+        => line.Articles[((day.Date - new DateTime(2026, 1, 1)).Days + line.Id.Sum(c => c)) / 3 % line.Articles.Count];
 
     private static string OrderNo(FabLine line, FabArticle article, DateTime day)
         => $"OF-{line.Id[1..]}-{day:yyMM}{line.Articles.ToList().IndexOf(article) + 1:000}";
@@ -280,11 +312,30 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
             : ended > now.AddHours(-16) ? FabSheetState.AValider : FabSheetState.Validee };
     }
 
-    public void SaveSheet(string lineId, DateTime day, int shift, double tonnes, double wasteKg, double humidity, string comment, string by, bool validated = false)
+    // Who sent the sheet: somebody else validates it. Null: made up.
+    public string? SheetBy(FabPoste p)
     {
         lock (_gate)
-            _sheets[(lineId, day.Date, shift)] = new SheetEntry(tonnes, wasteKg, humidity, comment, by, Now, validated);
+            return _sheets.GetValueOrDefault((p.Line.Id, p.ProductionDate, p.ShiftId))?.By;
     }
+
+    public void SaveSheet(Actor actor, string lineId, DateTime day, int shift, double tonnes, double wasteKg, double humidity, string comment, bool validate = false)
+    {
+        Demand(actor, validate ? Perm.FabValider : Perm.FabSaisir, Team(day, shift));
+        var poste = Poste(lineId, day, shift);
+        if (poste == null || poste.Sheet == FabSheetState.EnCours)
+            throw new RuleViolationException("La fiche s'ouvre à la fin du poste.");
+        if (poste.Sheet == FabSheetState.Validee)
+            throw new RuleViolationException("Cette fiche vient d'être validée : elle ne se modifie plus.");
+        if (validate && poste.Sheet != FabSheetState.AValider)
+            throw new RuleViolationException("Cette fiche n'a pas encore été envoyée.");
+        if (validate && SheetBy(poste) == actor.Login)
+            throw new RuleViolationException("Vous avez envoyé cette fiche : une autre personne la valide.");
+        lock (_gate)
+            _sheets[(lineId, day.Date, shift)] = new SheetEntry(tonnes, wasteKg, humidity, comment, validate ? SheetByLocked(lineId, day, shift) ?? actor.Login : actor.Login, Now, validate);
+    }
+
+    private string? SheetByLocked(string lineId, DateTime day, int shift) => _sheets.GetValueOrDefault((lineId, day.Date, shift))?.By;
 
     public IReadOnlyList<FabPoste> Postes(DateTime from, DateTime to, string? lineId = null, string? atelier = null, int? shift = null, string? team = null)
     {
@@ -296,6 +347,142 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
                         list.Add(p);
         return list;
     }
+
+    // ---------- people ----------
+
+    private readonly Dictionary<(DateTime, int, string), (FabPresence State, int Late, string By)> _presence = new();
+    private readonly HashSet<(DateTime, int, string)> _tasks = new();
+    private readonly HashSet<(DateTime, int)> _presenceDone = new();
+
+    // The brigade of a poste, post by post. Typed on the screen, else made up:
+    // the same for everyone.
+    public IReadOnlyList<FabAttendance> Attendance(DateTime day, int shift)
+    {
+        var team = Team(day, shift);
+        // Those of the brigade that rests replace, on the same function.
+        var resting = FabTeams.All.First(t => Shifts.All.All(s => Team(day, s) != t));
+        var list = new List<FabAttendance>();
+        foreach (var person in FabPeople.Of(team))
+        {
+            var rnd = Rnd($"A{person.Matricule}{day:yyyyMMdd}");
+            var draw = rnd.NextDouble();
+            var state = draw < .03 ? FabPresence.Absent : draw < .07 ? FabPresence.Conge : draw < .12 ? FabPresence.Retard : FabPresence.Present;
+            var late = state == FabPresence.Retard ? 5 * rnd.Next(1, 7) : 0;
+            string? by = null;
+            lock (_gate)
+                if (_presence.TryGetValue((day.Date, shift, person.Matricule), out var typed))
+                    (state, late, by) = typed;
+            var replacement = state is FabPresence.Absent or FabPresence.Conge
+                ? FabPeople.Of(resting).First(p => p.Function == person.Function && p.Atelier == person.Atelier && !list.Any(a => a.Replacement == p))
+                : null;
+            list.Add(new FabAttendance(person, state, late, replacement, by));
+        }
+        return list;
+    }
+
+    public void SetPresence(Actor actor, DateTime day, int shift, string matricule, FabPresence state)
+    {
+        var team = Team(day, shift);
+        Demand(actor, Perm.FabPointer, team);
+        if (Shifts.Start(day, shift) > Now)
+            throw new RuleViolationException("Ce poste n'a pas commencé.");
+        if (FabPeople.Of(team).All(p => p.Matricule != matricule))
+            throw new RuleViolationException($"Cette personne n'est pas de {team}.");
+        lock (_gate)
+        {
+            _presence[(day.Date, shift, matricule)] = (state, state == FabPresence.Retard ? 15 : 0, actor.DisplayName);
+            _presenceDone.Remove((day.Date, shift));
+        }
+    }
+
+    // Validated on the screen; the postes that ended were.
+    public bool PresenceDone(DateTime day, int shift)
+    {
+        lock (_gate)
+            return _presenceDone.Contains((day.Date, shift)) || Shifts.Start(day, shift).AddHours(8) <= Now;
+    }
+
+    public void ValidatePresence(Actor actor, DateTime day, int shift)
+    {
+        Demand(actor, Perm.FabPointer, Team(day, shift));
+        lock (_gate)
+            _presenceDone.Add((day.Date, shift));
+    }
+
+    // ---------- the poste's tasks ----------
+
+    public bool TaskDone(FabTask task, DateTime day, int shift)
+    {
+        switch (task.Key)
+        {
+            case "presence":
+                return PresenceDone(day, shift);
+            case "causes":
+                return Stops(day, day, shift: shift).All(s => s.CauseCode != null);
+            case "fiche":
+                var team = Team(day, shift);
+                return Postes(day.AddDays(-2), day, team: team).All(p => p.Sheet != FabSheetState.ASaisir);
+        }
+        lock (_gate)
+            return _tasks.Contains((day.Date, shift, task.Key));
+    }
+
+    public void SetTask(Actor actor, string key, DateTime day, int shift, bool done)
+    {
+        Demand(actor, Perm.FabSaisir, Team(day, shift));
+        lock (_gate)
+            _ = done ? _tasks.Add((day.Date, shift, key)) : _tasks.Remove((day.Date, shift, key));
+    }
+
+    // The word left for the brigade that takes over.
+    private readonly Dictionary<(DateTime, int), string> _notes = new();
+
+    public string Note(DateTime day, int shift)
+    {
+        lock (_gate)
+            return _notes.GetValueOrDefault((day.Date, shift), "");
+    }
+
+    public void SetNote(Actor actor, DateTime day, int shift, string text)
+    {
+        Demand(actor, Perm.FabSaisir, Team(day, shift));
+        lock (_gate)
+            _notes[(day.Date, shift)] = text.Trim();
+    }
+
+    // ---------- semi-finished silos ----------
+
+    // Between the two shops: what the lines made and the conditionnement has
+    // not taken yet. Simulated, as no silo is connected.
+    public IReadOnlyList<FabSilo> Silos()
+        => Ateliers.All.Select(a =>
+        {
+            var day = Lines.Where(l => l.Atelier == a).Sum(l => l.DayTargetT);
+            var share = Math.Clamp(.55 + .22 * Wave("S" + a, Now, 61) + .08 * Wave("s" + a, Now, 17), .05, .98);
+            var capacity = Math.Round(day * 2.5 / 10) * 10;
+            return new FabSilo(a, Math.Round(capacity * share, 1), capacity, day);
+        }).ToList();
+
+    // ---------- what the conditionnement plans on ----------
+
+    // Net tonnes of the day going on, and what the next 24 hours bring at the
+    // present pace: a line at a stop counts for nothing until it runs again.
+    public IReadOnlyList<FabSupply> Supply()
+    {
+        var today = Postes(Today, Today);
+        return Silos().Select(s =>
+        {
+            var lives = Lines.Where(l => l.Atelier == s.Atelier).Select(l => Live(l.Id)).ToList();
+            return new FabSupply(s, FabKpi.Of(today.Where(p => p.Line.Atelier == s.Atelier)).NetT, lives.Sum(l => l.RateTph) * 24, lives);
+        }).ToList();
+    }
+
+    public IReadOnlyList<FabPlan> Plan(int days)
+        => Lines.SelectMany(l => Enumerable.Range(0, days).Select(d =>
+        {
+            var (day, article) = (Today.AddDays(d), ArticleOf(l, Today.AddDays(d)));
+            return new FabPlan(l, day, article, l.DayTargetT, article != ArticleOf(l, day.AddDays(-1)));
+        })).ToList();
 
     // ---------- now ----------
 
@@ -401,10 +588,11 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
     {
         var rnd = Rnd($"S{date:yyyyMMdd}");
         var made = Postes(date, date).Sum(p => p.Tonnes);
-        var planned = 46;
+        var crew = Shifts.All.Where(s => Shifts.Start(date, s) < Now).SelectMany(s => Attendance(date, s)).ToList();
+        var planned = crew.Count;
         return new SiteDay(date.Date, 0, rnd.NextDouble() < 0.2 ? 1 : 0, 94 + rnd.Next(0, 5), Math.Round(made * (1.009 + rnd.NextDouble() * 0.008), 1),
             Math.Round(made * (0.009 + rnd.NextDouble() * 0.006), 1), rnd.NextDouble() < 0.15 ? 1.2 : 0, Math.Round(46.5 + rnd.NextDouble() * 4.5, 1),
-            Math.Round(89 + rnd.NextDouble() * 7, 0), planned - rnd.Next(0, 5), planned, 85 + rnd.Next(0, 16), Math.Round(4 + rnd.NextDouble() * 4, 1),
+            Math.Round(89 + rnd.NextDouble() * 7, 0), crew.Count(a => a.Working), planned, 85 + rnd.Next(0, 16), Math.Round(4 + rnd.NextDouble() * 4, 1),
             Math.Round(3.5 + rnd.NextDouble() * 5, 1), rnd.Next(0, 3));
     }
 
@@ -416,21 +604,31 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
             return Seeded().OrderBy(a => a.Done).ThenBy(a => a.Due).ToList();
     }
 
-    public DemoAction AddAction(string origin, string text, string owner, DateTime due)
+    public DemoAction AddAction(Actor actor, string origin, string text, string owner, DateTime due)
     {
+        Demand(actor, Perm.PilotageActions);
         lock (_gate)
         {
-            var action = new DemoAction { Id = Seeded().Max(a => a.Id) + 1, Opened = Today, Origin = origin, Text = text, Owner = owner, Due = due };
+            var action = new DemoAction { Id = Seeded().Max(a => a.Id) + 1, Opened = Today, Origin = origin, Text = text, Owner = owner, Due = due, By = actor.DisplayName };
             Seeded().Add(action);
             return action;
         }
     }
 
-    public void SetDone(int id, bool done)
+    public void SetDone(Actor actor, int id, bool done)
     {
+        Demand(actor, Perm.PilotageActions);
         lock (_gate)
             if (Seeded().FirstOrDefault(a => a.Id == id) is { } a)
                 (a.Done, a.DoneAt) = (done, done ? Now : null);
+    }
+
+    public void Discuss(Actor actor, int id)
+    {
+        Demand(actor, Perm.PilotageActions);
+        lock (_gate)
+            if (Seeded().FirstOrDefault(a => a.Id == id) is { Done: false } a)
+                a.Discussed++;
     }
 
     private List<DemoAction> Seeded()
@@ -438,7 +636,7 @@ public sealed class FabricationDemo(TimeProvider clock, AppSettings settings)
         var t = Today;
         return _actions ??= new()
         {
-            new() { Id = 1, Opened = t.AddDays(-4), Origin = "Arrêts · Ligne Couscous 3", Text = "Recalibrer le débit d'eau et nettoyer la grille du rouleur", Owner = "Chef d'équipe", Due = t.AddDays(-1), Discussed = 3 },
+            new() { Id = 1, Opened = t.AddDays(-4), Origin = "Arrêts · Ligne Couscous 3", Text = "Recalibrer le débit d'eau et nettoyer la grille du rouleur", Owner = "Chef de fabrication", Due = t.AddDays(-1), Discussed = 3 },
             new() { Id = 2, Opened = t.AddDays(-2), Origin = "Humidité · Ligne Pâtes Longues 1", Text = "Contrôler la vanne de régulation vapeur du pré-séchoir", Owner = "Maintenance", Due = t, Discussed = 1 },
             new() { Id = 3, Opened = t.AddDays(-1), Origin = "Commande EXP-104", Text = "Fixer une nouvelle date de livraison avec le client", Owner = "Planning", Due = t.AddDays(1), Discussed = 1 },
             new() { Id = 4, Opened = t.AddDays(-6), Origin = "Déchets · Ligne Pâtes Longues 1", Text = "Régler la coupe et contrôler la casse en sortie de séchoir", Owner = "Production", Due = t.AddDays(-2), Done = true, DoneAt = t.AddDays(-2), Discussed = 2 },

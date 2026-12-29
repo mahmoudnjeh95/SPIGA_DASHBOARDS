@@ -52,7 +52,7 @@ public static class FabText
     };
 
     // The colour of the cause's family, as on the maintenance screens (.cause-dot).
-    public static string FamilyClass(string? causeCode) => StopCauses.Find(causeCode)?.Family switch
+    public static string FamilyClass(string? causeCode) => FabCauses.Find(causeCode)?.Family switch
     {
         CauseFamily.Panne => "panne",
         CauseFamily.Process => "process",
@@ -61,6 +61,16 @@ public static class FabText
         _ => "none",
     };
 
-    // Offered in one tap, the most frequent first.
-    public static readonly IReadOnlyList<string> QuickCauses = new[] { "REGLAGE", "NETT", "MATIERE", "FORMAT", "MECA", "ELEC", "PNEU", "QUALITE" };
+    public static string PresenceWord(FabPresence state) => state switch
+    {
+        FabPresence.Present => "Présent",
+        FabPresence.Retard => "Retard",
+        FabPresence.Absent => "Absent",
+        _ => "Congé",
+    };
+
+    public static string PresenceCss(FabPresence state) => state switch { FabPresence.Present => "ok", FabPresence.Retard => "warn", FabPresence.Absent => "bad", _ => "acc" };
+
+    public static string Presence(FabAttendance a)
+        => $"{a.Person.Name} : {PresenceWord(a.State).ToLower(Fmt.French)}{(a.LateMinutes > 0 ? $" de {a.LateMinutes} min" : "")}{(a.Replacement is { } r ? $", remplacé par {r.Name}" : "")}";
 }

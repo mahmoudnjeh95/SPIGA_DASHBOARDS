@@ -1,25 +1,24 @@
-@* The causes in one tap, the most frequent first; the others under « Autre ». *@
+@* The causes of this family of lines in one tap, the most frequent first;
+   the others under « Autre cause ». Only causes of the fabrication. *@
 <div class="fab-causes" role="group" aria-label="@Label">
-    @foreach (var code in FabText.QuickCauses)
+    @foreach (var cause in FabCauses.For(Atelier).Where(c => c.Quick || _all || All || c.Code == Current))
     {
-        <button type="button" class="fab-cause @(Current == code ? "on" : "")" aria-pressed="@(Current == code)" @onclick="() => OnPick.InvokeAsync(code)">
-            <span class="cause-dot @FabText.FamilyClass(code)"></span>@StopCauses.Label(code)
+        <button type="button" class="fab-cause @(Current == cause.Code ? "on" : "")" aria-pressed="@(Current == cause.Code)" @onclick="() => OnPick.InvokeAsync(cause.Code)">
+            <span class="cause-dot @FabText.FamilyClass(cause.Code)"></span>@cause.Label
         </button>
     }
-    @if (All)
+    @if (!_all && !All)
     {
-        @foreach (var cause in StopCauses.All.Where(c => !FabText.QuickCauses.Contains(c.Code) && c.Code is not ("NODATA" or "MICRO" or "NOPLAN")))
-        {
-            <button type="button" class="fab-cause @(Current == cause.Code ? "on" : "")" aria-pressed="@(Current == cause.Code)" @onclick="() => OnPick.InvokeAsync(cause.Code)">
-                <span class="cause-dot @FabText.FamilyClass(cause.Code)"></span>@cause.Label
-            </button>
-        }
+        <button type="button" class="fab-cause more" @onclick="() => _all = true">Autre cause…</button>
     }
 </div>
 
 @code {
     [Parameter] public string Label { get; set; } = "Cause de l'arrêt";
+    [Parameter, EditorRequired] public string Atelier { get; set; } = "";
     [Parameter] public string? Current { get; set; }
     [Parameter] public bool All { get; set; }
     [Parameter] public EventCallback<string> OnPick { get; set; }
+
+    private bool _all;
 }

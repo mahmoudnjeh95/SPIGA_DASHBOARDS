@@ -2,6 +2,7 @@
 @inherits SpigaPage
 @inject StopStatsService Stats
 @inject UiState Ui
+@inject DemoMode Demo
 @inject IJSRuntime JS
 
 @* Statistiques des arrêts: was a WPF page of the desktop application
@@ -17,7 +18,7 @@ else
 {
     <div class="head">
         <div>
-            <span class="pre">Maintenance</span><h1>Statistiques des arrêts</h1>
+            <span class="pre">Maintenance</span><h1>Statistiques des arrêts@(Demo.Enabled ? " · conditionnement" : "")</h1>
             <p>@PeriodLabel()@(_machine == null ? "" : " · " + MachineName(_machine))@(Team == null ? "" : " · " + Team) · arrêts qualifiés seulement</p>
             <p class="nd">@StopRules.Definition<br />@StopRules.FailureDefinition</p>
         </div>

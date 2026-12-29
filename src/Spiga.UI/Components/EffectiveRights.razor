@@ -1,5 +1,6 @@
 @* What a set of role assignments allows, module by module, and where. *@
 @inject PlantData Plant
+@inject DemoMode Demo
 @if (Grants.Count == 0)
 {
     <p class="empty">Aucun rôle actif : ce compte ne peut rien faire.</p>
@@ -9,7 +10,7 @@ else
     <table class="t">
         <thead><tr><th>Module</th><th>Permissions</th><th>Où</th></tr></thead>
         <tbody>
-            @foreach (var m in ModuleCatalog.All)
+            @foreach (var m in ModuleCatalog.Offered(Demo.Enabled))
             {
                 var holding = Grants.Where(g => g.Role.EffectivePermissions.HasModule(m.Key)).ToList();
                 if (holding.Count == 0)

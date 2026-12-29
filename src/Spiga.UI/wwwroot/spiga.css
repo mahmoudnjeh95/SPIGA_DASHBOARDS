@@ -2428,3 +2428,30 @@ small.field-err, .t td small.field-err, .f small.field-err { display: block; mar
 .demo-accounts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .demo-accounts > span { grid-column: 1 / -1; color: var(--fg2); font-size: 13px; }
 .gate-card .demo-accounts .bar { min-height: 44px; font-size: 14px; }
+
+/* ---------- the two ateliers (demonstration site): one colour, one icon and
+   one word each, never on a figure or a status ---------- */
+[data-shop="fab"] { --shop: #0B5F6B; --shop-soft: #D8EEF2; }
+[data-shop="cond"] { --shop: #86198F; --shop-soft: #F7E3F9; }
+[data-shop="usine"] { --shop: #3F4854; --shop-soft: #E2E6EC; }
+.spiga-root[data-theme="dark"] [data-shop="fab"] { --shop: #67D3E3; --shop-soft: #12343B; }
+.spiga-root[data-theme="dark"] [data-shop="cond"] { --shop: #F0A6F7; --shop-soft: #3B1A41; }
+.spiga-root[data-theme="dark"] [data-shop="usine"] { --shop: #C9D0DA; --shop-soft: #2A2F38; }
+.shop-ic { display: inline-flex; flex: none; }
+.shop-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.shop-band { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 8px 14px; border-left: 5px solid var(--shop); border-radius: 10px; background: var(--shop-soft); color: var(--shop); }
+.shop-band b { font-size: 14px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.shop-band small { font-size: 13px; color: var(--fg2); }
+.on-now { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.shop-pill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px; border: 1px solid color-mix(in srgb, var(--shop) 45%, transparent); border-radius: 99px; background: var(--shop-soft); color: var(--shop); font-size: 13px; font-weight: 700; }
+.grp[data-shop="fab"], .grp[data-shop="cond"], .grp[data-shop="usine"] { color: var(--shop); border-left: 4px solid var(--shop); padding-left: 8px; }
+.demo-chip { flex: none; background: var(--brand-yellow); color: #1B1F26; font-size: 11px; }
+.spiga-root:has(.app) > .demo-badge { display: none; } /* said in the top bar there: it covered the page */
+@media (max-width: 1180px) { .demo-chip { display: none; } }
+.spiga-root:has(.demo-accounts) > .demo-badge { display: none; } /* it covered the accounts, which say it */
+.gate-card:has(.demo-accounts) { width: min(860px, calc(100vw - 32px)); max-width: none; }
+.gate-card .demo-accounts { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; }
+.gate-card .demo-accounts > :not(.demo-shop) { grid-column: 1 / -1; }
+.demo-shop { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 8px 10px 10px; border-left: 4px solid var(--shop); border-radius: 10px; background: var(--shop-soft); }
+.demo-shop b { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: var(--shop); font-size: 13px; }
+.demo-shop b svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }

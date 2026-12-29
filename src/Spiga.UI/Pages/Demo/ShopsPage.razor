@@ -1,0 +1,248 @@
+@page "/pilotage/ateliers"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+@inject DashboardQueries Queries
+@inject StopListService StopList
+@inject SpigaDashboards.App.Services.TeamScheduleService Teams
+
+@* The direction: both ateliers side by side. Their figures are never added nor
+   averaged: other machines, other people, another way to count the TRS. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<link rel="stylesheet" href="@Pilotage.Css" />
+<RequireAccess Module="@Modules.Pilotage">
+    <div class="head">
+        <div>
+            <span class="pre">Usine</span><h1>Les deux ateliers</h1>
+            <p>@_period.Label(Now) · chaque atelier avec ses équipes, ses arrêts et son objectif</p>
+            <span class="page-live"><AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Paused="@(!_period.IncludesNow(Now))" /></span>
+        </div>
+        <div class="filters" style="padding:6px 12px 8px">
+            <PeriodPicker Value="_period" ValueChanged="SetAsync" Kinds="Kinds" Id="shops-period" />
+        </div>
+    </div>
+
+    <Flash Error="@Error" />
+
+    @if (_fab == null)
+    {
+        <Loader Text="Lecture des deux ateliers…" />
+    }
+    else
+    {
+        <div class="shops @(_cond == null ? "one" : "")">
+            @Half(_fab)
+            @if (_cond != null)
+            {
+                <section class="card shop-mid" aria-label="Stock entre les deux ateliers">
+                    <h2>Silos semi-fini</h2>
+                    <small>de la fabrication vers le conditionnement</small>
+                    @foreach (var s in Fab.Silos())
+                    {
+                        <div class="silo">
+                            <span class="silo-tank @s.Css" role="img" aria-label="@($"{s.Atelier} : rempli à {Fmt.Pct(s.Percent, 0)}")"><i style="height:@(s.Percent.ToString("0", CultureInfo.InvariantCulture))%"></i></span>
+                            <span><b>@s.Atelier</b><em>@FabText.Tonnes(s.StockT, 0)</em><small>@Fmt.Pct(s.Percent, 0) · @s.Say</small></span>
+                        </div>
+                    }
+                </section>
+                @Half(_cond)
+            }
+        </div>
+    }
+</RequireAccess>
+}
+
+@code {
+    private static readonly PeriodKind[] Kinds = { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month };
+
+    private sealed record Figure(string Label, string Value, string Sub, string Css = "");
+    private sealed record Side(string Shop, string Running, bool AllRun, string OnDuty, double? Trs, double? TrsTarget, IReadOnlyList<Figure> Figures,
+        string MonthText, double? MonthPercent, double MonthMark, string MonthCss,
+        IReadOnlyList<(string Cause, double Minutes)>? Causes, IReadOnlyList<(string Css, string Title, string Detail)> Points, IReadOnlyList<(string Href, string Text)> Links, string? Trouble = null);
+
+    private Period _period = default!;
+    private DateTime _readAt;
+    private Side? _fab, _cond;
+    private int _reads;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _period = Period.Today(Now);
+        if (!Demo.Enabled || !Session.Can(Modules.Pilotage, AppAction.Voir))
+            return;
+        await Task.Yield();
+        await Load(ReadAsync);
+    }
+
+    private Task SetAsync(Period period)
+    {
+        (_period, _fab, _cond) = (period, null, null);
+        return Load(ReadAsync);
+    }
+
+    private async Task ReadAsync()
+    {
+        var read = ++_reads;
+        var period = _period;
+        var fab = Session.Can(Modules.Fabrication, AppAction.Voir) ? await Task.Run(() => Fabrication(period)) : null;
+        var cond = Session.Can(Modules.VueEnsemble, AppAction.Voir) ? await ConditionnementAsync(period) : null;
+        if (read == _reads)
+            (_fab, _cond, _readAt) = (fab, cond, Now);
+    }
+
+    private Side Fabrication(Period period)
+    {
+        var now = Now;
+        var (first, last) = period.Days(now);
+        var postes = Fab.Postes(first, last);
+        var stops = Fab.Stops(first, last);
+        var (kpi, target) = (FabKpi.Of(postes), FabText.TargetT(postes));
+        var lives = Fab.Lines.Select(l => Fab.Live(l.Id)).ToList();
+        var month = Pilotage.Month(Fab)[^1];
+        var elapsed = 1 - Pilotage.DaysLeft(Fab) / DateTime.DaysInMonth(Fab.Today.Year, Fab.Today.Month);
+        var wet = postes.Count(p => p.Kpi.Humidity > p.Line.HumidityMax);
+        var trsTarget = FabText.TrsTarget(postes);
+
+        var points = new List<(string, string, string)>();
+        foreach (var l in lives.Where(l => !l.Running && period.IncludesNow(now)))
+            points.Add(("bad", $"{l.Line.Name} à l'arrêt", $"depuis {FabText.Minutes((now - l.Since).TotalMinutes)} · {l.Stop?.Cause}"));
+        foreach (var l in postes.GroupBy(p => p.Line).Select(g => (Line: g.Key, Kpi: FabKpi.Of(g))).Where(x => x.Kpi.Trs < x.Line.TrsTarget * .93).OrderBy(x => x.Kpi.Trs - x.Line.TrsTarget))
+            points.Add(("warn", $"{l.Line.Name} : TRS {Fmt.Pct(l.Kpi.Trs)}", $"sa cible : {Fmt.TargetPct(l.Line.TrsTarget)}"));
+        if (stops.Count(s => s.CauseCode == null) is > 0 and var open)
+            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par la brigade"));
+
+        return new Side(Shop.Fab, $"{lives.Count(l => l.Running)} lignes sur {lives.Count} en marche", lives.All(l => l.Running),
+            FabTeams.On(Fab.Today, Shifts.At(now)), kpi.Trs, trsTarget,
+            new Figure[]
+            {
+                new("Semi-fini net", FabText.Tonnes(kpi.NetT, 0), $"brut {FabText.Tonnes(kpi.Tonnes, 0)}, soit {Fmt.Pct(target > 0 ? kpi.Tonnes / target * 100 : null, 0)} de l'objectif", target > 0 ? Pilotage.Class(Pilotage.OfTarget(kpi.Tonnes / target * 100)) : "nd"),
+                new("Arrêts des lignes", FabText.Minutes(kpi.StopMinutes), $"{Plural.Of(stops.Count, "arrêt")} · disponibilité {Fmt.Pct(kpi.Dispo)}"),
+                new("Déchets de fabrication", Fmt.SharePct(kpi.WastePercent), "cible 1,5 %", FabText.WasteCss(kpi.WastePercent)),
+                new("Postes trop humides", wet.ToString(), $"sur {postes.Count}", wet > 0 ? "warn" : "ok"),
+            },
+            $"{FabText.Tonnes(month.DoneT, 0)} sur {FabText.Tonnes(month.TargetT, 0)}", month.TargetT > 0 ? month.DoneT / month.TargetT * 100 : null, elapsed * 100, Pilotage.StatusClass(month.Status),
+            Top(stops.GroupBy(s => s.Cause).Select(g => (g.Key, g.Sum(s => s.MinutesAt(now))))), points,
+            new[] { ("fabrication/lignes", "Lignes"), ("fabrication/arrets", "Arrêts"), ("pilotage/daily", "Daily"), ("pilotage/mois", "Objectif du mois") }
+                .Where(l => l.Item1 != "pilotage/mois" || Session.Can(Perm.PilotageObjectifs)).ToList());
+    }
+
+    private async Task<Side> ConditionnementAsync(Period period)
+    {
+        var now = Now;
+        var (from, to) = period.Range(now);
+        var (first, last) = period.Days(now);
+        var snap = await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), from, to, null, null);
+        var (monthFrom, monthTo) = Period.Today(now).As(PeriodKind.Month, now).Range(now);
+        var month = period.Kind == PeriodKind.Month ? snap : await Queries.LoadAsync(Actor, Perm.View(Modules.VueEnsemble), monthFrom, monthTo, null, null);
+        IReadOnlyList<ProductionStop>? stops = null;
+        if (Session.Can(StopListService.Permission))
+            stops = (await StopList.SearchAsync(Actor, new StopsFilter(first, last))).Stops;
+        var total = snap.Total;
+        var states = snap.Machines.Where(m => m.State != null).ToList();
+        var running = states.Count(m => m.State!.Running);
+
+        var points = new List<(string, string, string)>();
+        foreach (var s in snap.Sectors.Where(s => s.Kpi?.TrsPercent < s.TrsTarget * .93).OrderBy(s => s.Kpi!.TrsPercent - s.TrsTarget))
+            points.Add(("warn", $"{Sectors.Label(s.Sector)} : TRS {Fmt.Pct(s.Kpi!.TrsPercent)}", $"sa cible : {Fmt.TargetPct(s.TrsTarget ?? 0)}"));
+        foreach (var m in snap.Machines.Where(m => WeightBand.Default.Severity(m.Figures.Kpi?.WeightDeviationPercent) == KpiSeverity.Bad))
+            points.Add(("bad", $"{m.Machine.Name} : écart de poids {Fmt.SignedPct(m.Figures.Kpi!.WeightDeviationPercent)}", "réglage de la peseuse à revoir"));
+        if (stops?.Count(s => s.NeedsCause) is > 0 and var open)
+            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par l'équipe"));
+
+        var figures = new List<Figure>
+        {
+            new("Produit fini emballé", total == null ? Fmt.Missing : FabText.Tonnes(total.ProductionKg / 1000, 0), total == null ? "" : Plural.Of(total.TotalBags, "sac")),
+            stops == null ? new("Disponibilité", Fmt.Pct(PlantData.Availability(total)), "temps de marche sur le temps prévu")
+                : new("Arrêts des machines", FabText.Minutes(stops.Sum(s => s.NetMinutes)), $"{Plural.Of(stops.Count, "arrêt")} · disponibilité {Fmt.Pct(PlantData.Availability(total))}"),
+            new("Déchet emballage", snap.PackagingEntries == 0 ? "—" : Fmt.Kg(snap.PackagingWasteKg), snap.PackagingWastePercent is { } p ? Fmt.SharePct(p) + " de la production" : "aucune saisie"),
+            new("Écart de poids", Fmt.SignedPct(total?.WeightDeviationPercent), total?.GiveawayKg is { } g ? Fmt.Giveaway(g) : "pas de pesée", Fmt.Css(WeightBand.Default.Severity(total?.WeightDeviationPercent))),
+        };
+        var links = new List<(string, string)> { ("production/vue-ensemble", "Vue d'ensemble") };
+        if (Session.Can(Modules.Conditionnement, AppAction.Voir))
+            links.Add(("production/conditionnement", "Machines"));
+        return new Side(Shop.Cond, $"{running} machines sur {states.Count} en marche", running == states.Count,
+            Teams.GetCurrentTeam(now), total?.TrsPercent, snap.TrsTarget, figures,
+            month.Total == null ? Fmt.Missing : FabText.Tonnes(month.Total.ProductionKg / 1000, 0) + " emballées", null, 0, "",
+            stops == null ? null : Top(stops.GroupBy(s => s.NeedsCause ? "À qualifier" : s.CauseLabel).Select(x => (x.Key, x.Sum(s => s.NetMinutes)))),
+            points, links, snap.ProductionError);
+    }
+
+    private static IReadOnlyList<(string, double)> Top(IEnumerable<(string Cause, double Minutes)> causes) => causes.OrderByDescending(c => c.Minutes).Take(4).ToList();
+
+    private RenderFragment Half(Side s) => __builder =>
+    {
+        <section class="card shop-half" data-shop="@s.Shop">
+            <header>
+                <span class="shop-ic">@Icons.Svg(Shop.Icon(s.Shop))</span>
+                <div><h2>@Shop.Name(s.Shop)</h2><small>@(s.Shop == Shop.Fab ? "semoule → semi-fini" : "semi-fini → produit fini")</small></div>
+                <span class="on-duty"><b>@s.OnDuty</b><small>en poste</small></span>
+            </header>
+            @if (s.Trouble != null)
+            {
+                <div class="notice warn">@s.Trouble</div>
+            }
+            <div class="shop-top">
+                <FabricationRing Value="s.Trs" Target="s.TrsTarget ?? 0" />
+                <div>
+                    <b class="@Fmt.Css(TrsBand.SeverityOf(s.TrsTarget, s.Trs))">TRS @Fmt.Pct(s.Trs)</b>
+                    <small>objectif de cet atelier : @Fmt.TargetPct(s.TrsTarget ?? 0)</small>
+                    <span class="chip @(s.AllRun ? "ok" : "warn")">@s.Running</span>
+                </div>
+            </div>
+            <div class="shop-figs">
+                @foreach (var f in s.Figures)
+                {
+                    <div><span>@f.Label</span><b class="@f.Css">@f.Value</b><small>@f.Sub</small></div>
+                }
+            </div>
+            <div class="shop-block">
+                <h3>Avancement du mois <small>@s.MonthText</small></h3>
+                @if (s.MonthPercent is { } done)
+                {
+                    <span class="pl-prog"><span class="fill @s.MonthCss" style="width:@N(Math.Min(100, done))%"></span><span class="mark" style="left:@N(s.MonthMark)%" title="Où en est le mois"></span></span>
+                    <small>@Fmt.Pct(done, 0) de l'objectif, @Fmt.Pct(s.MonthMark, 0) du mois écoulé (trait)</small>
+                }
+                else
+                {
+                    <small>Pas d'objectif mensuel saisi pour le conditionnement.</small>
+                }
+            </div>
+            @if (s.Causes is { } causes)
+            {
+                <div class="shop-block">
+                    <h3>Pourquoi ça s'arrête</h3>
+                    @foreach (var (cause, minutes) in causes)
+                    {
+                        <div class="shop-cause"><span>@cause</span><i><u style="width:@N(minutes / Math.Max(1, causes[0].Minutes) * 100)%"></u></i><b>@FabText.Minutes(minutes)</b></div>
+                    }
+                </div>
+            }
+            <div class="shop-block">
+                <h3>À regarder</h3>
+                @if (s.Points.Count == 0)
+                {
+                    <p class="nd">Rien à signaler sur la période.</p>
+                }
+                @foreach (var (css, title, detail) in s.Points.Take(4))
+                {
+                    <div class="alert"><span class="dot @css"></span><div><b>@title</b><small>@detail</small></div></div>
+                }
+                @if (s.Points.Count > 4)
+                {
+                    <p class="nd">et @Plural.Of(s.Points.Count - 4, "autre point")</p>
+                }
+            </div>
+            <footer>
+                @foreach (var (href, text) in s.Links)
+                {
+                    <a class="bar" href="@href">@text</a>
+                }
+            </footer>
+        </section>
+    };
+
+    private static string N(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+}

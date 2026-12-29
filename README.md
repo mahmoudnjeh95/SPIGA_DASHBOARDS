@@ -66,6 +66,19 @@ start when a SQL Server connection is given. A push to `demo-release` tests,
 builds and installs it (`.github/workflows/deploy-demo.yml`,
 `deploy/Deploy-SpigaDemo.ps1`; `-Remove` takes it away).
 
+Its menu keeps the two ateliers apart (`ModuleCatalog.DemoNavigation`), each with
+its own people, stops and attendance:
+
+- **Fabrication** (semolina to semi-finished): simulated lines (`FabricationDemo`),
+  Brigades 1 to 4, `F_` stop causes, sheets and attendance of their own;
+- **Conditionnement** (semi-finished to finished product): the screens of the live
+  site, Equipes A to D; `conditionnement/a-venir` shows its manager what the
+  fabrication prepares, read only;
+- **Usine**: both side by side for the direction, never added together.
+
+The roles of the fabrication and `resp-conditionnement` (`RoleTemplates.Demo`) and
+the `DemoOnly` modules are never offered on the live site.
+
 `database/demo_package.py` makes the data: the plant of `seed.py` up to now and
 what happens to it during the next 21 days, which the site plays row by row at
 its time (`DemoPlayer.cs`), after a stop too. After that nothing moves: push

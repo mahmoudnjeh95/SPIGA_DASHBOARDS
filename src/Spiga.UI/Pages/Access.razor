@@ -1,6 +1,7 @@
 @page "/admin/acces"
 @inherits SpigaPage
 @inject AccessAdminService Admin
+@inject DemoMode Demo
 @inject AccountScreenService Screens
 @inject DashboardDeckService Deck
 @inject PlantData Plant
@@ -101,7 +102,7 @@
             {
                 <section class="card picked" tabindex="-1" @ref="_opened">
                     <div class="card-head">
-                        <h2>@_role.Name <small>@Plural.Of(HolderCount(_role), "titulaire") · @Plural.Of(_role.IsSystem ? PermissionCatalog.All.Count : _draft.Count, "permission") sur @PermissionCatalog.All.Count</small></h2>
+                        <h2>@_role.Name <small>@Plural.Of(HolderCount(_role), "titulaire") · @Plural.Of(_role.IsSystem ? OfferedCount : _draft.Count, "permission") sur @OfferedCount</small></h2>
                         <HistoryLink Target="@_role.Name" />
                         @if (CanRoles)
                         {
@@ -131,7 +132,7 @@
 
                     <h3 class="sub">Permissions</h3>
                     <div class="perm-grid">
-                        @foreach (var domain in ModuleCatalog.All.GroupBy(m => m.Domain))
+                        @foreach (var domain in ModuleCatalog.Offered(Demo.Enabled).GroupBy(m => m.Domain))
                         {
                             <div class="dom">@domain.Key</div>
                             @foreach (var m in domain)
@@ -370,7 +371,7 @@
                                         <label for="@($"a{index}-team")">Équipe</label>
                                         <select id="@($"a{index}-team")" @bind="a.Team" disabled="@(!editable)" @attributes="@(Mark($"a{index}.team", $"a{index}-team"))">
                                             <option value="" disabled="@(!FormCoversTeams)">Toutes les équipes@(FormCoversTeams ? "" : " (responsables)")</option>
-                                            @foreach (var t in Plant.Teams)
+                                            @foreach (var t in Demo.Enabled ? Plant.Teams.Concat(Spiga.UI.Demo.FabTeams.All) : Plant.Teams)
                                             {
                                                 <option value="@t">@t</option>
                                             }
@@ -1113,7 +1114,10 @@
     // one already there (shown even if this actor could not give it).
     // A role of the form lets the account cover several teams (responsables).
     private bool FormCoversTeams
-        => _form?.Assignments.Any(a => _roles.FirstOrDefault(r => r.Id == a.RoleId)?.EffectivePermissions.Has(Perm.EquipesMultiples) == true) == true;
+        => _form?.Assignments.Any(a => _roles.FirstOrDefault(r => r.Id == a.RoleId)?.EffectivePermissions is { } p && (p.Has(Perm.EquipesMultiples) || p.Has(Perm.FabEquipes))) == true;
+
+    // What the live site does not have is not counted there.
+    private int OfferedCount => ModuleCatalog.Offered(Demo.Enabled).Sum(m => PermissionCatalog.ForModule(m.Key).Count());
 
     private IEnumerable<Role> RoleChoices(int current)
         => _roles.Where(r => _assignable.Any(a => a.Id == r.Id) || r.Id == current);
