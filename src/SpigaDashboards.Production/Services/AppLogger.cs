@@ -10,22 +10,24 @@ namespace SpigaDashboards.App.Services;
 // Windows terminates every process attached to a console when it's closed.)
 public static class AppLogger
 {
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "SpigaDashboards", "logs", "connection.log");
+    // Beside the settings (SettingsService). The account of an IIS app pool may
+    // have no ApplicationData folder at all: the path is then a relative one.
+    private static string LogPath => Path.Combine(SettingsService.SettingsFolder, "logs", "connection.log");
 
-    public static void Log(string message)
+    public static void Log(string message) => Append(LogPath, message);
+
+    public static void Append(string path, string message)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
             var line = $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
-            using var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
             using var writer = new StreamWriter(stream);
             writer.Write(line);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Best-effort logging only; never let a logging failure break the app.
         }

@@ -127,6 +127,22 @@ function Remove-Demo {
     Remove-DemoFolder $DataPath
 }
 
+# Why the demonstration did not start: what Windows and the demonstration itself
+# wrote about it. Only the events that name its own folder or code: the logs of
+# the workflow are public, and the live site has events too.
+function Show-Reason([datetime] $since) {
+    Write-Step 'What the demonstration reported'
+    try {
+        Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction Stop |
+            Where-Object { $_.Level -in 1, 2, 3 } |
+            ForEach-Object { "[$($_.ProviderName)] $($_.Message) $(@($_.Properties | ForEach-Object Value) -join ' ')" } |
+            Where-Object { $_ -like "*$SitePath*" -or $_ -like '*DemoPlayer*' } | Select-Object -First 4 |
+            ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(4000, $_.Length)) }
+    } catch { Write-Host "   event log: $($_.Exception.Message)" }
+    $log = Join-Path $DataPath 'settings\logs\connection.log'
+    if (Test-Path $log) { Get-Content $log -Tail 20 | ForEach-Object { Write-Host "   $_" } }
+}
+
 # ---------- checks: nothing is changed before they all pass ----------
 
 $live = Get-Website | Where-Object Name -eq $LiveSite
@@ -165,6 +181,7 @@ if (Test-Path (Join-Path $PackagePath 'version.txt')) { Get-Content (Join-Path $
 $first = -not $existing
 $kept = $false
 $touched = $false
+$began = Get-Date
 try {
     Write-Step 'Folders'
     $touched = $true
@@ -223,6 +240,7 @@ try {
 }
 catch {
     Write-Host "DEPLOY FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    if ($touched) { Show-Reason $began }
     if ($touched -and $first) {
         Write-Step 'Taking away what was created'
         Remove-Demo
