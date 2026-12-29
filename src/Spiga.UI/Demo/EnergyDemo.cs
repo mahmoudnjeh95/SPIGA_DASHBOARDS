@@ -120,11 +120,11 @@ public sealed partial class FabricationDemo
         Demand(actor, Perm.PilotageActions);
         actor.Demand(Perm.View(Modules.Energie));
         if (typed.Date.Date >= Today)
-            throw new RuleViolationException("Les compteurs se saisissent pour une journée terminée.");
+            throw new RuleViolationException("La saisie des compteurs est possible uniquement pour une journée terminée.");
         if (new[] { typed.GasNm3, typed.MadeKwh, typed.HeatKwh, typed.BoughtKwh, typed.SoldKwh, typed.Hours }.Any(v => v < 0) || typed.Hours > 24)
-            throw new RuleViolationException("Vérifiez les valeurs : aucune ne peut être négative, et la marche ne dépasse pas 24 h.");
+            throw new RuleViolationException("Vérifiez les valeurs : elles doivent être positives et la durée de marche ne peut pas dépasser 24 h.");
         if (typed.MadeKwh + typed.HeatKwh > typed.GasKwh)
-            throw new RuleViolationException("Électricité et chaleur dépassent l'énergie du gaz brûlé : un relevé est faux.");
+            throw new RuleViolationException("L'électricité et la chaleur produites dépassent l'énergie du gaz consommé : vérifiez les relevés.");
         if (typed.SoldKwh > typed.MadeKwh)
             throw new RuleViolationException("L'électricité cédée ne peut pas dépasser l'électricité produite.");
         lock (_gate)

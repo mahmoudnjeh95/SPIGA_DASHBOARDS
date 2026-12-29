@@ -12,7 +12,7 @@ public sealed record FabEquipment(string Name, string Picture)
     {
         [Ateliers.Couscous] = new FabEquipment[] { new("Rouleuse", "rouleuse"), new("Cuiseur", "cuiseur"), new("Séchoir", "sechoir"), new("Refroidisseur", "refroid"), new("Tamiseur", "tamis") },
         [Ateliers.Courtes] = new FabEquipment[] { new("Presse", "presse"), new("Trabatto", "trabatto"), new("Préséchoir", "presechoir"), new("Séchoir", "sechoir"), new("Refroidisseur", "refroid") },
-        [Ateliers.Longues] = new FabEquipment[] { new("Presse", "presse"), new("Étendeuse", "etendeuse"), new("Préséchoir", "presechoir"), new("Séchoir", "sechoir"), new("Scie", "scie") },
+        [Ateliers.Longues] = new FabEquipment[] { new("Presse", "presse"), new("Étendeuse", "etendeuse"), new("Préséchoir", "presechoir"), new("Séchoir", "sechoir"), new("Décanneuse", "scie") },
     };
 
     // In the order of the product.
@@ -104,7 +104,7 @@ public sealed partial class FabricationDemo
         lock (_gate)
         {
             if (Live(lineId).Stop is { } open)
-                throw new RuleViolationException($"{Line(lineId).Name} est déjà à l'arrêt ({open.Equipment}) : redémarrez-la d'abord.");
+                throw new RuleViolationException($"{Line(lineId).Name} est déjà à l'arrêt ({open.Equipment}) : remettez-la en marche avant de déclarer un nouvel arrêt.");
             _declared.Add(new Declaration { LineId = lineId, Equipment = equipment, Start = now, End = Shifts.Start(day, shift).AddHours(8), Code = causeCode, By = actor.DisplayName });
         }
     }
@@ -130,9 +130,9 @@ public sealed partial class FabricationDemo
         Demand(actor, Perm.FabValider, Team(day, shift));
         Check(lineId, equipment, causeCode);
         if (start <= Now)
-            throw new RuleViolationException("Un arrêt se planifie dans le futur.");
+            throw new RuleViolationException("La date de l'arrêt planifié doit être postérieure à l'heure actuelle.");
         if (minutes is < 5 or > 480 || start.AddMinutes(minutes) > Shifts.Start(day, shift).AddHours(8))
-            throw new RuleViolationException("L'arrêt doit finir avant la fin de son poste (06 h, 14 h ou 22 h).");
+            throw new RuleViolationException("L'arrêt doit se terminer avant la fin de son poste (06 h, 14 h ou 22 h).");
         lock (_gate)
         {
             if (_declared.Any(d => d.LineId == lineId && d.Start < start.AddMinutes(minutes) && d.End > start))
@@ -163,7 +163,7 @@ public sealed partial class FabricationDemo
     {
         var atelier = Line(lineId).Atelier;
         if (FabEquipment.Of(atelier).All(e => e.Name != equipment))
-            throw new RuleViolationException("Cette machine n'est pas sur cette ligne.");
+            throw new RuleViolationException("Cette machine n'appartient pas à cette ligne.");
         if (causeCode != null && FabCauses.For(atelier).All(c => c.Code != causeCode))
             throw new RuleViolationException("Cette cause n'existe pas sur cette ligne de fabrication.");
     }

@@ -53,7 +53,7 @@
             @if (Actor.Team is { } own)
             {
                 <span>Votre équipe</span>
-                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Les chiffres ne comptent que les postes de votre équipe">@own</span>
+                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Les résultats portent uniquement sur les postes de votre équipe">@own</span>
             }
             else
             {
@@ -78,15 +78,15 @@
                  Sub="@($"déchets compris · objectif {FabText.Tonnes(_target)}{(IsLive ? " à cette heure" : "")}{(_target > 0 ? $" · {Fmt.Pct(_total.Tonnes / _target * 100, 0)}" : "")}")" />
         <KpiTile Label="Temps d'arrêt" Value="@FabText.Minutes(_total.StopMinutes)"
                  Sub="@($"{Plural.Of(_stopCount, "arrêt")}{(_toQualify > 0 ? $" · {_toQualify} à qualifier" : "")}")" />
-        <KpiTile Label="Postes trop humides" Value="@(_postes.Count == 0 ? Fmt.Missing : _tooWet.ToString())" Css="@(_postes.Count == 0 ? "nd" : _tooWet > 0 ? "warn" : "ok")"
-                 Sub="@(_postes.Count == 0 ? "aucun poste" : _tooWet == 0 ? "tous sous la limite de leur ligne" : $"sur {_postes.Count}, au-dessus de la limite de leur ligne")" />
+        <KpiTile Label="Postes hors limite d'humidité" Value="@(_postes.Count == 0 ? Fmt.Missing : _tooWet.ToString())" Css="@(_postes.Count == 0 ? "nd" : _tooWet > 0 ? "warn" : "ok")"
+                 Sub="@(_postes.Count == 0 ? "aucun poste" : _tooWet == 0 ? "tous conformes à la limite de leur ligne" : $"sur {_postes.Count}, au-dessus de la limite de leur ligne")" />
         <KpiTile Label="Déchets" Value="@Fmt.SharePct(_total.WastePercent)" Css="@FabText.WasteCss(_total.WastePercent)"
                  Sub="@($"{Fmt.Mass(_total.WasteKg)} sur la période")" />
     </div>
 
     @if (_postes.Count == 0)
     {
-        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre équipe ({resting}) sur cette période : l'état des lignes reste visible." : "Aucun poste ne correspond à ces filtres pour l'instant.")</div>
+        <div class="notice info" role="status">@(Actor.Team is { } resting ? $"Aucun poste de votre équipe ({resting}) sur cette période ; l'état des lignes reste affiché." : "Aucun poste ne correspond aux filtres sélectionnés.")</div>
     }
 
     <div class="fab-grid">
@@ -120,7 +120,7 @@
                             })" />
             </section>
         </div>
-        <p class="nd stat-cap">TRS = disponibilité × performance × qualité, sur tout le temps du poste (le conditionnement, lui, déduit ses pauses : les deux TRS ne se comparent pas) ; les temps et les tonnes sont additionnés avant de diviser, jamais une moyenne de pourcentages.</p>
+        <p class="nd stat-cap">TRS = disponibilité × performance × qualité, calculé sur la durée totale du poste. Au conditionnement, les pauses sont déduites : les deux TRS ne sont pas directement comparables. Les résultats cumulés sont calculés à partir des temps et des tonnages, et non d'une moyenne de pourcentages.</p>
     }
 
     <Dialog Open="_open != null" Size="large fab-dlg" Title="@(_open == null ? "" : $"{Fab.Group(_open).Name} · {DetailDay.ToString("dddd d MMMM", Fmt.French)}")" OnClose="() => _open = null">

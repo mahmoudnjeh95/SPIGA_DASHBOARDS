@@ -10,7 +10,7 @@
    Simulated lines (FabricationDemo), demonstration site only. *@
 @if (!Demo.Enabled || !Session.Can(Modules.Pilotage, AppAction.Voir))
 {
-    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Réservé aux rôles qui pilotent l'usine, sur le site de démonstration.</p></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Accès réservé aux fonctions de pilotage, sur le site de démonstration.</p></div>
 }
 else if (_v is { } v)
 {
@@ -18,7 +18,7 @@ else if (_v is { } v)
     <div class="head">
         <div>
             <span class="pre">Pilotage</span><h1>Daily</h1>
-            <p>Journée du @Long(v.Day), de 06 h à 06 h · fabrication simulée ; le conditionnement est dans <a class="link" href="pilotage/ateliers">Les deux ateliers</a></p>
+            <p>Journée du @Long(v.Day), de 06 h à 06 h · données de fabrication simulées ; conditionnement : voir <a class="link" href="pilotage/ateliers">Les deux ateliers</a></p>
         </div>
         <div class="pl-day">
             <button type="button" class="bar small" @onclick="() => Show(v.Day.AddDays(-1))" aria-label="Jour précédent">‹</button>
@@ -53,7 +53,7 @@ else if (_v is { } v)
             </div>
             var open = v.Review.Decisions.Where(d => d.Level != PilotLevel.Vert).ToList();
             <section class="xl-part">
-                <h2>À décider aujourd'hui <small>@(open.Count == 0 ? "rien : tout est au vert" : Plural.Of(open.Count, "sujet"))</small></h2>
+                <h2>Décisions du jour <small>@(open.Count == 0 ? "aucune : tous les indicateurs sont conformes" : Plural.Of(open.Count, "sujet"))</small></h2>
                 <div class="scroll">
                     <table class="pl-xl decide">
                         <thead><tr><th class="n">Indicateur</th><th>Valeur</th><th>Statut</th><th>Décision attendue</th><th>Pilote</th><th>Échéance</th>@if (MayAct) { <th><span class="sr-only">Action</span></th> }</tr></thead>
@@ -70,7 +70,7 @@ else if (_v is { } v)
                         </tbody>
                     </table>
                 </div>
-                <p class="nd">@(v.Review.Decisions.Count - open.Count) autres contrôles au vert : @string.Join(", ", v.Review.Decisions.Where(d => d.Level == PilotLevel.Vert).Select(d => d.Indicator.ToLower(Fmt.French))).</p>
+                <p class="nd">@(v.Review.Decisions.Count - open.Count) autres indicateurs conformes : @string.Join(", ", v.Review.Decisions.Where(d => d.Level == PilotLevel.Vert).Select(d => d.Indicator.ToLower(Fmt.French))).</p>
             </section>
         }
         else if (Parts.TryGetValue(_tab, out var parts))
@@ -81,22 +81,22 @@ else if (_v is { } v)
             }
             @if (_tab == Whole)
             {
-                <a class="link" href="pilotage/mois">Simuler un rattrapage dans Objectif du mois</a>
+                <a class="link" href="pilotage/mois">Accéder au simulateur de rattrapage (Objectif du mois)</a>
             }
         }
         else if (_tab == Sheet)
         {
             <div class="xl-talk">
-                <b>À discuter</b>
+                <b>Points à examiner</b>
                 @foreach (var (row, level) in v.Talk)
                 {
                     <button type="button" class="chip @Pilotage.Class(level) @(row == _row ? "on" : "")" @onclick="() => Pick(row, v.Day)">@row.Name <span>@row.Said(row.Of(v.Last))</span></button>
                 }
                 @if (v.Talk.Count == 0)
                 {
-                    <span class="chip ok">Tout est au vert</span>
+                    <span class="chip ok">Tous les indicateurs sont conformes</span>
                 }
-                <span class="xl-key"><i class="ok"></i>dans l'objectif <i class="warn"></i>à surveiller <i class="bad"></i>hors objectif</span>
+                <span class="xl-key"><i class="ok"></i>objectif respecté <i class="warn"></i>à surveiller <i class="bad"></i>hors objectif</span>
                 <span class="segs">
                     <button type="button" class="seg @(_whole ? "" : "on")" aria-pressed="@(_whole ? "false" : "true")" @onclick="() => _whole = false">7 jours</button>
                     <button type="button" class="seg @(_whole ? "on" : "")" aria-pressed="@(_whole ? "true" : "false")" @onclick="() => _whole = _toDay = true">Mois entier</button>
@@ -174,7 +174,7 @@ else if (_v is { } v)
                     </tbody>
                 </table>
             </div>
-            <p class="nd">Cliquez sur une case pour voir son détail, sur une date pour changer de journée. Colonne Mois : cumul pour les quantités, moyenne pondérée pour les ratios.</p>
+            <p class="nd">Sélectionnez une valeur pour afficher son détail, ou une date pour changer de journée. Colonne Mois : cumul pour les quantités, moyenne pondérée pour les ratios.</p>
         }
     </section>
 
@@ -192,14 +192,14 @@ else if (_v is { } v)
             @foreach (var a in v.Actions)
             {
                 <div class="pl-act @(a.Done ? "done" : IsLate(a) ? "late" : "")" @key="a.Id">
-                    <label class="tick"><input type="checkbox" checked="@a.Done" disabled="@(!MayAct)" @onchange="() => SetDone(a)" aria-label="@($"Action faite : {a.Text}")" /></label>
+                    <label class="tick"><input type="checkbox" checked="@a.Done" disabled="@(!MayAct)" @onchange="() => SetDone(a)" aria-label="@($"Action réalisée : {a.Text}")" /></label>
                     <div class="tx"><b>@a.Text</b><small>@a.Origin@(a.By.Length > 0 ? " · créée par " + a.By : "")</small></div>
                     <span class="who">@a.Owner</span>
-                    <span class="due">@(a.Done ? "faite le " + (a.DoneAt ?? Now).ToString("dd/MM") : a.Due.Date == Fab.Today ? "aujourd'hui" : a.Due.ToString("dd/MM"))</span>
+                    <span class="due">@(a.Done ? "réalisée le " + (a.DoneAt ?? Now).ToString("dd/MM") : a.Due.Date == Fab.Today ? "aujourd'hui" : a.Due.ToString("dd/MM"))</span>
                     <span class="st">
                         @if (!a.Done && a.Discussed >= 3)
                         {
-                            <span class="chip bad" title="Discutée @a.Discussed fois : à porter au niveau supérieur">ESCALADE</span>
+                            <span class="chip bad" title="Examinée @a.Discussed fois : à transmettre au niveau hiérarchique supérieur">ESCALADE</span>
                         }
                         @if (IsLate(a))
                         {
@@ -207,10 +207,10 @@ else if (_v is { } v)
                         }
                         @if (a.Done)
                         {
-                            <span class="chip ok">Faite</span>
+                            <span class="chip ok">Réalisée</span>
                         }
                     </span>
-                    <button type="button" class="bar small" disabled="@(a.Done || !MayAct)" title="Reparlée aujourd'hui sans être faite : à la troisième fois, escalade" @onclick="() => Again(a)">Rediscutée (@a.Discussed)</button>
+                    <button type="button" class="bar small" disabled="@(a.Done || !MayAct)" title="Action réexaminée sans être réalisée : escalade au troisième examen" @onclick="() => Again(a)">Réexaminée (@a.Discussed)</button>
                 </div>
             }
         </div>
@@ -222,7 +222,7 @@ else if (_v is { } v)
             @if (_edit is { } e)
             {
                 <div class="pl-form">
-                    <div class="f"><label for="pl-a-text">Que faut-il faire ?</label><textarea id="pl-a-text" rows="2" autofocus @bind="e.Text" @bind:event="oninput"></textarea></div>
+                    <div class="f"><label for="pl-a-text">Description de l'action</label><textarea id="pl-a-text" rows="2" autofocus @bind="e.Text" @bind:event="oninput"></textarea></div>
                     <div class="f"><label for="pl-a-origin">Origine</label><input id="pl-a-origin" @bind="e.Origin" /></div>
                     <div class="f"><label for="pl-a-owner">Responsable</label><input id="pl-a-owner" list="pl-owners" @bind="e.Owner" @bind:event="oninput" />
                         <datalist id="pl-owners"><option value="Chef de fabrication" /><option value="Chef de conditionnement" /><option value="Maintenance" /><option value="Planning" /><option value="Production" /><option value="Qualité" /></datalist></div>

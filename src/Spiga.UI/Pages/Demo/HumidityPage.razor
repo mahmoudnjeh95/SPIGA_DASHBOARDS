@@ -13,7 +13,7 @@
     <div class="head">
         <div>
             <span class="pre">Qualité</span><h1>Humidité</h1>
-            <p>Produit en sortie de séchoir, par ligne et par produit, comparé à la limite · mesures simulées ; touchez un séchoir pour sa courbe</p>
+            <p>Humidité en sortie de séchoir, par ligne et par produit, comparée à la limite · mesures simulées · sélectionnez un séchoir pour afficher sa courbe</p>
         </div>
         <div class="pl-day">
             <label class="xl-pick">Produit
@@ -41,13 +41,13 @@
                 <span class="hu-top"><img src="_content/Spiga.UI/img/fab/sechoir.svg" alt="" width="230" height="135" /><span><b>@FabText.Code(d.Live.Line)</b><small>@d.Live.Poste.Article.Name</small></span></span>
                 <span class="hu-v"><b>@(d.Live.Running ? Fmt.Pct(d.Live.Humidity) : "À l'arrêt")</b><small>limite @Fmt.Pct(d.Live.Line.HumidityMax)</small></span>
                 <span class="hu-scale" aria-hidden="true"><i style="left:@(At(d.Live.Humidity, d.Live.Line.HumidityMax))%" hidden="@(!d.Live.Running)"></i></span>
-                <small class="@(d.Over > 0 ? "over" : "")">@(d.Over > 0 ? $"24 h : {FabText.Minutes(d.Over)} au-dessus" : "24 h : toujours sous la limite")</small>
+                <small class="@(d.Over > 0 ? "over" : "")">@(d.Over > 0 ? $"Sur 24 h : {FabText.Minutes(d.Over)} hors limite" : "Sur 24 h : conforme à la limite")</small>
             </button>
         }
     </div>
 
     <section class="card xl-card">
-        <div class="card-head"><h2>Par ligne et par jour <small>moyenne en %, pondérée par le tonnage ; cliquez sur une ligne pour son détail</small></h2>
+        <div class="card-head"><h2>Par ligne et par jour <small>moyenne en %, pondérée par le tonnage ; sélectionnez une ligne pour afficher son détail</small></h2>
             <span class="xl-key"><i class="ok"></i>sous la limite <i class="warn"></i>jusqu'à 0,2 point au-dessus <i class="bad"></i>au-delà</span></div>
         <div class="scroll">
             <table class="pl-xl">
@@ -56,7 +56,7 @@
                     {
                         <th>@d.ToString("ddd", Fmt.French)<br />@d.ToString("dd/MM")</th>
                     }
-                    <th class="m">Moyenne</th><th>Postes<br />au-dessus</th></tr></thead>
+                    <th class="m">Moyenne</th><th>Postes<br />hors limite</th></tr></thead>
                 <tbody>
                     @foreach (var line in Fab.Lines)
                     {
@@ -109,7 +109,7 @@
                         })" />
             <div class="row">
                 <section class="xl-part" style="flex:1 1 320px">
-                    <h2>Dépassements <small>@(_overs.Count == 0 ? "aucun en 24 h" : FabText.Minutes(_overs.Sum(o => o.Minutes)))</small></h2>
+                    <h2>Dépassements <small>@(_overs.Count == 0 ? "aucun sur 24 h" : FabText.Minutes(_overs.Sum(o => o.Minutes)))</small></h2>
                     <table class="pl-xl" hidden="@(_overs.Count == 0)">
                         <thead><tr><th>De</th><th>À</th><th>Durée<br />min</th><th>Maxi<br />%</th></tr></thead>
                         <tbody>@foreach (var o in _overs.Take(8)) { <tr><td>@o.From.ToString("ddd HH:mm", Fmt.French)</td><td>@o.To.ToString("HH:mm")</td><td class="v">@Fmt.Num(o.Minutes)</td><td class="v bad">@Fmt.Num(o.Max, 1)</td></tr> }</tbody>
@@ -123,7 +123,7 @@
                     </table>
                 </section>
             </div>
-            <p class="nd">Au-dessus de la limite, le produit se conserve mal : la qualité décide de le libérer, de le resécher ou de le bloquer.</p>
+            <p class="nd">Au-delà de la limite, la conservation du produit n'est plus garantie : le service Qualité décide de sa libération, de son reséchage ou de son blocage.</p>
         }
     </Dialog>
 </RequireAccess>

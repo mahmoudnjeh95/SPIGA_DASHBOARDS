@@ -13,7 +13,7 @@
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>Présences de fabrication</h1>
-            <p>Personnel de fabrication seulement. Celui du conditionnement est pointé à part.</p>
+            <p>Personnel de fabrication uniquement. Le personnel du conditionnement fait l'objet d'un pointage distinct.</p>
         </div>
     </div>
 
@@ -52,7 +52,7 @@
         </div>
         @if (!MayType && Session.Can(Perm.FabPointer))
         {
-            <p class="nd">Vous pointez seulement @Actor.Team : cette feuille est en lecture.</p>
+            <p class="nd">Vous pouvez pointer uniquement @Actor.Team : cette feuille est en lecture seule.</p>
         }
         @foreach (var a in _people)
         {

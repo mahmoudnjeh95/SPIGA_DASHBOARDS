@@ -15,7 +15,7 @@
                         <button type="button" class="seg @(_machine == m.Id ? "on" : "")" aria-pressed="@(_machine == m.Id)" @onclick="() => Choose(m.Id)">@m.Name</button>
                     }
                 </div>
-                <span class="nd">@(_machine == null ? $"{string.Join(" et ", _group.Machines.Select(FabText.Code))} additionnées ; courbes de {FabText.Code(_line)}" : "cette machine seulement")</span>
+                <span class="nd">@(_machine == null ? $"{string.Join(" et ", _group.Machines.Select(FabText.Code))} cumulées ; courbes de {FabText.Code(_line)}" : "cette machine uniquement")</span>
             </div>
         }
         <FabricationTrs Kpi="_kpi" Target="_line.TrsTarget" />
@@ -43,7 +43,7 @@
 
         <div class="row">
             <section class="fab-pane" style="flex:3 1 460px">
-                <h3>Postes du @Day.ToString("dddd d MMMM", Fmt.French) <small>touchez un poste pour voir sa courbe</small></h3>
+                <h3>Postes du @Day.ToString("dddd d MMMM", Fmt.French) <small>sélectionnez un poste pour afficher sa courbe</small></h3>
                 @if (_postes.Count == 0)
                 {
                     <p class="empty">Aucun poste@(Team == null ? "" : $" de {Team}") ce jour.</p>

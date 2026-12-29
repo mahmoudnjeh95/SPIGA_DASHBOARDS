@@ -94,7 +94,8 @@ public static class RoleTemplates
             .ToArray(),
             new[] { "chef-equipe", "operateur" }),
 
-        new("direction", "", "", new[] { Perm.View(Modules.SemiFini), Perm.View(Modules.Fabrication), Perm.View(Modules.Pilotage), Perm.PilotageObjectifs }, Array.Empty<string>()),
+        // The machines of the conditionnement in real time (Tableau de bord), to look at.
+        new("direction", "", "", new[] { Perm.TableauDetaille, Perm.View(Modules.SemiFini), Perm.View(Modules.Fabrication), Perm.View(Modules.Pilotage), Perm.PilotageObjectifs }, Array.Empty<string>()),
         new("resp-production", "", "",
             new[] { Perm.View(Modules.SemiFini), Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabEquipes, Perm.FabPointer, Perm.View(Modules.Pilotage), Perm.PilotageActions, Perm.PilotageObjectifs },
             Array.Empty<string>()),

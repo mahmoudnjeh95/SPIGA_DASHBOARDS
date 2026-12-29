@@ -98,12 +98,12 @@ public static class FabTasks
     public static readonly IReadOnlyList<FabTask> All = new FabTask[]
     {
         new("releve", "Début", "Relève : lignes, arrêts ouverts, niveau des silos"),
-        new("presence", "Début", "Pointer l'équipe et placer les remplaçants", "fabrication/presences", true),
+        new("presence", "Début", "Pointer l'équipe et affecter les remplaçants", "fabrication/presences", true),
         new("of", "Début", "Vérifier l'OF, le produit, le moule ou le calibre"),
-        new("silos", "Début", "Vérifier la semoule et la place dans les silos semi-fini"),
-        new("humidite", "Pendant", "Contrôler l'humidité en sortie de séchoir chaque heure"),
-        new("causes", "Pendant", "Donner une cause à chaque arrêt", "fabrication/arrets", true),
-        new("dechets", "Fin", "Peser les déchets, séparer le rebroyage"),
-        new("fiche", "Fin", "Envoyer les fiches du dernier poste terminé", "fabrication/fiche", true),
+        new("silos", "Début", "Vérifier le stock de semoule et la capacité disponible des silos de semi-finis"),
+        new("humidite", "Pendant", "Contrôler toutes les heures l'humidité en sortie de séchoir"),
+        new("causes", "Pendant", "Qualifier chaque arrêt", "fabrication/arrets", true),
+        new("dechets", "Fin", "Peser les déchets et isoler le rebroyage"),
+        new("fiche", "Fin", "Transmettre les fiches du dernier poste terminé", "fabrication/fiche", true),
     };
 }

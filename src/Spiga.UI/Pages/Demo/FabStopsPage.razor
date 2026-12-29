@@ -11,7 +11,7 @@
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>Arrêts de fabrication</h1>
-            <p>Presses, rouleuses, séchoirs : l'arrêt est déclaré sur <a class="link" href="fabrication/machines">État des machines</a>, sa cause se touche ici.</p>
+            <p>Presses, rouleuses, séchoirs : les arrêts sont déclarés dans l'écran <a class="link" href="fabrication/machines">État des machines</a> et qualifiés ici.</p>
             <span class="page-live">
                 @if (_open > 0)
                 {
@@ -57,7 +57,7 @@
             @if (Actor.Team is { } mine)
             {
                 <span>Votre équipe</span>
-                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Seuls les arrêts de votre équipe sont listés">@mine</span>
+                <span class="chip acc" style="align-self:flex-start;margin-top:5px" title="Seuls les arrêts de votre équipe sont affichés">@mine</span>
             }
             else
             {
@@ -86,10 +86,10 @@
     {
         <section class="card">
             <div class="card-head">
-                <h2>À qualifier <small>@(CanQualify ? "touchez la cause, c'est enregistré" : "la cause est donnée par l'équipe")</small></h2>
+                <h2>À qualifier <small>@(CanQualify ? "sélectionnez la cause ; l'enregistrement est immédiat" : "la cause est renseignée par l'équipe")</small></h2>
                 @if (_toQualify.Count > Shown)
                 {
-                    <button type="button" class="link" @onclick="() => _all = !_all">@(_all ? "Réduire" : $"Voir les {_toQualify.Count}")</button>
+                    <button type="button" class="link" @onclick="() => _all = !_all">@(_all ? "Réduire" : $"Afficher les {_toQualify.Count} arrêts")</button>
                 }
             </div>
             <div class="fab-todo">
@@ -107,7 +107,7 @@
                         }
                         else if (CanQualify)
                         {
-                            <button type="button" class="bar big" @onclick="() => _asked = (s.LineId, s.Start)">Donner la cause</button>
+                            <button type="button" class="bar big" @onclick="() => _asked = (s.LineId, s.Start)">Qualifier l'arrêt</button>
                         }
                     </article>
                 }
@@ -119,9 +119,9 @@
         <KpiTile Label="Temps d'arrêt" Value="@FabText.Minutes(_minutes)" Sub="@Plural.Of(_stops.Count, "arrêt")" />
         <KpiTile Label="Disponibilité" Value="@Fmt.Pct(_kpi.Dispo)" Sub="@($"sur {FabText.Minutes(_kpi.OpenMinutes)} d'ouverture")" />
         <KpiTile Label="Durée moyenne" Value="@(_stops.Count == 0 ? Fmt.Missing : FabText.Minutes(_minutes / _stops.Count))" Sub="par arrêt" />
-        <KpiTile Label="Première cause" Css="txt" Value="@(_pareto.FirstOrDefault(p => p.Code != None)?.Label ?? Fmt.Missing)" Sub="@FirstCauseShare" />
+        <KpiTile Label="Cause principale" Css="txt" Value="@(_pareto.FirstOrDefault(p => p.Code != None)?.Label ?? Fmt.Missing)" Sub="@FirstCauseShare" />
         <KpiTile Label="À qualifier" Value="@_toQualify.Count.ToString()" Css="@(_toQualify.Count == 0 ? "ok" : "warn")"
-                 Sub="@(_toQualify.Count == 0 ? "toutes les causes sont connues" : FabText.Minutes(_toQualify.Sum(s => s.MinutesAt(_readAt))) + " sans cause")" />
+                 Sub="@(_toQualify.Count == 0 ? "tous les arrêts sont qualifiés" : FabText.Minutes(_toQualify.Sum(s => s.MinutesAt(_readAt))) + " sans cause")" />
     </div>
 
     @if (_pareto.Count > 0)
@@ -135,7 +135,7 @@
                                 new ChartSeries("Temps d'arrêt", _pareto.Select(p => (double?)Math.Round(p.Minutes)).ToList(), "var(--bar)"),
                                 new ChartSeries("Cumul", _pareto.Select(p => (double?)Math.Round(p.Cumul, 1)).ToList(), "var(--warn)", ChartKind.Line, ScaleMax: 100, Format: v => Fmt.Pct(v, 0)),
                             })" />
-                <p class="nd stat-cap">Touchez une cause pour ne voir que ses arrêts dans la liste.</p>
+                <p class="nd stat-cap">Sélectionnez une cause pour filtrer la liste des arrêts.</p>
             </section>
             <section class="card" style="flex:2 1 360px">
                 <SpigaChart Title="Temps d'arrêt par ligne" Key="fab-stops-line-chart" Height="260" YMin="0" Labels="@_byLine.Select(l => l.Name).ToList()" Format="@(v => FabText.Minutes(v))"
@@ -215,7 +215,7 @@
     {
         if (CanQualify)
         {
-            <button type="button" class="fab-cause-cell @(s.CauseCode == null ? "warn" : "")" @onclick="() => _edit = s" title="Changer la cause">
+            <button type="button" class="fab-cause-cell @(s.CauseCode == null ? "warn" : "")" @onclick="() => _edit = s" title="Modifier la cause">
                 <span class="cause-dot @FabText.FamilyClass(s.CauseCode)"></span>@s.Cause@(s.End == null ? " · en cours" : "")
             </button>
         }

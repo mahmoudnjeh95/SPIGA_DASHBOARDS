@@ -97,7 +97,7 @@ public sealed record FabSilo(string Atelier, double StockT, double CapacityT, do
     public double Days => DayT > 0 ? StockT / DayT : 0;
     // Full: the lines will stop. Nearly empty: the machines will.
     public string Css => Percent is > 92 or < 12 ? "bad" : Percent is > 82 or < 22 ? "warn" : "ok";
-    public string Say => Percent > 82 ? "bientôt plein : risque d'arrêt des lignes" : Percent < 22 ? "bientôt vide : risque de manque au conditionnement" : "niveau normal";
+    public string Say => Percent > 82 ? "niveau élevé : risque d'arrêt des lignes" : Percent < 22 ? "niveau bas : risque de rupture au conditionnement" : "niveau normal";
 }
 
 // What a line sends to the silos on a day to come (or the one going on).
@@ -271,7 +271,7 @@ public sealed partial class FabricationDemo(TimeProvider clock)
     {
         actor.Demand(permission);
         if (team != null && !actor.AllowsTeam(permission, team))
-            throw new AccessDeniedException($"Ce poste est celui de {team} : vous ne modifiez que les postes de {actor.Team ?? "votre équipe"}.");
+            throw new AccessDeniedException($"Ce poste est celui de {team} : vous pouvez modifier uniquement les postes de {actor.Team ?? "votre équipe"}.");
     }
 
     // causeCode null: takes back the cause just given.
@@ -355,13 +355,13 @@ public sealed partial class FabricationDemo(TimeProvider clock)
         Demand(actor, validate ? Perm.FabValider : Perm.FabSaisir, Team(day, shift));
         var poste = Poste(lineId, day, shift);
         if (poste == null || poste.Sheet == FabSheetState.EnCours)
-            throw new RuleViolationException("La fiche s'ouvre à la fin du poste.");
+            throw new RuleViolationException("La fiche est accessible à la fin du poste.");
         if (poste.Sheet == FabSheetState.Validee)
-            throw new RuleViolationException("Cette fiche vient d'être validée : elle ne se modifie plus.");
+            throw new RuleViolationException("Cette fiche est validée : elle n'est plus modifiable.");
         if (validate && poste.Sheet != FabSheetState.AValider)
-            throw new RuleViolationException("Cette fiche n'a pas encore été envoyée.");
+            throw new RuleViolationException("Cette fiche n'a pas encore été transmise.");
         if (validate && SheetBy(poste) == actor.Login)
-            throw new RuleViolationException("Vous avez envoyé cette fiche : une autre personne la valide.");
+            throw new RuleViolationException("Vous avez transmis cette fiche : elle doit être validée par une autre personne.");
         lock (_gate)
             _sheets[(lineId, day.Date, shift)] = new SheetEntry(tonnes, wasteKg, humidity, comment, validate ? SheetByLocked(lineId, day, shift) ?? actor.Login : actor.Login, Now, validate);
     }
@@ -418,7 +418,7 @@ public sealed partial class FabricationDemo(TimeProvider clock)
         if (Shifts.Start(day, shift) > Now)
             throw new RuleViolationException("Ce poste n'a pas commencé.");
         if (FabPeople.Of(team).All(p => p.Matricule != matricule))
-            throw new RuleViolationException($"Cette personne n'est pas de {team}.");
+            throw new RuleViolationException($"Cette personne n'appartient pas à {team}.");
         lock (_gate)
         {
             _presence[(day.Date, shift, matricule)] = (state, state == FabPresence.Retard ? 15 : 0, actor.DisplayName);
@@ -584,7 +584,7 @@ public sealed partial class FabricationDemo(TimeProvider clock)
             new ExportOrder("EXP-105", "Client E", "Égypte", Ateliers.Courtes, 108, 91, t.AddDays(9), null, 6),
             new ExportOrder("EXP-106", "Client F", "Togo", Ateliers.Couscous, 40, 40, t.AddDays(3), null, 0),
             new ExportOrder("EXP-107", "Client A", "Libye", Ateliers.Couscous, 380, 0, t.AddDays(34), null, 0),
-            new ExportOrder("EXP-108", "Client G", "Sénégal", Ateliers.Couscous, 200, 60, null, "Suspendue : attente de paiement", 0),
+            new ExportOrder("EXP-108", "Client G", "Sénégal", Ateliers.Couscous, 200, 60, null, "Suspendue : en attente de paiement", 0),
         };
     }
 

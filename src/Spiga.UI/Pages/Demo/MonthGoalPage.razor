@@ -8,7 +8,7 @@
    month-end range, catch-up simulator). Simulated lines (FabricationDemo). *@
 @if (!Demo.Enabled || !Session.Can(Perm.PilotageObjectifs))
 {
-    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Réservé aux responsables, sur le site de démonstration.</p></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Accès réservé aux responsables, sur le site de démonstration.</p></div>
 }
 else if (_month.Count > 0)
 {
@@ -18,7 +18,7 @@ else if (_month.Count > 0)
     <div class="head">
         <div>
             <span class="pre">Pilotage</span><h1>Objectif du mois · fabrication</h1>
-            <p>Mois de @Fab.Today.ToString("MMMM yyyy", Fmt.French) · @Days(_left) restants, le reste de la journée compris</p>
+            <p>Mois de @Fab.Today.ToString("MMMM yyyy", Fmt.French) · @Days(_left) restants, journée en cours incluse</p>
         </div>
         <div class="pl-day"><span class="chip acc">Aperçu · lignes simulées</span><AutoRefresh At="_at" OnRefresh="RefreshAsync" /></div>
     </div>
@@ -27,9 +27,9 @@ else if (_month.Count > 0)
         <div>
             <span class="chip @css">@plant.Status</span>
             <h2>@Verdict(plant)</h2>
-            <p>Au rythme actuel, le mois finit entre @T0(plant.LowT) et @T0(plant.HighT), pour un objectif de @T0(plant.TargetT).</p>
+            <p>Au rythme actuel, la production de fin de mois est estimée entre @T0(plant.LowT) et @T0(plant.HighT), pour un objectif de @T0(plant.TargetT).</p>
         </div>
-        <div class="big"><small>Il faut</small><b>@Fmt.Num(plant.RequiredTpd, 0)<i>t/j</i></b></div>
+        <div class="big"><small>Rythme requis</small><b>@Fmt.Num(plant.RequiredTpd, 0)<i>t/j</i></b></div>
         <div class="big"><small>Réalisé sur 7 jours</small><b>@Fmt.Num(plant.RecentTpd, 0)<i>t/j</i></b></div>
     </section>
 
@@ -40,7 +40,7 @@ else if (_month.Count > 0)
             <section class="card pl-goal">
                 <div class="card-head"><h2>@f.Atelier</h2><span class="chip @c">@f.Status</span></div>
                 <div class="pace">
-                    <div><small>Il faut</small><b>@Fmt.Num(f.RequiredTpd, 1)</b></div>
+                    <div><small>Rythme requis</small><b>@Fmt.Num(f.RequiredTpd, 1)</b></div>
                     <div><small>Réalisé 7 j</small><b>@Fmt.Num(f.RecentTpd, 1)</b></div>
                     <span>t/j</span>
                 </div>
@@ -49,12 +49,12 @@ else if (_month.Count > 0)
             </section>
         }
     </div>
-    <p class="nd pl-key">Trait vertical : part du mois écoulée (@Fmt.Pct(_elapsed, 0)). Effort = rythme requis ÷ rythme des 7 derniers jours : OK jusqu'à 90 %, TENDU jusqu'à 100 %, ACCÉLÉRER jusqu'à 130 %, HORS DE PORTÉE au-delà.</p>
+    <p class="nd pl-key">Repère vertical : part du mois écoulée (@Fmt.Pct(_elapsed, 0)). Effort = rythme requis ÷ rythme des 7 derniers jours : OK jusqu'à 90 %, TENDU jusqu'à 100 %, ACCÉLÉRER jusqu'à 130 %, HORS DE PORTÉE au-delà.</p>
 
     <div class="row">
         <section class="card" style="flex:7 1 620px">
             <div class="card-head">
-                <h2>Avance ou retard sur l'objectif</h2>
+                <h2>Écart cumulé par rapport à l'objectif</h2>
                 <div class="segs" role="group" aria-label="Atelier">
                     @foreach (var f in _month.Reverse())
                     {
@@ -65,7 +65,7 @@ else if (_month.Count > 0)
             <SpigaChart Title="@($"Cumul fabriqué moins objectif à ce jour · {_shown}")" Key="pl-month-run" Height="300" Labels="_days" Series="_run" Format="@Gap" />
         </section>
         <section class="card" style="flex:4 1 380px">
-            <h2>Fourchette de fin de mois</h2>
+            <h2>Projection de fin de mois</h2>
             <SpigaChart Title="Écart à l'objectif" Key="pl-month-range" Height="300" Labels="_month.Select(f => f.Atelier).ToList()"
                         Format="@Gap"
                         Series="@(new[] {
@@ -77,13 +77,13 @@ else if (_month.Count > 0)
 
     <section class="card">
         <div class="card-head">
-            <h2>Simulateur de rattrapage <small>déplacez les curseurs : la fin de mois se recalcule aussitôt</small></h2>
-            <button type="button" class="bar small" @onclick="ResetSim">Remettre à zéro</button>
+            <h2>Simulateur de rattrapage <small>ajustez les curseurs : la projection est recalculée immédiatement</small></h2>
+            <button type="button" class="bar small" @onclick="ResetSim">Réinitialiser</button>
         </div>
         <div class="pl-raise">
-            <label>Et si l'objectif montait de <b>@Fmt.Pct(_raise, 0)</b>
+            <label>Hausse de l'objectif : <b>@Fmt.Pct(_raise, 0)</b>
                 <input type="range" min="0" max="10" step="1" value="0" @key="_round" @oninput="e => _raise = Read(e)" aria-label="Hausse de l'objectif en pour cent" /></label>
-            <small>@(_raise > 0 ? $"L'objectif de fabrication passerait de {T0(plant.TargetT)} à {T0(Goal(plant))}." : $"Une commande de plus ce mois-ci, par exemple. Objectif de fabrication : {T0(plant.TargetT)}.")</small>
+            <small>@(_raise > 0 ? $"L'objectif de fabrication passerait de {T0(plant.TargetT)} à {T0(Goal(plant))}." : $"Exemple : commande supplémentaire dans le mois. Objectif de fabrication actuel : {T0(plant.TargetT)}.")</small>
         </div>
         <div class="pl-sim">
             @foreach (var s in _sims)
@@ -102,10 +102,10 @@ else if (_month.Count > 0)
                         <input type="range" min="0" max="@MaxDays" step="1" value="@s.StartDays" @key="(s, 1)" @oninput="e => s.Days = (int)Read(e)" aria-label="@($"Nombre de jours, {f.Atelier}")" /></label>
                     <div class="res"><small>Fin de mois</small><b>@T0(end)</b><small>@Fmt.Pct(end / goal * 100) de l'objectif</small></div>
                     <div class="say">
-                        <span class="chip @(!ok ? "warn" : unreal ? "bad" : "ok")">@(!ok ? "Insuffisant" : unreal ? "Au-delà de la cadence des lignes" : "Objectif couvert")</span>
-                        <small>@(ok ? $"marge de {T0(end - goal)}" : $"il manque {T0(goal - end)}")@(unreal ? $" · maximum des lignes {Fmt.Num(ceiling, 0)} t/j" : "")</small>
+                        <span class="chip @(!ok ? "warn" : unreal ? "bad" : "ok")">@(!ok ? "Insuffisant" : unreal ? "Supérieur à la capacité des lignes" : "Objectif couvert")</span>
+                        <small>@(ok ? $"marge de {T0(end - goal)}" : $"écart de {T0(goal - end)}")@(unreal ? $" · capacité maximale {Fmt.Num(ceiling, 0)} t/j" : "")</small>
                     </div>
-                    <button type="button" class="bar small" disabled="@(Needed(f) <= 0)" title="Le plus petit gain qui couvre l'objectif, sur tous les jours restants" @onclick="() => Fill(f, s)">Gain nécessaire</button>
+                    <button type="button" class="bar small" disabled="@(Needed(f) <= 0)" title="Gain minimal permettant d'atteindre l'objectif sur les jours restants" @onclick="() => Fill(f, s)">Gain nécessaire</button>
                 </div>
             }
             @{
@@ -115,8 +115,8 @@ else if (_month.Count > 0)
             <div class="sim total">
                 <div class="nm"><b>Fabrication</b><small>les trois familles</small></div>
                 <div class="res"><small>Fin de mois</small><b>@T0(sum)</b><small>@Fmt.Pct(sum / Goal(plant) * 100) de l'objectif</small></div>
-                <div class="say"><span class="chip @(sum < Goal(plant) ? "warn" : beyond ? "bad" : "ok")">@(sum < Goal(plant) ? "Insuffisant" : beyond ? "Au-delà de la cadence des lignes" : "Objectif couvert")</span>
-                    <small>@(sum >= Goal(plant) ? $"marge de {T0(sum - Goal(plant))}" : $"il manque {T0(Goal(plant) - sum)}")</small></div>
+                <div class="say"><span class="chip @(sum < Goal(plant) ? "warn" : beyond ? "bad" : "ok")">@(sum < Goal(plant) ? "Insuffisant" : beyond ? "Supérieur à la capacité des lignes" : "Objectif couvert")</span>
+                    <small>@(sum >= Goal(plant) ? $"marge de {T0(sum - Goal(plant))}" : $"écart de {T0(Goal(plant) - sum)}")</small></div>
             </div>
         </div>
     </section>
@@ -237,13 +237,13 @@ else if (_month.Count > 0)
     // ---------- text ----------
 
     private static string Verdict(MonthForecast f)
-        => f.RemainingT <= 0 ? "Objectif atteint : maintenir le rythme"
+        => f.RemainingT <= 0 ? "Objectif atteint : rythme à maintenir"
             : f.Status switch
             {
-                "OK" => "L'objectif est à portée au rythme actuel",
-                "TENDU" => "L'objectif tient, avec peu de marge",
-                "ACCÉLÉRER" => $"Il manque {Fmt.Num(f.RequiredTpd - f.RecentTpd, 0)} t/j pour tenir l'objectif",
-                _ => $"Il faut {Fmt.Num(f.RequiredTpd, 0)} t/j contre {Fmt.Num(f.RecentTpd, 0)} réalisées : à arbitrer",
+                "OK" => "Objectif atteignable au rythme actuel",
+                "TENDU" => "Objectif atteignable, avec une marge réduite",
+                "ACCÉLÉRER" => $"Augmentation de {Fmt.Num(f.RequiredTpd - f.RecentTpd, 0)} t/j nécessaire pour atteindre l'objectif",
+                _ => $"Rythme requis de {Fmt.Num(f.RequiredTpd, 0)} t/j pour {Fmt.Num(f.RecentTpd, 0)} t/j réalisées : arbitrage nécessaire",
             };
 
     private static string T0(double t) => Fmt.Num(t, 0) + Fmt.Nbsp + "t";

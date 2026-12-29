@@ -11,7 +11,7 @@
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>Fiche de fabrication</h1>
-            <p><b>3 chiffres à saisir</b> : tonnage, humidité, déchets. Tout le reste est rempli automatiquement.</p>
+            <p><b>3 valeurs à saisir</b> : tonnage, humidité, déchets. Les autres données sont renseignées automatiquement.</p>
         </div>
         @if (MaySend && FirstToType() is { } next && next != _poste)
         {
@@ -92,10 +92,10 @@
                     </div>
                     @if (TonnesInKg)
                     {
-                        <button type="button" class="bar" style="align-self:flex-start" @onclick="FixKg">Saisi en kg ? Mettre @Fmt.Num(Tonnes / 1000, 2) t</button>
+                        <button type="button" class="bar" style="align-self:flex-start" @onclick="FixKg">Valeur saisie en kg : convertir en @Fmt.Num(Tonnes / 1000, 2) t</button>
                     }
 
-                    <div class="fab-live-h"><b>TRS du poste</b><span class="nd">@(Tonnes == null ? "se calcule pendant la saisie" : Waste == null ? "provisoire : déchets non saisis" : ReadOnly ? "" : "calculé avec vos chiffres")</span></div>
+                    <div class="fab-live-h"><b>TRS du poste</b><span class="nd">@(Tonnes == null ? "calculé au cours de la saisie" : Waste == null ? "provisoire : déchets non saisis" : ReadOnly ? "" : "calculé à partir de vos saisies")</span></div>
                     <FabricationTrs Kpi="TypedKpi" Target="poste.Line.TrsTarget" />
 
                     @if (!ReadOnly || _comment.Length > 0)
@@ -110,7 +110,7 @@
                         <span class="nd">@SendNote</span>
                         @if (CanSend)
                         {
-                            <button type="button" class="bar big @(CanValidate ? "" : "acc")" disabled="@(!Ready || (poste.Sheet == FabSheetState.AValider && !Dirty))" @onclick="() => SaveAsync(false)">@(poste.Sheet == FabSheetState.AValider ? "Envoyer la correction" : "Envoyer")</button>
+                            <button type="button" class="bar big @(CanValidate ? "" : "acc")" disabled="@(!Ready || (poste.Sheet == FabSheetState.AValider && !Dirty))" @onclick="() => SaveAsync(false)">@(poste.Sheet == FabSheetState.AValider ? "Transmettre la correction" : "Transmettre")</button>
                         }
                         @if (CanValidate)
                         {
@@ -123,7 +123,7 @@
                     <div class="card-head">
                         <h2>Le poste <small>@poste.Article.Name · @poste.OrderNo</small></h2>
                     </div>
-                    <div class="fab-auto-h"><span class="fab-auto-tag">Automatique</span><span class="nd">rien à saisir ici</span></div>
+                    <div class="fab-auto-h"><span class="fab-auto-tag">Automatique</span><span class="nd">aucune saisie requise</span></div>
                     <dl class="fab-auto">
                         <div><dt>Date</dt><dd>@poste.ProductionDate.ToString("ddd d MMM", Fmt.French)</dd></div>
                         <div><dt>Poste</dt><dd>@Shifts.Label(poste.ShiftId) <small>@Shifts.Hours(poste.ShiftId)</small></dd></div>
@@ -146,7 +146,7 @@
                     @if (_stops.FirstOrDefault(s => s.CauseCode == null) is { } unknown && Session.Can(Perm.FabQualifier))
                     {
                         <div class="fab-ask">
-                            <p><b>Arrêt de @unknown.Start.ToString("HH:mm")</b> (@FabText.Minutes(unknown.MinutesAt(Fab.Now))) : quelle cause ?</p>
+                            <p><b>Arrêt de @unknown.Start.ToString("HH:mm")</b> (@FabText.Minutes(unknown.MinutesAt(Fab.Now))) : cause à renseigner</p>
                             <FabricationCausePicker Atelier="@poste.Line.Atelier" OnPick="code => QualifyAsync(unknown, code)" />
                         </div>
                     }
@@ -155,7 +155,7 @@
         }
         else
         {
-            <div class="notice info" role="status">@(Actor.Team is { } team && !_sheets.Values.Any(Mine) ? $"{team} ne travaille pas ce jour : choisissez un autre jour." : "Choisissez un poste dans le tableau.")</div>
+            <div class="notice info" role="status">@(Actor.Team is { } team && !_sheets.Values.Any(Mine) ? $"{team} n'est pas planifiée ce jour : sélectionnez une autre date." : "Sélectionnez un poste dans le tableau.")</div>
         }
     </div>
 </RequireAccess>
@@ -209,9 +209,9 @@
     private string SendNote => _poste!.Sheet switch
     {
         FabSheetState.EnCours => $"Poste en cours : la fiche s'ouvre à {_poste.Start.AddHours(8):HH:mm}.",
-        FabSheetState.Validee => "Fiche validée, comptée dans les chiffres de l'usine.",
-        FabSheetState.AValider when !Dirty => CanValidate ? "Vérifiez les 3 chiffres, puis validez." : "Envoyée : une autre personne la valide (chef ou responsable de fabrication).",
-        _ => Filled < 3 ? $"Encore {Plural.Of(3 - Filled, "chiffre")}." : Ready ? "Prête à envoyer." : "Corrigez le chiffre en rouge.",
+        FabSheetState.Validee => "Fiche validée, prise en compte dans les résultats de l'usine.",
+        FabSheetState.AValider when !Dirty => CanValidate ? "Vérifiez les 3 valeurs, puis validez la fiche." : "Fiche transmise : elle doit être validée par une autre personne (chef ou responsable de fabrication).",
+        _ => Filled < 3 ? $"{Plural.Of(3 - Filled, "valeur")} à saisir." : Ready ? "Fiche prête à être transmise." : "Corrigez la valeur signalée en rouge.",
     };
 
     private Check TonnesCheck
@@ -223,10 +223,10 @@
             if (t <= 0)
                 return new("bad", "Le tonnage doit être supérieur à 0", true);
             if (t > Possible)
-                return new("bad", $"Impossible : maximum {Fmt.Num(Possible, 1)} t sur ce poste", true);
+                return new("bad", $"Valeur non valide : maximum {Fmt.Num(Possible, 1)} t sur ce poste", true);
             if (t > Expected * 1.08)
-                return new("warn", "Plus que la cadence nominale : à vérifier");
-            return t < Expected * .6 ? new("warn", "Très bas pour ce temps de marche : à vérifier") : new("ok", "Cohérent avec le temps de marche");
+                return new("warn", "Supérieur à la cadence nominale : à vérifier");
+            return t < Expected * .6 ? new("warn", "Faible au regard du temps de marche : à vérifier") : new("ok", "Cohérent avec le temps de marche");
         }
     }
 
@@ -238,10 +238,10 @@
             if (Humidity is not { } h)
                 return Unreadable(_h);
             if (h is < 5 or > 20)
-                return new("bad", "Impossible : entre 5 et 20 %", true);
+                return new("bad", "Valeur non valide : saisir une valeur entre 5 et 20 %", true);
             if (h > max)
                 return new("warn", $"Au-dessus de la limite de {Fmt.Pct(max)}");
-            return h < max - 2.5 ? new("warn", "Très sec : à vérifier") : new("ok", $"Sous la limite de {Fmt.Pct(max)}");
+            return h < max - 2.5 ? new("warn", "Humidité très basse : à vérifier") : new("ok", $"Sous la limite de {Fmt.Pct(max)}");
         }
     }
 
@@ -257,12 +257,12 @@
                 return new("", "");
             var percent = w / 1000 / t * 100;
             if (percent > 100)
-                return new("bad", "Plus de déchets que de tonnage", true);
+                return new("bad", "Les déchets dépassent le tonnage", true);
             return percent > 5 ? new("warn", $"{Fmt.SharePct(percent)} du tonnage : à vérifier") : new("ok", $"{Fmt.SharePct(percent)} du tonnage");
         }
     }
 
-    private string WasteHint => Tonnes is { } t && t > 0 && t <= Possible ? $"habituel {Fmt.Num(t * 7)} à {Fmt.Num(t * 15)} kg" : "0 s'il n'y en a pas";
+    private string WasteHint => Tonnes is { } t && t > 0 && t <= Possible ? $"valeur habituelle : {Fmt.Num(t * 7)} à {Fmt.Num(t * 15)} kg" : "saisir 0 en l'absence de déchets";
 
     private string DayLabel
     {
@@ -275,7 +275,7 @@
         }
     }
 
-    private static Check Unreadable(string text) => string.IsNullOrWhiteSpace(text) ? new("", "") : new("bad", "Écrivez un nombre", true);
+    private static Check Unreadable(string text) => string.IsNullOrWhiteSpace(text) ? new("", "") : new("bad", "Saisissez une valeur numérique", true);
 
     // « 14,5 » or « 14.5 », as the keypad gives it.
     private static double? Parse(string text)
@@ -412,6 +412,6 @@
             Read();
             Pick(_sheets.GetValueOrDefault((p.Line.Id, p.ShiftId)));
             return Task.CompletedTask;
-        }, $"{(validate ? "Fiche validée" : "Fiche envoyée")} : {p.Line.Name}, {Shifts.Label(p.ShiftId)}");
+        }, $"{(validate ? "Fiche validée" : "Fiche transmise")} : {p.Line.Name}, {Shifts.Label(p.ShiftId)}");
     }
 }

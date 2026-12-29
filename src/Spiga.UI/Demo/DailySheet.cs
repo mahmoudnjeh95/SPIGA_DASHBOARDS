@@ -108,6 +108,6 @@ public static class DailySheet
     {
         var lines = d.Postes.GroupBy(p => p.Line).Select(g => (Line: g.Key, V: of(FabKpi.Of(g)))).Where(x => x.V != null);
         return (low ? lines.OrderBy(x => x.V) : lines.OrderByDescending(x => x.V)).Take(2).ToList() is { Count: > 0 } w
-            ? "Le plus à surveiller : " + string.Join(", ", w.Select(x => $"{Short(x.Line)} ({what} {Fmt.Pct(x.V)})")) : "";
+            ? "Points à surveiller : " + string.Join(", ", w.Select(x => $"{Short(x.Line)} ({what} {Fmt.Pct(x.V)})")) : "";
     }
 }

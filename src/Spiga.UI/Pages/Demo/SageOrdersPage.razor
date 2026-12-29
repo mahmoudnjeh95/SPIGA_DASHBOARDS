@@ -8,7 +8,7 @@
    Nothing is connected yet: orders and clients are made up. *@
 @if (!Demo.Enabled || !Session.Can(Perm.PilotageObjectifs))
 {
-    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Réservé aux responsables, sur le site de démonstration.</p></div>
+    <div class="card" style="max-width:640px"><h2>Écran indisponible</h2><p>Accès réservé aux responsables, sur le site de démonstration.</p></div>
 }
 else
 {
@@ -19,22 +19,22 @@ else
     <div class="head">
         <div>
             <span class="pre">Pilotage</span><h1>OF et commandes</h1>
-            <p>Les OF viennent de Sage, l'avancement est celui de la fabrication (tonnes fabriquées, pas encore conditionnées).</p>
+            <p>Ordres de fabrication issus de Sage. L'avancement correspond aux tonnages fabriqués, avant conditionnement.</p>
         </div>
         <div class="pl-day"><span class="chip warn pl-sage">Aperçu : liaison Sage simulée</span><AutoRefresh At="_at" OnRefresh="RefreshAsync" /></div>
     </div>
 
     <div class="row">
         <KpiTile Label="OF ouverts" Value="@_orders.Count.ToString()" Sub="@($"{Plural.Of(_orders.Count(o => o.TodayT > 0), "OF", "OF")} en production aujourd'hui")" />
-        <KpiTile Label="Reste à fabriquer" Hint="OF du mois" Value="@T0(_orders.Sum(o => o.RemainingT))" Sub="@($"{T0(_orders.Sum(o => o.ProducedT))} faites sur {T0(_orders.Sum(o => o.LaunchedT))} lancées")" />
+        <KpiTile Label="Reste à fabriquer" Hint="OF du mois" Value="@T0(_orders.Sum(o => o.RemainingT))" Sub="@($"{T0(_orders.Sum(o => o.ProducedT))} réalisées sur {T0(_orders.Sum(o => o.LaunchedT))} lancées")" />
         <KpiTile Label="Commandes export en retard" Value="@late.ToString()" Css="@(late > 0 ? "bad" : "ok")" Sub="@($"reste {T0(_exports.Where(e => e.State(today) == ExportState.EnRetard).Sum(e => e.RemainingT))} à produire")" />
-        <KpiTile Label="Commandes export à risque" Value="@risk.ToString()" Css="@(risk > 0 ? "warn" : "ok")" Sub="rythme trop faible pour la date" />
+        <KpiTile Label="Commandes export à risque" Value="@risk.ToString()" Css="@(risk > 0 ? "warn" : "ok")" Sub="cadence insuffisante pour respecter la date" />
         <KpiTile Label="Besoin local couvert" Value="@Fmt.Pct(Cover, 0)" Css="@(Cover >= _elapsed ? "ok" : Cover >= _elapsed - 5 ? "warn" : "bad")" Sub="@($"{Fmt.Pct(_elapsed, 0)} du mois écoulé")" />
     </div>
 
     <div class="row">
         <section class="card" style="flex:7 1 640px">
-            <div class="card-head"><h2>Commandes export <small>les plus urgentes d'abord</small></h2></div>
+            <div class="card-head"><h2>Commandes export <small>classées par ordre d'urgence</small></h2></div>
             <div class="scroll">
                 <table class="t pl-exp">
                     <thead><tr><th>Commande</th><th>Famille</th><th>Fabriqué</th><th class="r">Reste</th><th>Date prévue</th><th>État</th></tr></thead>
@@ -56,7 +56,7 @@ else
             </div>
         </section>
         <section class="card" style="flex:5 1 440px">
-            <div class="card-head"><h2>Besoin local du mois <small>fait, et ce qu'il faudrait à ce jour</small></h2></div>
+            <div class="card-head"><h2>Besoin local du mois <small>réalisé et attendu à ce jour</small></h2></div>
             <div class="pl-needs">
                 @foreach (var n in _needs)
                 {
@@ -70,7 +70,7 @@ else
                     </div>
                 }
             </div>
-            <p class="nd">Trait vertical : part du mois écoulée. À gauche du trait, l'article est en retard sur le besoin.</p>
+            <p class="nd">Repère vertical : part du mois écoulée. Une barre inférieure au repère indique un retard par rapport au besoin.</p>
         </section>
     </div>
 

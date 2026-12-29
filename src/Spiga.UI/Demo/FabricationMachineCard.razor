@@ -13,13 +13,13 @@
                 @switch (Machine.State)
                 {
                     case FabState.Attente:
-                        <text>Ligne arrêtée par une autre machine : <button type="button" class="link" @onclick="() => OnOther.InvokeAsync(Machine.Stop!.Equipment)">@Machine.Stop!.Equipment</button></text>
+                        <text>En attente. Équipement à l'origine de l'arrêt : <button type="button" class="link" @onclick="() => OnOther.InvokeAsync(Machine.Stop!.Equipment)">@Machine.Stop!.Equipment</button></text>
                         break;
                     case FabState.Marche:
                         <text>@_article · @Fmt.Num(_live.RateTph, 1) t/h sur la ligne</text>
                         break;
                     default:
-                        <text>@(Machine.Stop!.CauseCode == null ? "Cause à donner" : Machine.Stop.Cause)@(Machine.Stop.By == null ? "" : " · déclaré par " + Machine.Stop.By)</text>
+                        <text>@(Machine.Stop!.CauseCode == null ? "Cause à renseigner" : Machine.Stop.Cause)@(Machine.Stop.By == null ? "" : " · déclaré par " + Machine.Stop.By)</text>
                         break;
                 }
             </p>
@@ -45,21 +45,21 @@
 
     @if (!MayDeclare && Session.Can(Perm.FabQualifier))
     {
-        <p class="nd">@_onDuty est en poste : c'est cette équipe qui déclare l'état de la machine.</p>
+        <p class="nd">@_onDuty est en poste : seule cette équipe peut déclarer l'état de la machine.</p>
     }
 
     @if (_mode == "stop" && Machine.State == FabState.Marche)
     {
         <section class="fab-pane">
-            <h3>Pourquoi la machine s'arrête-t-elle ? <small>l'arrêt commence maintenant</small></h3>
+            <h3>Cause de l'arrêt <small>l'arrêt est enregistré à l'heure actuelle</small></h3>
             <FabricationCausePicker Atelier="@Machine.Line.Atelier" Equipment="@Machine.Equipment.Name" Label="Cause de l'arrêt déclaré" OnPick="async code => { _mode = null; await OnStop.InvokeAsync(code); }" />
-            <button type="button" class="link" @onclick="async () => { _mode = null; await OnStop.InvokeAsync(null); }">Je ne sais pas encore : déclarer l'arrêt sans cause</button>
+            <button type="button" class="link" @onclick="async () => { _mode = null; await OnStop.InvokeAsync(null); }">Cause non identifiée : déclarer l'arrêt et le qualifier ultérieurement</button>
         </section>
     }
     else if (_mode == "plan")
     {
         <section class="fab-pane">
-            <h3>Planifier un arrêt <small>il doit finir avant la fin de son poste</small></h3>
+            <h3>Planifier un arrêt <small>l'arrêt doit se terminer avant la fin du poste</small></h3>
             <div class="filters">
                 <div class="f"><label for="fm-day">Date</label><input id="fm-day" type="date" @bind="_day" min="@Fab.Today.ToString("yyyy-MM-dd")" /></div>
                 <div class="f"><label for="fm-time">Heure</label><input id="fm-time" type="time" @bind="_time" /></div>
@@ -84,7 +84,7 @@
     else if (MayDeclare && Machine.State == FabState.Arret)
     {
         <section class="fab-pane">
-            <h3>@(Machine.Stop!.CauseCode == null ? "Pourquoi la machine est-elle arrêtée ?" : "Cause de l'arrêt") <small>touchez la cause, c'est enregistré</small></h3>
+            <h3>@(Machine.Stop!.CauseCode == null ? "Qualification de l'arrêt" : "Cause de l'arrêt") <small>sélectionnez la cause ; l'enregistrement est immédiat</small></h3>
             <FabricationCausePicker Atelier="@Machine.Line.Atelier" Equipment="@Machine.Equipment.Name" Current="@Machine.Stop.CauseCode" Label="Cause de l'arrêt en cours" OnPick="code => OnCause.InvokeAsync(code)" />
         </section>
     }
@@ -112,10 +112,10 @@
         </section>
         <div class="fab-side" style="flex:2 1 280px">
             <section class="fab-pane">
-                <h3>Prochains arrêts prévus <small>sur @FabText.Code(Machine.Line)</small></h3>
+                <h3>Prochains arrêts planifiés <small>sur @FabText.Code(Machine.Line)</small></h3>
                 @if (_planned.Count == 0)
                 {
-                    <p class="empty">Rien de prévu dans les 5 jours.</p>
+                    <p class="empty">Aucun arrêt planifié dans les 5 prochains jours.</p>
                 }
                 @foreach (var p in _planned.Take(3))
                 {
@@ -129,7 +129,7 @@
             </section>
             <section class="fab-pane">
                 <h3>En poste <small>@_onDuty</small></h3>
-                <p class="fm-who"><b>@Machine.Equipment.Post(Machine.Line.Atelier)</b>@(_person is { } a ? " · " + (a.Working ? a.Person.Name : (a.Replacement?.Name ?? "poste non tenu") + " (remplace)") : "")</p>
+                <p class="fm-who"><b>@Machine.Equipment.Post(Machine.Line.Atelier)</b>@(_person is { } a ? " · " + (a.Working ? a.Person.Name : (a.Replacement?.Name ?? "poste non pourvu") + " (remplaçant)") : "")</p>
             </section>
         </div>
     </div>

@@ -52,7 +52,7 @@ public static class DailyExcel
             var x = actions[r];
             (a.Cell(r + 2, 1).Value, a.Cell(r + 2, 2).Value, a.Cell(r + 2, 3).Value) = (x.Origin, x.Text, x.Owner);
             a.Cell(r + 2, 4).SetValue(x.Due.Date).Style.DateFormat.Format = "dd/mm/yyyy";
-            a.Cell(r + 2, 5).Value = x.Done ? "Faite" : x.Due.Date < now.Date ? "En retard" : "Ouverte";
+            a.Cell(r + 2, 5).Value = x.Done ? "Réalisée" : x.Due.Date < now.Date ? "En retard" : "Ouverte";
         }
         Lines(a.Range(1, 1, actions.Count + 1, 5));
         a.Column(1).Width = 34;

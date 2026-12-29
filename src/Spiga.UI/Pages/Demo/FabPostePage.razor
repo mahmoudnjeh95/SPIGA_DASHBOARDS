@@ -33,10 +33,10 @@
     {
         <section class="card fab-now @(stop.End == null ? "bad" : "")">
             <div class="card-head">
-                <h2>@(stop.End == null ? "Ligne à l'arrêt : pourquoi ?" : "Donnez la cause de cet arrêt") <small>@(_stops.Count > 1 ? $"encore {_stops.Count - 1} ensuite" : "le dernier")</small></h2>
+                <h2>@(stop.End == null ? "Ligne à l'arrêt : cause à renseigner" : "Arrêt à qualifier") <small>@(_stops.Count > 1 ? $"{_stops.Count} arrêts à qualifier" : "dernier arrêt à qualifier")</small></h2>
                 @if (_stops.Count > 1)
                 {
-                    <a class="link" href="fabrication/arrets">Voir les @_stops.Count</a>
+                    <a class="link" href="fabrication/arrets">Afficher les @_stops.Count arrêts</a>
                 }
             </div>
             <div class="fab-todo-h">
@@ -55,7 +55,7 @@
     {
         <div class="row">
             <KpiTile Label="Semi-fini net" Value="@FabText.Tonnes(_kpi.NetT)" Css="@(_target > 0 ? Pilotage.Class(Pilotage.OfTarget(_kpi.Tonnes / _target * 100)) : "nd")" Sub="@($"brut {FabText.Tonnes(_kpi.Tonnes)} pour {FabText.Tonnes(_target)} attendues à cette heure")" />
-            <KpiTile Label="Arrêts du poste" Value="@FabText.Minutes(_kpi.StopMinutes)" Sub="@($"toutes lignes additionnées · disponibilité {Fmt.Pct(_kpi.Dispo)}")" />
+            <KpiTile Label="Arrêts du poste" Value="@FabText.Minutes(_kpi.StopMinutes)" Sub="@($"toutes lignes confondues · disponibilité {Fmt.Pct(_kpi.Dispo)}")" />
             <KpiTile Label="Déchets" Value="@Fmt.SharePct(_kpi.WastePercent)" Css="@FabText.WasteCss(_kpi.WastePercent)" Sub="@($"{Fmt.Kg(_kpi.WasteKg)} · cible 1,5 %")" />
         </div>
     }
@@ -64,7 +64,7 @@
         @if (Working)
         {
             <section class="card" style="flex:3 1 420px">
-                <div class="card-head"><h2>À faire sur ce poste <small>@_tasks.Count(t => t.Done) sur @_tasks.Count</small></h2></div>
+                <div class="card-head"><h2>Tâches du poste <small>@_tasks.Count(t => t.Done) sur @_tasks.Count</small></h2></div>
                 @foreach (var step in _tasks.GroupBy(t => t.Task.When))
                 {
                     <h3 class="fab-when">@(step.Key == "Pendant" ? "Pendant le poste" : step.Key + " de poste")</h3>
@@ -72,7 +72,7 @@
                     {
                         @if (task.Auto)
                         {
-                            <a class="fab-task @(done ? "done" : "")" href="@task.Route"><i aria-hidden="true">@(done ? "✓" : "")</i><span>@task.Text<small>@(done ? "fait" : "à faire : ouvrir l'écran")</small></span><em aria-hidden="true">›</em></a>
+                            <a class="fab-task @(done ? "done" : "")" href="@task.Route"><i aria-hidden="true">@(done ? "✓" : "")</i><span>@task.Text<small>@(done ? "réalisé" : "à réaliser : ouvrir l'écran")</small></span><em aria-hidden="true">›</em></a>
                         }
                         else
                         {
@@ -84,10 +84,10 @@
         }
         <div class="fab-side" style="flex:2 1 340px">
             <section class="card">
-                <div class="card-head"><h2>Fiches à envoyer <small>@Plural.Of(_sheets.Count, "poste terminé", "postes terminés")</small></h2></div>
+                <div class="card-head"><h2>Fiches à transmettre <small>@Plural.Of(_sheets.Count, "poste terminé", "postes terminés")</small></h2></div>
                 @if (_sheets.Count == 0)
                 {
-                    <p class="empty">Toutes les fiches de l'équipe sont envoyées.</p>
+                    <p class="empty">Toutes les fiches de l'équipe ont été transmises.</p>
                 }
                 @foreach (var p in _sheets.Take(6))
                 {
@@ -101,7 +101,7 @@
             @if (Session.Can(Perm.FabValider) && _toValidate.Count > 0)
             {
                 <section class="card">
-                    <div class="card-head"><h2>Fiches à valider <small>envoyées par vos chefs de ligne</small></h2></div>
+                    <div class="card-head"><h2>Fiches à valider <small>transmises par vos chefs de ligne</small></h2></div>
                     @foreach (var p in _toValidate.Take(4))
                     {
                         <a class="fab-task" href="@SheetHref(p)"><span>@p.Line.Name<small>@p.ProductionDate.ToString("ddd dd/MM", Fmt.French) · @Shifts.Label(p.ShiftId) · @p.Team</small></span><em aria-hidden="true">›</em></a>
@@ -131,15 +131,15 @@
                     }
                     @if (_people.All(p => p.State == FabPresence.Present))
                     {
-                        <p class="empty">Tous les postes sont tenus.</p>
+                        <p class="empty">Tous les postes sont pourvus.</p>
                     }
                 </section>
                 <section class="card">
                     <div class="card-head"><h2>Consignes</h2></div>
-                    <p class="fab-note"><small>De @_before</small>@(_noteBefore.Length > 0 ? _noteBefore : "Rien de signalé.")</p>
+                    <p class="fab-note"><small>De @_before</small>@(_noteBefore.Length > 0 ? _noteBefore : "Aucune consigne particulière.")</p>
                     <div class="f">
-                        <label for="fab-note">Pour l'équipe suivante</label>
-                        <textarea id="fab-note" rows="2" maxlength="400" value="@_note" @onchange="NoteAsync" placeholder="Ce qu'elle doit savoir en arrivant"></textarea>
+                        <label for="fab-note">À l'attention de l'équipe suivante</label>
+                        <textarea id="fab-note" rows="2" maxlength="400" value="@_note" @onchange="NoteAsync" placeholder="Informations à transmettre lors de la relève"></textarea>
                     </div>
                 </section>
             }

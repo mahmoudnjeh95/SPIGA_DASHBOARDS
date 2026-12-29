@@ -16,7 +16,7 @@
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>État des machines</h1>
-            <p>@_team · poste @Shifts.Label(_shift).ToLower(Fmt.French) · l'état est déclaré au poste par l'opérateur</p>
+            <p>@_team · poste @Shifts.Label(_shift).ToLower(Fmt.French) · état déclaré au poste par l'opérateur</p>
             <span class="page-live">
                 <span class="chip ok">@Count(FabState.Marche) en marche</span>
                 @if (Count(FabState.Arret) is > 0 and var stopped)
@@ -55,8 +55,8 @@
             {
                 <button type="button" class="fm-alert @Css(m.State)" @onclick="() => Open(m)">
                     <img src="@m.Equipment.Source" alt="" width="68" height="40" />
-                    <span><b>@m.Equipment.Name @Code(m.Line)</b><small>@FabText.Minutes((_readAt - m.Since).TotalMinutes) · @(m.Stop!.CauseCode == null ? "cause à donner" : m.Stop.Cause)</small></span>
-                    <em>@(m.State == FabState.Planifie ? "Voir" : m.Stop.CauseCode == null && _mayDeclare ? "Donner la cause" : "Voir")</em>
+                    <span><b>@m.Equipment.Name @Code(m.Line)</b><small>@FabText.Minutes((_readAt - m.Since).TotalMinutes) · @(m.Stop!.CauseCode == null ? "à qualifier" : m.Stop.Cause)</small></span>
+                    <em>@(m.State == FabState.Planifie ? "Voir" : m.Stop.CauseCode == null && _mayDeclare ? "Qualifier l'arrêt" : "Voir")</em>
                 </button>
             }
         </section>
@@ -93,7 +93,7 @@
                                         <small>@(m.State switch
                                         {
                                             FabState.Marche => "En marche",
-                                            FabState.Attente => $"attend : {m.Stop!.Equipment}",
+                                            FabState.Attente => $"origine : {m.Stop!.Equipment}",
                                             _ => FabText.Minutes((_readAt - m.Since).TotalMinutes) + (m.Stop!.CauseCode == null ? " · cause ?" : ""),
                                         })</small>
                                     </button>
@@ -105,7 +105,7 @@
             </section>
         }
     </div>
-    <p class="nd stat-cap">Liste des machines et dessins donnés en exemple. L'état est déclaré au poste pour l'instant ; il pourra venir directement de l'automate quand l'accord sera donné, sans changer cet écran. PC1 et PC2, PL1 et PL2 : tonnage, objectif et TRS sont suivis ensemble.</p>
+    <p class="nd stat-cap">Liste et illustrations des équipements présentées à titre d'exemple. L'état est actuellement déclaré au poste ; après accord, il pourra être transmis directement par l'automate, sans modification de cet écran. Pour PC1 et PC2, ainsi que PL1 et PL2, le tonnage, l'objectif et le TRS sont consolidés par ligne.</p>
 
     <Dialog Open="_open != null" Size="large fm-dlg" Title="@(_open is { } o ? $"{o.Equipment} · {Code(Fab.Line(o.LineId))}" : "")" OnClose="Close">
         @if (_open is { } o && _machines[o.LineId].First(m => m.Equipment.Name == o.Equipment) is var m)
@@ -174,7 +174,7 @@
         => Declare(() => Fab.Qualify(Actor, m.Stop!, code), $"{m.Equipment.Name} {Code(m.Line)} : {FabCauses.Label(code)}");
 
     private Task StopAsync(FabMachine m, string? code)
-        => Declare(() => Fab.DeclareStop(Actor, m.Line.Id, m.Equipment.Name, code), $"Arrêt déclaré : {m.Equipment.Name} {Code(m.Line)}{(code == null ? ", cause à donner" : " · " + FabCauses.Label(code))}");
+        => Declare(() => Fab.DeclareStop(Actor, m.Line.Id, m.Equipment.Name, code), $"Arrêt déclaré : {m.Equipment.Name} {Code(m.Line)}{(code == null ? ", à qualifier" : " · " + FabCauses.Label(code))}");
 
     private Task RestartAsync(FabMachine m)
         => Declare(() => Fab.Restart(Actor, m.Line.Id), $"{Fab.Line(m.Line.Id).Name} remise en marche", true);

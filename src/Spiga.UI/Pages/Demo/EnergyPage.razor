@@ -40,7 +40,7 @@
         </section>
         <section class="card kpi">
             <span class="l">Autonomie électrique</span><span class="v">@Fmt.Pct(_cogen.Autonomy, 0)</span>
-            <span class="s">couverte par le cogénérateur · @Fmt.Num(_cogen.BoughtKwh) kWh achetés à la STEG</span>
+            <span class="s">part assurée par la cogénération · @Fmt.Num(_cogen.BoughtKwh) kWh achetés à la STEG</span>
         </section>
         <section class="card kpi">
             <span class="l">Vapeur par tonne</span><span class="v @(EnergyDemo.SteamPerT(_today) is { } v ? Css(Math.Round(v, 3), EnergyDemo.SteamTarget) : "nd")">@Fmt.Num(EnergyDemo.SteamPerT(_today), 3) <small>t/t</small></span>
@@ -49,7 +49,7 @@
     </div>
 
     <section class="card">
-        <div class="card-head"><h2>D'où vient l'énergie, où elle va</h2></div>
+        <div class="card-head"><h2>Bilan énergétique : sources et utilisations</h2></div>
         <div class="en-flow">
             <div class="en-col">
                 <div class="en-box en-gas"><small>Gaz naturel</small><b>@Fmt.Num(_cogen.GasNm3) Nm³</b><span>@Fmt.Num(_cogen.GasKwh) kWh</span></div>
@@ -59,16 +59,16 @@
             <div class="en-box en-cogen"><small>Cogénérateur</small><b>@Fmt.Num(_cogen.Hours, 1) h de marche</b><span>puissance moyenne @Fmt.Num(_cogen.PowerKw) kW</span></div>
             <i class="en-arrow" aria-hidden="true"></i>
             <div class="en-col">
-                <div class="en-box en-elec"><small>Électricité produite</small><b>@Fmt.Num(_cogen.MadeKwh) kWh</b><span>@Share(_cogen.MadeKwh) du gaz · vers l'usine et le réseau</span></div>
+                <div class="en-box en-elec"><small>Électricité produite</small><b>@Fmt.Num(_cogen.MadeKwh) kWh</b><span>@Share(_cogen.MadeKwh) de l'énergie du gaz · usine et réseau</span></div>
                 <div class="en-box en-heat"><small>Chaleur récupérée</small><b>@Fmt.Num(_cogen.HeatKwh) kWh</b><span>@Fmt.Pct(SteamKwh > 0 ? Math.Min(100, _cogen.HeatKwh / SteamKwh * 100) : null, 0) du besoin des séchoirs et cuiseurs</span></div>
-                <div class="en-box en-lost"><small>Pertes</small><b>@Fmt.Num(_cogen.LostKwh) kWh</b><span>@Share(_cogen.LostKwh) du gaz</span></div>
+                <div class="en-box en-lost"><small>Pertes</small><b>@Fmt.Num(_cogen.LostKwh) kWh</b><span>@Share(_cogen.LostKwh) de l'énergie du gaz</span></div>
             </div>
         </div>
-        <p class="nd">La vapeur que la chaleur récupérée ne couvre pas vient de la chaudière : environ @Fmt.Num(Math.Max(0, SteamKwh - _cogen.HeatKwh) / EnergyDemo.BoilerYield / EnergyDemo.KwhPerNm3) Nm³ de gaz en plus ce jour.</p>
+        <p class="nd">Le complément de vapeur est produit par la chaudière, soit une consommation supplémentaire d'environ @Fmt.Num(Math.Max(0, SteamKwh - _cogen.HeatKwh) / EnergyDemo.BoilerYield / EnergyDemo.KwhPerNm3) Nm³ de gaz sur la journée.</p>
     </section>
 
     <section class="card">
-        <div class="card-head"><h2>Consommation électrique par secteur <small>touchez un secteur pour sa tendance</small></h2></div>
+        <div class="card-head"><h2>Consommation électrique par secteur <small>sélectionnez un secteur pour afficher son évolution</small></h2></div>
         <div class="scroll">
             <table class="pl-xl en-areas">
                 <thead><tr><th class="n">Secteur</th><th>kWh</th><th>Part</th><th>Tonnes</th><th>kWh/t</th><th>Cible</th></tr></thead>
@@ -88,7 +88,7 @@
                             }
                             else
                             {
-                                <td class="u" colspan="2">ne fabrique pas</td>
+                                <td class="u" colspan="2">hors production</td>
                             }
                         </tr>
                     }
@@ -103,10 +103,10 @@
     </section>
 
     <div class="xl-talk">
-        <b>Jour par jour@(_area == null ? "" : " · " + EnergyDemo.Name(_area))</b>
+        <b>Évolution journalière@(_area == null ? "" : " · " + EnergyDemo.Name(_area))</b>
         @if (_area != null)
         {
-            <button type="button" class="link" @onclick="() => _area = null">Revenir à l'usine</button>
+            <button type="button" class="link" @onclick="() => _area = null">Afficher toute l'usine</button>
         }
         <span class="segs" style="margin-left:auto">
             @foreach (var n in new[] { 7, 14, 30 })
@@ -120,8 +120,8 @@
     {
         var areas = EnergyDemo.Areas.Where(a => _all.Any(e => e.Area == a && m.Of(e) > 0)).ToList();
         <section class="card xl-card">
-            <div class="card-head"><h2>@m.Name <small>@m.Unit par tonne fabriquée, puis au total</small></h2>
-                <span class="xl-key"><i class="ok"></i>dans l'objectif <i class="warn"></i>jusqu'à 5 % au-dessus <i class="bad"></i>au-delà</span></div>
+            <div class="card-head"><h2>@m.Name <small>@m.Unit par tonne fabriquée et consommation totale</small></h2>
+                <span class="xl-key"><i class="ok"></i>objectif respecté <i class="warn"></i>jusqu'à 5 % au-dessus <i class="bad"></i>au-delà</span></div>
             <div class="row">
                 <div style="flex:1 1 440px;min-width:0">
                     @if (m.TargetOf(_area ?? "PC") is { } areaTarget)
@@ -136,7 +136,7 @@
                     }
                     else
                     {
-                        <p class="empty">Ce secteur ne fabrique pas : pas de consommation par tonne.</p>
+                        <p class="empty">Secteur hors production : consommation par tonne non applicable.</p>
                     }
                 </div>
                 <div style="flex:1 1 440px;min-width:0">
@@ -168,7 +168,7 @@
                                 }
                                 else
                                 {
-                                    <td class="tx" colspan="@(_days + 2)">ne fabrique pas : compté dans le total de l'usine</td>
+                                    <td class="tx" colspan="@(_days + 2)">hors production : inclus dans le total de l'usine</td>
                                 }
                                 <td class="v">@Fmt.Num(own.Sum(m.Of))</td></tr>
                         }
@@ -184,7 +184,7 @@
             </div>
         </section>
     }
-    <p class="nd">Une ligne arrêtée continue de consommer : plus il y a d'arrêts, plus chaque tonne coûte en énergie.</p>
+    <p class="nd">Une ligne à l'arrêt continue de consommer de l'énergie : les arrêts augmentent la consommation par tonne produite.</p>
 
     <Dialog Open="_edit != null" Title="@($"Compteurs du {_day.ToString("dddd d MMMM", Fmt.French)}")" OnClose="() => _edit = null" CloseOnBackdrop="false">
         <ChildContent>
@@ -198,7 +198,7 @@
                             <input id="@("en-" + f.Id)" type="number" inputmode="decimal" min="0" step="any" value="@e[f.Id]" @onchange="x => e[f.Id] = x.Value as string" /></div>
                     }
                 </div>
-                <p class="nd">Relevés de la journée, de 06 h à 06 h. Quand les compteurs seront reliés, ces valeurs arriveront seules.</p>
+                <p class="nd">Relevés de la journée, de 06 h à 06 h. Après raccordement des compteurs, ces valeurs seront alimentées automatiquement.</p>
             }
         </ChildContent>
         <Actions>
@@ -256,7 +256,7 @@
     private static readonly (string Id, string Label, string Unit, Func<CogenDay, double> Of)[] Fields =
     {
         ("gas", "Gaz naturel du cogénérateur", "Nm³", c => c.GasNm3), ("made", "Électricité produite", "kWh", c => c.MadeKwh), ("heat", "Chaleur récupérée", "kWh", c => c.HeatKwh),
-        ("bought", "Achat STEG", "kWh", c => c.BoughtKwh), ("sold", "Cédé au réseau", "kWh", c => c.SoldKwh), ("hours", "Heures de marche", "h", c => c.Hours),
+        ("bought", "Électricité achetée à la STEG", "kWh", c => c.BoughtKwh), ("sold", "Électricité cédée au réseau", "kWh", c => c.SoldKwh), ("hours", "Heures de marche", "h", c => c.Hours),
     };
 
     private Dictionary<string, string?>? _edit;

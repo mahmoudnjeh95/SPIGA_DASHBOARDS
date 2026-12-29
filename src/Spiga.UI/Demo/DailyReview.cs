@@ -69,28 +69,28 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
 
         var decisions = new List<DailyDecision>
         {
-            new("Objectif du mois", total.RemainingT <= 0 ? "atteint" : $"{Fmt.Num(total.RequiredTpd)} t/j à tenir, {Fmt.Num(total.RecentTpd)} réalisées", LevelOf(total.Status),
-                LevelOf(total.Status) == PilotLevel.Vert ? "Garder ce rythme" : total.Status == "HORS DE PORTÉE" ? "Arbitrer : objectif, heures en plus ou report" : "Choisir la ligne à renforcer (onglet Mois)", "Directeur d'usine", "Aujourd'hui"),
+            new("Objectif du mois", total.RemainingT <= 0 ? "atteint" : $"{Fmt.Num(total.RequiredTpd)} t/j requises, {Fmt.Num(total.RecentTpd)} réalisées", LevelOf(total.Status),
+                LevelOf(total.Status) == PilotLevel.Vert ? "Maintenir le rythme" : total.Status == "HORS DE PORTÉE" ? "Arbitrer : objectif, heures supplémentaires ou report" : "Identifier la ligne à renforcer (onglet Mois)", "Directeur d'usine", "Aujourd'hui"),
             new("Lignes à accélérer", behind.Count == 0 ? "aucune" : string.Join(", ", behind.Select(b => b.Atelier)), behind.Count == 0 ? PilotLevel.Vert : behind.Any(b => b.Status == "HORS DE PORTÉE") ? PilotLevel.Rouge : PilotLevel.Orange,
-                behind.Count == 0 ? "" : "Plan de rattrapage ligne par ligne", "Resp. production", "Aujourd'hui"),
+                behind.Count == 0 ? "" : "Établir un plan de rattrapage par ligne", "Resp. production", "Aujourd'hui"),
             new("Production d'hier", $"{Fmt.Num(toGo)} % de l'objectif", Pilotage.OfTarget(toGo),
-                longest is { } c ? $"Première cause d'arrêt : {c.Cause} ({FabText.Minutes(c.Minutes)})" : "", "Resp. production", "Aujourd'hui"),
+                longest is { } c ? $"Cause principale d'arrêt : {c.Cause} ({FabText.Minutes(c.Minutes)})" : "", "Resp. production", "Aujourd'hui"),
             new("TRS sous la cible", low.Count == 0 ? "aucune ligne" : string.Join(", ", low.Select(l => $"{l.Group.Id} {Fmt.Pct(l.Trs, 0)}")), low.Count == 0 ? PilotLevel.Vert : low.Any(l => l.Trs < FabricationDemo.TrsFloor) ? PilotLevel.Rouge : PilotLevel.Orange,
                 low.Count == 0 ? "" : $"Traiter la cause principale de {low[0].Group.Name}", "Chefs de ligne", "J+1"),
             new("Humidité hors limite", wet.Count == 0 ? "aucun poste" : $"{Plural.Of(wet.Count, "poste")} ({string.Join(", ", wet.Select(p => FabText.Code(p.Line)).Distinct())})", wet.Count == 0 ? PilotLevel.Vert : wet.Count > 2 ? PilotLevel.Rouge : PilotLevel.Orange,
-                wet.Count == 0 ? "" : "Décider du lot : libérer, resécher ou bloquer", "Qualité", "Avant expédition"),
+                wet.Count == 0 ? "" : "Statuer sur le lot : libération, reséchage ou blocage", "Qualité", "Avant expédition"),
             new("Fiches de poste manquantes", missing == 0 ? "aucune" : $"{missing} sur {day.Postes.Count}", missing == 0 ? PilotLevel.Vert : missing > 8 ? PilotLevel.Rouge : PilotLevel.Orange,
-                missing == 0 ? "" : "Saisir les fiches : TRS et déchets restent provisoires", "Chefs de ligne", "Avant midi"),
+                missing == 0 ? "" : "Compléter les fiches : TRS et déchets provisoires", "Chefs de ligne", "Avant midi"),
             new("Commandes export en retard", late.Count == 0 ? "aucune" : $"{late.Count} · reste {T(late.Sum(e => e.RemainingT))}", late.Count == 0 ? PilotLevel.Vert : PilotLevel.Rouge,
-                late.Count == 0 ? "" : $"Fixer une date avec le client et lancer en priorité ({string.Join(", ", late.Select(e => e.No))})", "Planning", "Aujourd'hui"),
+                late.Count == 0 ? "" : $"Convenir d'une date avec le client et lancer en priorité ({string.Join(", ", late.Select(e => e.No))})", "Planning", "Aujourd'hui"),
             new("Commandes export à risque", risky.Count == 0 ? "aucune" : $"{risky.Count} · reste {T(risky.Sum(e => e.RemainingT))}", risky.Count == 0 ? PilotLevel.Vert : PilotLevel.Orange,
-                risky.Count == 0 ? "" : "Cadence récente insuffisante : avancer leur passage en ligne", "Planning", "J+2"),
+                risky.Count == 0 ? "" : "Cadence insuffisante : avancer la mise en production", "Planning", "J+2"),
             new("Charge d'ici la fin du mois", $"{Fmt.Num(worst.Percent)} % ({worst.Family})", worst.Percent > 100 ? PilotLevel.Rouge : worst.Percent > 90 ? PilotLevel.Orange : PilotLevel.Vert,
-                worst.Percent > 90 ? "Décaler du besoin local ou renforcer la famille" : "", "Planning", "Aujourd'hui"),
+                worst.Percent > 90 ? "Reporter une partie du besoin local ou renforcer la capacité" : "", "Planning", "Aujourd'hui"),
             new("Couverture semoule et emballage", $"{Fmt.Num(day.Site.SemolinaDays, 1)} j · {Fmt.Num(day.Site.PackagingDays, 1)} j", Pilotage.Below(cover, 5, 3), cover < 5 ? "Confirmer la prochaine livraison" : "", "Approvisionnement", "Aujourd'hui"),
-            new("Effectif", $"{day.Site.Present} présents sur {day.Site.Planned}", Pilotage.Below(staff, 95, 85), staff < 95 ? "Placer les remplaçants des prochains postes" : "", "Chef de fabrication", "Aujourd'hui"),
+            new("Effectif", $"{day.Site.Present} présents sur {day.Site.Planned}", Pilotage.Below(staff, 95, 85), staff < 95 ? "Affecter des remplaçants aux prochains postes" : "", "Chef de fabrication", "Aujourd'hui"),
             new("Actions en retard", overdue == 0 ? "aucune" : overdue.ToString(), overdue == 0 ? PilotLevel.Vert : actions.Any(a => !a.Done && a.Discussed >= 3) ? PilotLevel.Rouge : PilotLevel.Orange,
-                overdue == 0 ? "" : "Clore, ou fixer une nouvelle date et un pilote", "Animateur du Daily", "Pendant la réunion"),
+                overdue == 0 ? "" : "Clôturer ou redéfinir l'échéance et le responsable", "Animateur du Daily", "Pendant la réunion"),
         };
 
         DailyLight Light(string name, string detail, bool typed, params string[] of)
@@ -103,7 +103,7 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
         var lights = new[]
         {
             new DailyLight("Sécurité", Css(accidents), Pilotage.Word(accidents), $"{day.Site.Accidents} accident · {Plural.Of(day.Site.NearMisses, "presqu'accident")}"),
-            Light("Qualité", missing > 0 ? $"{Plural.Of(missing, "fiche manquante", "fiches manquantes")} · déchets {Fmt.SharePct(kpi.WastePercent)}" : $"déchets {Fmt.SharePct(kpi.WastePercent)} · {(wet.Count == 0 ? "humidité conforme" : Plural.Of(wet.Count, "poste") + " trop humide")}", missing == 0, "Humidité hors limite"),
+            Light("Qualité", missing > 0 ? $"{Plural.Of(missing, "fiche manquante", "fiches manquantes")} · déchets {Fmt.SharePct(kpi.WastePercent)}" : $"déchets {Fmt.SharePct(kpi.WastePercent)} · {(wet.Count == 0 ? "humidité conforme" : Plural.Of(wet.Count, "poste") + " hors limite d'humidité")}", missing == 0, "Humidité hors limite"),
             Light("Livraison", $"{late.Count} en retard · {risky.Count} à risque · charge max {Fmt.Num(worst.Percent)} %", true, "Commandes export en retard", "Commandes export à risque", "Charge d'ici la fin du mois"),
             Light("Productivité", $"{Fmt.Num(toGo)} % de l'objectif · TRS {Fmt.Pct(kpi.Trs, 0)}", missing == 0, "Production d'hier", "TRS sous la cible"),
             Light("Équipe et appro", $"{Fmt.Num(staff)} % présents · semoule {Fmt.Num(day.Site.SemolinaDays, 1)} j", true, "Effectif", "Couverture semoule et emballage"),
@@ -112,8 +112,8 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
         var headline = total.Status switch
         {
             "ATTEINT" => $"Objectif du mois atteint : {T(total.DoneT)} pour {T(total.TargetT)}.",
-            "OK" => $"Objectif du mois à portée : {Fmt.Num(total.RequiredTpd)} t/j à tenir, {Fmt.Num(total.RecentTpd)} t/j réalisées sur 7 jours.",
-            var status => $"Objectif du mois {status.ToLower(Fmt.French)} : il faut {Fmt.Num(total.RequiredTpd)} t/j, {Fmt.Num(total.RecentTpd)} t/j réalisées sur 7 jours. Reste {T(total.RemainingT)} en {Fmt.Num(left, 1)} jours.",
+            "OK" => $"Objectif du mois atteignable : {Fmt.Num(total.RequiredTpd)} t/j requises, {Fmt.Num(total.RecentTpd)} t/j réalisées sur 7 jours.",
+            var status => $"Objectif du mois {status.ToLower(Fmt.French)} : {Fmt.Num(total.RequiredTpd)} t/j requises, {Fmt.Num(total.RecentTpd)} t/j réalisées sur 7 jours. Reste {T(total.RemainingT)} en {Fmt.Num(left, 1)} jours.",
         };
         return new(headline, LevelOf(total.Status), lights, decisions.OrderByDescending(d => d.Level).ToList(), tables);
     }
@@ -134,7 +134,7 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
             // The factors that come from the sheets are not judged before all are there.
             var whole = typed == postes.Count;
             string Judged(string css) => whole ? css : "prov";
-            var hint = whole ? null : "Provisoire : une fiche manque";
+            var hint = whole ? null : "Provisoire : fiche manquante";
             var cause = Pilotage.MainCause(stops.Where(s => of(fab.Line(s.LineId))), fab.Now);
             var percent = kpi.Tonnes / target * 100;
             var max = fab.Lines.First(of).HumidityMax;
@@ -149,7 +149,7 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
             };
         }
         var rows = fab.Groups.Select(g => Row(g.Name, "fabrication/lignes?ligne=" + g.Id, l => g.Has(l.Id))).Append(Row("Total usine", null, _ => true, true)).ToList();
-        return new("Hier", "Résultats par ligne", "PC1 et PC2, PL1 et PL2 sont additionnées. Un chiffre en italique est provisoire : une fiche de poste manque.",
+        return new("Hier", "Résultats par ligne", "Les résultats de PC1 et PC2, ainsi que de PL1 et PL2, sont cumulés. Les valeurs en italique sont provisoires : fiche de poste manquante.",
             new[] { "Ligne", "Prod.\nt", "Cible\nt", "% cible", "% cible\n3 jours", "TRS\n%", "Dispo.\n%", "Perf.\n%", "Qualité\n%", "Arrêts\nmin", "Cause n° 1", "Déchets\n%", "Humidité\n%", "Fiches\nsaisies" }, rows, true);
     }
 
@@ -201,14 +201,14 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
             }).ToList());
 
     private static DailyTable Stoppages(FabricationDemo fab)
-        => new("Arrêts prévus", "Prochains arrêts planifiés", "", new[] { "Quand", "Machine", "Motif", "Durée\nmin" },
+        => new("Arrêts prévus", "Prochains arrêts planifiés", "", new[] { "Date et heure", "Machine", "Motif", "Durée\nmin" },
             fab.PlannedStops(days: 3).Take(6).Select(p => (IReadOnlyList<DailyCell>)new DailyCell[]
             {
                 new(p.Start.ToString("ddd dd/MM HH:mm", Fmt.French), Css: "n"), DailyCell.Say($"{p.Equipment} {p.LineId[1..]}"), DailyCell.Say(FabCauses.Label(p.CauseCode)), DailyCell.Num((p.End - p.Start).TotalMinutes),
             }).ToList());
 
     private static DailyTable Export(FabricationDemo fab, IReadOnlyList<ExportOrder> exports)
-        => new("Export", "Commandes export à surveiller", "À risque : due sous 10 jours, et la cadence récente ne suffit pas.",
+        => new("Export", "Commandes export à surveiller", "À risque : échéance sous 10 jours et cadence récente insuffisante.",
             new[] { "Commande", "Client", "Famille", "Besoin\nt", "Réalisé\n%", "Reste\nt", "Date\nprévue", "Jours\nrestants", "Cadence\nrequise t/j", "Cadence\nrécente t/j", "Statut" },
             exports.Where(e => e.State(fab.Today) != ExportState.Soldee).OrderBy(e => e.Due ?? DateTime.MaxValue).Select(e =>
             {
@@ -226,22 +226,22 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
     // ---------- the month ----------
 
     private static DailyTable Pace(IReadOnlyList<MonthForecast> month, double left)
-        => new("Rythme", "Faut-il accélérer ?", $"Effort : cadence requise divisée par celle des 7 derniers jours. Reste {Fmt.Num(left, 1)} jours, celui en cours compris.",
-            new[] { "Ligne", "Objectif\nt", "Réalisé\nt", "Reste\nt", "Requis\nt/j", "Réel 7 j\nt/j", "Effort", "Statut", "Ce qu'il faut faire" },
+        => new("Rythme", "Rythme de production requis", $"Effort : cadence requise divisée par celle des 7 derniers jours. Reste {Fmt.Num(left, 1)} jours, journée en cours incluse.",
+            new[] { "Ligne", "Objectif\nt", "Réalisé\nt", "Reste\nt", "Requis\nt/j", "Réel 7 j\nt/j", "Effort", "Statut", "Action recommandée" },
             month.Select(m => (IReadOnlyList<DailyCell>)new DailyCell[]
             {
                 new(m.Atelier == Pilotage.Whole ? "Total usine" : "Ligne " + m.Atelier, Css: "n"), DailyCell.Num(m.TargetT), DailyCell.Num(m.DoneT), DailyCell.Num(m.RemainingT), DailyCell.Num(m.RequiredTpd, 1), DailyCell.Num(m.RecentTpd, 1),
                 DailyCell.Num(m.Effort, 2, Pilotage.StatusClass(m.Status)), DailyCell.Say(m.Status, "v " + Pilotage.StatusClass(m.Status)),
                 DailyCell.Say(m.Status switch
                 {
-                    "ATTEINT" => "Objectif atteint", "OK" => "Garder ce rythme", "TENDU" => "Aucune marge : protéger la ligne des arrêts",
-                    "ACCÉLÉRER" => $"Gagner {Fmt.Num(m.RequiredTpd - m.RecentTpd, 1)} t/j", _ => $"Il manquera environ {T(Math.Max(0, m.TargetT - m.CentralT))} : à arbitrer",
+                    "ATTEINT" => "Objectif atteint", "OK" => "Maintenir le rythme", "TENDU" => "Marge réduite : limiter les arrêts de la ligne",
+                    "ACCÉLÉRER" => $"Augmenter de {Fmt.Num(m.RequiredTpd - m.RecentTpd, 1)} t/j", _ => $"Déficit estimé à {T(Math.Max(0, m.TargetT - m.CentralT))} : arbitrage nécessaire",
                 }),
             }).ToList(), true);
 
     private static DailyTable Range(IReadOnlyList<MonthForecast> month)
-        => new("Fin de mois", "Où finira-t-on le mois ?", "Bas : le plus faible entre le rythme de 7 jours et celui du mois. Haut : le meilleur des deux, plus 3 %.",
-            new[] { "Ligne", "Objectif\nt", "Bas\nt", "Central\nt", "Haut\nt", "Central\n% objectif", "Atteignable ?" },
+        => new("Fin de mois", "Projection de fin de mois", "Hypothèse basse : rythme le plus faible entre les 7 derniers jours et le mois. Hypothèse haute : rythme le plus élevé des deux, majoré de 3 %.",
+            new[] { "Ligne", "Objectif\nt", "Bas\nt", "Central\nt", "Haut\nt", "Central\n% objectif", "Atteignable" },
             month.Select(m =>
             {
                 var percent = m.TargetT > 0 ? m.CentralT / m.TargetT * 100 : 0;
@@ -256,7 +256,7 @@ public sealed record DailyReview(string Headline, PilotLevel HeadLevel, IReadOnl
     private static DailyTable Days(FabricationDemo fab, IReadOnlyList<DailyDay> week)
     {
         var target = fab.Lines.Sum(l => l.DayTargetT);
-        return new("7 jours", "Les 7 derniers jours, en tonnes", "", new[] { "Jour" }.Concat(fab.Groups.Select(g => g.Id)).Concat(new[] { "Total", "% cible", "Fiches\nsaisies" }).ToList(),
+        return new("7 jours", "Production des 7 derniers jours (tonnes)", "", new[] { "Jour" }.Concat(fab.Groups.Select(g => g.Id)).Concat(new[] { "Total", "% cible", "Fiches\nsaisies" }).ToList(),
             week.Select(d =>
             {
                 var percent = d.Postes.Sum(p => p.Tonnes) / target * 100;

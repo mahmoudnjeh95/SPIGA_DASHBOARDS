@@ -14,7 +14,7 @@
     <div class="head">
         <div>
             <span class="pre">Conditionnement</span><h1>À conditionner</h1>
-            <p>Ce que la fabrication vous prépare : stock des silos, produit en cours et prochains changements.</p>
+            <p>Production à venir : stock des silos, produits en cours de fabrication et prochains changements.</p>
             <span class="page-live"><AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="60" /></span>
         </div>
         <span class="chip acc">Silos et programme simulés</span>
@@ -25,7 +25,7 @@
     @if (_alerts.Count > 0)
     {
         <section class="card">
-            <div class="card-head"><h2>À prendre en compte dans votre planning</h2></div>
+            <div class="card-head"><h2>Points à intégrer au planning</h2></div>
             @foreach (var (css, title, detail) in _alerts)
             {
                 <div class="alert"><span class="dot @css"></span><div><b>@title</b><small>@detail</small></div></div>
@@ -42,8 +42,8 @@
                     <span><b>@s.Silo.Atelier</b><em>@FabText.Tonnes(s.Silo.StockT, 0) en silo</em><small>@Fmt.Pct(s.Silo.Percent, 0) de @FabText.Tonnes(s.Silo.CapacityT, 0) · @s.Silo.Say</small></span>
                 </div>
                 <div class="supply-t">
-                    <div><small>Entré aujourd'hui</small><b>@FabText.Tonnes(s.MadeT, 0)</b></div>
-                    <div><small>Attendu sous 24 h, à ce rythme</small><b>+ @FabText.Tonnes(s.ComingT, 0)</b></div>
+                    <div><small>Entrées du jour</small><b>@FabText.Tonnes(s.MadeT, 0)</b></div>
+                    <div><small>Prévision à 24 h, au rythme actuel</small><b>+ @FabText.Tonnes(s.ComingT, 0)</b></div>
                 </div>
                 @foreach (var l in s.Lives)
                 {
@@ -57,7 +57,7 @@
     </div>
 
     <section class="card">
-        <div class="card-head"><h2>Programme de la fabrication <small>tonnes prévues par jour ; un changement de produit est encadré</small></h2></div>
+        <div class="card-head"><h2>Programme de la fabrication <small>tonnes prévues par jour ; les changements de produit sont encadrés</small></h2></div>
         <div class="scroll">
             <table class="t supply-plan">
                 <thead><tr><th>Ligne</th>@foreach (var d in _days) { <th>@(d == Fab.Today ? "Aujourd'hui" : d.ToString("ddd dd/MM", Fmt.French))</th> }</tr></thead>
@@ -105,13 +105,13 @@
         foreach (var s in _supply)
         {
             if (s.Silo.Percent > 82)
-                _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos remplis à {Fmt.Pct(s.Silo.Percent, 0)}", "à conditionner en premier, sinon les lignes de fabrication s'arrêtent"));
+                _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos remplis à {Fmt.Pct(s.Silo.Percent, 0)}", "à conditionner en priorité pour éviter l'arrêt des lignes de fabrication"));
             else if (s.Silo.Percent < 22)
-                _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos à {Fmt.Pct(s.Silo.Percent, 0)}", "gardez une autre famille en réserve pour vos machines"));
+                _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos à {Fmt.Pct(s.Silo.Percent, 0)}", "prévoir une autre famille de produits pour vos machines"));
             foreach (var l in s.Lives.Where(l => !l.Running))
-                _alerts.Add(("bad", $"{l.Poste.Article.Name} : arrivée interrompue", $"{l.Line.Name} à l'arrêt depuis {FabText.Minutes((_readAt - l.Since).TotalMinutes)}"));
+                _alerts.Add(("bad", $"{l.Poste.Article.Name} : approvisionnement interrompu", $"{l.Line.Name} à l'arrêt depuis {FabText.Minutes((_readAt - l.Since).TotalMinutes)}"));
             foreach (var l in s.Lives.Where(l => l.Running && Math.Round(l.Humidity, 1) > l.Line.HumidityMax))
-                _alerts.Add(("warn", $"{l.Poste.Article.Name} : trop humide pour l'instant", $"{l.Line.Name} à {Fmt.Pct(l.Humidity)} pour {Fmt.Pct(l.Line.HumidityMax)} maximum · à voir avec la qualité avant d'emballer"));
+                _alerts.Add(("warn", $"{l.Poste.Article.Name} : humidité hors limite", $"{l.Line.Name} à {Fmt.Pct(l.Humidity)} pour {Fmt.Pct(l.Line.HumidityMax)} maximum · validation du service Qualité requise avant conditionnement"));
         }
         foreach (var day in _plan.Where(p => p.Changes && p.Day > Fab.Today).GroupBy(p => p.Day).OrderBy(g => g.Key).Take(1))
             _alerts.Add(("off", $"Prochains changements de produit : {day.Key.ToString("dddd d MMMM", Fmt.French)}", string.Join(" · ", day.Select(p => $"{FabText.Code(p.Line)} passe en {p.Article.Name}"))));

@@ -75,6 +75,18 @@ public class FabricationDemoTests
     }
 
     [Fact]
+    public void The_direction_sees_the_machines_in_real_time_on_the_demonstration_only()
+    {
+        var direction = Someone("direction");
+        var entry = ModuleCatalog.DemoNavigation.Single(n => n.Key == "tableau");
+        Assert.Equal(ModuleCatalog.ConditionnementGroup, entry.Group);
+        Assert.True(entry.IsOpenTo(direction.Can));
+        // To look at: no target, no note on the screens, no stop to qualify.
+        Assert.All(new[] { Perm.CibleChoisir, Perm.NoteEcran, Perm.QualifierArrets, Perm.FabQualifier }, p => Assert.False(direction.Can(p)));
+        Assert.DoesNotContain(Perm.TableauDetaille, RoleTemplates.All.Single(t => t.Code == "direction").Permissions);
+    }
+
+    [Fact]
     public void Teams_follow_the_rotation_of_the_conditionnement_with_other_people()
     {
         for (var day = Now.Date; day < Now.Date.AddDays(16); day = day.AddDays(1))
@@ -175,12 +187,12 @@ public class FabricationDemoTests
 
         var at = Shifts.Start(demo.Today.AddDays(2), 1).AddHours(2);
         var chef = Someone("chef-fabrication", demo.Team(demo.Today.AddDays(2), 1));
-        Assert.Throws<AccessDeniedException>(() => demo.PlanStop(Someone("conducteur-fabrication", chef.Team), "FPL2", "Scie", at, 60, "F_NETT"));
-        Assert.Throws<RuleViolationException>(() => demo.PlanStop(chef, "FPL2", "Scie", at.AddHours(5.5), 60, "F_NETT"));
-        demo.PlanStop(chef, "FPL2", "Scie", at, 60, "F_NETT");
-        Assert.Contains(demo.PlannedStops("FPL2"), p => p.Start == at && p.Equipment == "Scie");
+        Assert.Throws<AccessDeniedException>(() => demo.PlanStop(Someone("conducteur-fabrication", chef.Team), "FPL2", "Décanneuse", at, 60, "F_NETT"));
+        Assert.Throws<RuleViolationException>(() => demo.PlanStop(chef, "FPL2", "Décanneuse", at.AddHours(5.5), 60, "F_NETT"));
+        demo.PlanStop(chef, "FPL2", "Décanneuse", at, 60, "F_NETT");
+        Assert.Contains(demo.PlannedStops("FPL2"), p => p.Start == at && p.Equipment == "Décanneuse");
         clock.Local = at.AddMinutes(10);
-        Assert.Equal(FabState.Planifie, demo.Machines(demo.Live("FPL2")).Single(m => m.Equipment.Name == "Scie").State);
+        Assert.Equal(FabState.Planifie, demo.Machines(demo.Live("FPL2")).Single(m => m.Equipment.Name == "Décanneuse").State);
         clock.Local = at.AddMinutes(61);
         Assert.DoesNotContain(demo.Stops(demo.Today, demo.Today, "FPL2"), s => s.Start == at && s.End == null);
     }

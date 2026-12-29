@@ -17,7 +17,7 @@
     <div class="head">
         <div>
             <span class="pre">Usine</span><h1>Les deux ateliers</h1>
-            <p>@_period.Label(Now) · chaque atelier avec ses équipes, ses arrêts et son objectif</p>
+            <p>@_period.Label(Now) · équipes, arrêts et objectifs propres à chaque atelier</p>
             <span class="page-live"><AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Paused="@(!_period.IncludesNow(Now))" /></span>
         </div>
         <div class="filters" style="padding:6px 12px 8px">
@@ -29,7 +29,7 @@
 
     @if (_fab == null)
     {
-        <Loader Text="Lecture des deux ateliers…" />
+        <Loader Text="Chargement des deux ateliers…" />
     }
     else
     {
@@ -38,7 +38,7 @@
             @if (_cond != null)
             {
                 <section class="card shop-mid" aria-label="Stock entre les deux ateliers">
-                    <h2>Silos semi-fini</h2>
+                    <h2>Silos de semi-finis</h2>
                     <small>de la fabrication vers le conditionnement</small>
                     @foreach (var s in Fab.Silos())
                     {
@@ -113,9 +113,9 @@
         foreach (var l in lives.Where(l => !l.Running && period.IncludesNow(now)))
             points.Add(("bad", $"{l.Line.Name} à l'arrêt", $"depuis {FabText.Minutes((now - l.Since).TotalMinutes)} · {l.Stop?.Cause}"));
         foreach (var l in Fab.Groups.Select(g => (Line: g, Kpi: FabKpi.Of(postes.Where(p => g.Has(p.Line.Id))))).Where(x => x.Kpi.Trs < x.Line.TrsTarget).OrderBy(x => x.Kpi.Trs - x.Line.TrsTarget))
-            points.Add(("warn", $"{l.Line.Name} : TRS {Fmt.Pct(l.Kpi.Trs)}", $"sa cible : {Fmt.TargetPct(l.Line.TrsTarget)}"));
+            points.Add(("warn", $"{l.Line.Name} : TRS {Fmt.Pct(l.Kpi.Trs)}", $"cible : {Fmt.TargetPct(l.Line.TrsTarget)}"));
         if (stops.Count(s => s.CauseCode == null) is > 0 and var open)
-            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par l'équipe"));
+            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à qualifier par l'équipe"));
 
         return new Side(Shop.Fab, $"{lives.Count(l => l.Running)} machines sur {lives.Count} en marche", lives.All(l => l.Running),
             FabTeams.On(Fab.Today, Shifts.At(now)), kpi.Trs, trsTarget,
@@ -124,7 +124,7 @@
                 new("Semi-fini net", FabText.Tonnes(kpi.NetT, 0), $"brut {FabText.Tonnes(kpi.Tonnes, 0)}, soit {Fmt.Pct(target > 0 ? kpi.Tonnes / target * 100 : null, 0)} de l'objectif", target > 0 ? Pilotage.Class(Pilotage.OfTarget(kpi.Tonnes / target * 100)) : "nd"),
                 new("Arrêts des lignes", FabText.Minutes(kpi.StopMinutes), $"{Plural.Of(stops.Count, "arrêt")} · disponibilité {Fmt.Pct(kpi.Dispo)}"),
                 new("Déchets de fabrication", Fmt.SharePct(kpi.WastePercent), "cible 1,5 %", FabText.WasteCss(kpi.WastePercent)),
-                new("Postes trop humides", wet.ToString(), $"sur {postes.Count}", wet > 0 ? "warn" : "ok"),
+                new("Postes hors limite d'humidité", wet.ToString(), $"sur {postes.Count}", wet > 0 ? "warn" : "ok"),
             },
             $"{FabText.Tonnes(month.DoneT, 0)} sur {FabText.Tonnes(month.TargetT, 0)}", month.TargetT > 0 ? month.DoneT / month.TargetT * 100 : null, elapsed * 100, Pilotage.StatusClass(month.Status),
             Top(stops.GroupBy(s => s.Cause).Select(g => (g.Key, g.Sum(s => s.MinutesAt(now))))), points,
@@ -150,11 +150,11 @@
 
         var points = new List<(string, string, string)>();
         foreach (var s in snap.Sectors.Where(s => s.Kpi?.TrsPercent < s.TrsTarget * .93).OrderBy(s => s.Kpi!.TrsPercent - s.TrsTarget))
-            points.Add(("warn", $"{Sectors.Label(s.Sector)} : TRS {Fmt.Pct(s.Kpi!.TrsPercent)}", $"sa cible : {Fmt.TargetPct(s.TrsTarget ?? 0)}"));
+            points.Add(("warn", $"{Sectors.Label(s.Sector)} : TRS {Fmt.Pct(s.Kpi!.TrsPercent)}", $"cible : {Fmt.TargetPct(s.TrsTarget ?? 0)}"));
         foreach (var m in snap.Machines.Where(m => WeightBand.Default.Severity(m.Figures.Kpi?.WeightDeviationPercent) == KpiSeverity.Bad))
-            points.Add(("bad", $"{m.Machine.Name} : écart de poids {Fmt.SignedPct(m.Figures.Kpi!.WeightDeviationPercent)}", "réglage de la peseuse à revoir"));
+            points.Add(("bad", $"{m.Machine.Name} : écart de poids {Fmt.SignedPct(m.Figures.Kpi!.WeightDeviationPercent)}", "réglage de la peseuse à vérifier"));
         if (stops?.Count(s => s.NeedsCause) is > 0 and var open)
-            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par l'équipe"));
+            points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à qualifier par l'équipe"));
 
         var figures = new List<Figure>
         {
@@ -206,18 +206,18 @@
                 <h3>Avancement du mois <small>@s.MonthText</small></h3>
                 @if (s.MonthPercent is { } done)
                 {
-                    <span class="pl-prog"><span class="fill @s.MonthCss" style="width:@N(Math.Min(100, done))%"></span><span class="mark" style="left:@N(s.MonthMark)%" title="Où en est le mois"></span></span>
-                    <small>@Fmt.Pct(done, 0) de l'objectif, @Fmt.Pct(s.MonthMark, 0) du mois écoulé (trait)</small>
+                    <span class="pl-prog"><span class="fill @s.MonthCss" style="width:@N(Math.Min(100, done))%"></span><span class="mark" style="left:@N(s.MonthMark)%" title="Part du mois écoulée"></span></span>
+                    <small>@Fmt.Pct(done, 0) de l'objectif, @Fmt.Pct(s.MonthMark, 0) du mois écoulé (repère)</small>
                 }
                 else
                 {
-                    <small>Pas d'objectif mensuel saisi pour le conditionnement.</small>
+                    <small>Aucun objectif mensuel défini pour le conditionnement.</small>
                 }
             </div>
             @if (s.Causes is { } causes)
             {
                 <div class="shop-block">
-                    <h3>Pourquoi ça s'arrête</h3>
+                    <h3>Principales causes d'arrêt</h3>
                     @foreach (var (cause, minutes) in causes)
                     {
                         <div class="shop-cause"><span>@cause</span><i><u style="width:@N(minutes / Math.Max(1, causes[0].Minutes) * 100)%"></u></i><b>@FabText.Minutes(minutes)</b></div>
@@ -225,10 +225,10 @@
                 </div>
             }
             <div class="shop-block">
-                <h3>À regarder</h3>
+                <h3>Points de vigilance</h3>
                 @if (s.Points.Count == 0)
                 {
-                    <p class="nd">Rien à signaler sur la période.</p>
+                    <p class="nd">Aucun point de vigilance sur la période.</p>
                 }
                 @foreach (var (css, title, detail) in s.Points.Take(4))
                 {
