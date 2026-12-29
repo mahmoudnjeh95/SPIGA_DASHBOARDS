@@ -141,7 +141,8 @@
         if (Session.Can(StopListService.Permission))
             stops = (await StopList.SearchAsync(Actor, new StopsFilter(first, last))).Stops;
         var total = snap.Total;
-        var states = snap.Machines.Where(m => m.State != null).ToList();
+        // Now, whatever the period: read with the month, a past day has none.
+        var states = month.Machines.Where(m => m.State != null).ToList();
         var running = states.Count(m => m.State!.Running);
 
         var points = new List<(string, string, string)>();
