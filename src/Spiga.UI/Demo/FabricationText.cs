@@ -21,6 +21,19 @@ public static class FabText
     public static double? TrsTarget(IReadOnlyCollection<FabPoste> postes)
         => postes.Sum(p => p.TheoreticalT) is > 0 and var theory ? postes.Sum(p => p.Line.TrsTarget * p.TheoreticalT) / theory : null;
 
+    // Stylesheet of the machine drawings, a new address for each build.
+    public static readonly string MachinesCss = "_content/Spiga.UI/spiga-demo-machines.css?v=" + typeof(FabText).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..8];
+
+    // « CC1 », « PL2 »: the short name of a machine line.
+    public static string Code(FabLine line) => line.Id[1..];
+
+    // Green from 75 %, orange from 60 %: the thresholds of the plant.
+    public static string TrsCss(double? trs) => trs is { } t ? Pilotage.Class(Pilotage.OfTrs(t)) : "nd";
+
+    public static string StateCss(FabState state) => state switch { FabState.Marche => "run", FabState.Arret => "bad", FabState.Planifie => "plan", _ => "wait" };
+
+    public static string StateWord(FabState state) => state switch { FabState.Marche => "En marche", FabState.Arret => "À l'arrêt", FabState.Planifie => "Arrêt planifié", _ => "En attente" };
+
     // Under the limit; close to it; over it.
     public static string HumidityCss(double? humidity, double max)
         => humidity is not { } h ? "nd" : Math.Round(h, 1) > max ? "bad" : h > max - 0.15 ? "warn" : "ok";

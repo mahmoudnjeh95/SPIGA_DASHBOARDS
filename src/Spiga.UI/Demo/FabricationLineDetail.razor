@@ -5,11 +5,24 @@
 @if (_line != null)
 {
     <div class="fab-detail">
+        @if (_group.Machines.Count > 1)
+        {
+            <div class="fab-pick">
+                <div class="segs" role="group" aria-label="Machine de la ligne">
+                    <button type="button" class="seg @(_machine == null ? "on" : "")" aria-pressed="@(_machine == null)" @onclick="() => Choose(null)">@_group.Name</button>
+                    @foreach (var m in _group.Machines)
+                    {
+                        <button type="button" class="seg @(_machine == m.Id ? "on" : "")" aria-pressed="@(_machine == m.Id)" @onclick="() => Choose(m.Id)">@m.Name</button>
+                    }
+                </div>
+                <span class="nd">@(_machine == null ? $"{string.Join(" et ", _group.Machines.Select(FabText.Code))} additionnées ; courbes de {FabText.Code(_line)}" : "cette machine seulement")</span>
+            </div>
+        }
         <FabricationTrs Kpi="_kpi" Target="_line.TrsTarget" />
 
         <div class="row">
             <section class="fab-pane" style="flex:1 1 420px">
-                <SpigaChart Title="@($"Cadence (t/h) · {_window}")" Key="fab-rate" Height="190" YMin="0" YMax="@(Math.Ceiling(_line.NominalTph * 1.2 * 2) / 2)"
+                <SpigaChart Title="@($"Cadence {FabText.Code(_line)} (t/h) · {_window}")" Key="fab-rate" Height="190" YMin="0" YMax="@(Math.Ceiling(_line.NominalTph * 1.2 * 2) / 2)"
                             Times="_times" Labels="_labels" Format="@(v => Fmt.Num(v, 2) + " t/h")"
                             Series="@(new[]
                             {
@@ -18,7 +31,7 @@
                             })" />
             </section>
             <section class="fab-pane" style="flex:1 1 420px">
-                <SpigaChart Title="@($"Humidité (%) · {_window}")" Key="fab-humidity" Height="190" YMin="@(_line.HumidityMax - 1)" YMax="@(_line.HumidityMax + .5)"
+                <SpigaChart Title="@($"Humidité {FabText.Code(_line)} (%) · {_window}")" Key="fab-humidity" Height="190" YMin="@(_line.HumidityMax - 1)" YMax="@(_line.HumidityMax + .5)"
                             Times="_times" Labels="_labels" Format="@(v => Fmt.Pct(v, 1))"
                             Series="@(new[]
                             {
@@ -42,14 +55,14 @@
                             @foreach (var p in _postes)
                             {
                                 var k = p.Kpi;
-                                <tr class="clickable @(_shift == p.ShiftId ? "sel" : "")" tabindex="0" aria-selected="@(_shift == p.ShiftId)" @onclick="() => Pick(p.ShiftId)">
-                                    <td>@Shifts.Label(p.ShiftId)<small>@p.Team</small></td>
+                                <tr class="clickable @(_shift == p.ShiftId && _line == p.Line ? "sel" : "")" tabindex="0" aria-selected="@(_shift == p.ShiftId && _line == p.Line)" @onclick="() => Pick(p)">
+                                    <td>@Shifts.Label(p.ShiftId)<small>@(_group.Machines.Count > 1 ? FabText.Code(p.Line) + " · " : "")@p.Team</small></td>
                                     <td class="n">@p.Article.Name<small>@p.OrderNo</small></td>
                                     <td class="r">@FabText.Tonnes(p.Tonnes)</td>
                                     <td class="r">@FabText.Minutes(p.StopMinutes)</td>
                                     <td class="r @FabText.HumidityCss(p.Humidity, _line.HumidityMax)">@Fmt.Pct(p.Humidity)</td>
                                     <td class="r">@Fmt.Kg(p.WasteKg)</td>
-                                    <td class="r @Fmt.Css(TrsBand.SeverityOf(_line.TrsTarget, k.Trs))">@Fmt.Pct(k.Trs)</td>
+                                    <td class="r @FabText.TrsCss(k.Trs)">@Fmt.Pct(k.Trs)</td>
                                 </tr>
                             }
                         </tbody>
@@ -68,7 +81,7 @@
                         <li>
                             <span class="cause-dot @FabText.FamilyClass(s.CauseCode)"></span>
                             <b>@s.Start.ToString("HH:mm") → @(s.End?.ToString("HH:mm") ?? "en cours")</b>
-                            <span class="@(s.CauseCode == null ? "warn" : "")">@s.Cause</span>
+                            <span class="@(s.CauseCode == null ? "warn" : "")">@s.Cause<small> · @s.Equipment@(_group.Machines.Count > 1 ? " " + s.LineId[1..] : "")</small></span>
                             <em>@FabText.Minutes(s.MinutesAt(Fab.Now))</em>
                         </li>
                     }
@@ -79,12 +92,15 @@
 }
 
 @code {
-    [Parameter, EditorRequired] public string LineId { get; set; } = "";
+    [Parameter, EditorRequired] public string GroupId { get; set; } = "";
     [Parameter] public DateTime Day { get; set; }
     // Read again by the page: the same detail, up to now.
     [Parameter] public DateTime At { get; set; }
     [Parameter] public string? Team { get; set; }
 
+    // _machine: only this one of the line; the curves are always those of one machine.
+    private FabGroup _group = default!;
+    private string? _machine;
     private FabLine? _line;
     private FabKpi _kpi = default!;
     private IReadOnlyList<FabPoste> _postes = Array.Empty<FabPoste>();
@@ -98,19 +114,33 @@
 
     protected override void OnParametersSet()
     {
-        if (_shown != (LineId, Day))
-            _shift = null;
-        _shown = (LineId, Day);
-        _line = Fab.Line(LineId);
-        _postes = Fab.Postes(Day, Day, LineId, team: Team);
-        _stops = Fab.Stops(Day, Day, LineId, team: Team);
+        if (_shown != (GroupId, Day))
+        {
+            (_shift, _machine) = (null, null);
+            _group = Fab.Group(GroupId);
+            _line = _group.Machines[0];
+        }
+        _shown = (GroupId, Day);
+        Read();
+    }
+
+    private void Read()
+    {
+        _postes = Fab.Postes(Day, Day, _machine, team: Team).Where(p => _group.Has(p.Line.Id)).OrderBy(p => p.Start).ToList();
+        _stops = Fab.Stops(Day, Day, _machine, team: Team).Where(s => _group.Has(s.LineId)).ToList();
         _kpi = FabKpi.Of(_postes);
         Draw();
     }
 
-    private void Pick(int shift)
+    private void Choose(string? machine)
     {
-        _shift = _shift == shift ? null : shift;
+        (_machine, _shift, _line) = (machine, null, machine == null ? _group.Machines[0] : Fab.Line(machine));
+        Read();
+    }
+
+    private void Pick(FabPoste p)
+    {
+        (_shift, _line) = (_shift == p.ShiftId && _line == p.Line ? null : p.ShiftId, p.Line);
         Draw();
     }
 
@@ -138,7 +168,7 @@
             _window = "journée";
         }
         from = new DateTime(from.Ticks - from.Ticks % TimeSpan.FromMinutes(5).Ticks);
-        _points = Fab.Series(LineId, from, to < now ? to : now);
+        _points = Fab.Series(_line!.Id, from, to < now ? to : now);
         _times = _points.Select(p => p.At).ToList();
         _labels = _points.Select(p => p.At.ToString("HH:mm")).ToList();
     }

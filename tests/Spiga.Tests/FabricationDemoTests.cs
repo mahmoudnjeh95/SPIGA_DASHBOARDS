@@ -49,7 +49,7 @@ public class FabricationDemoTests
         foreach (var line in demo.Lines)
         {
             var kpi = FabKpi.Of(demo.Postes(demo.Today.AddDays(-14), demo.Today.AddDays(-1), line.Id));
-            Assert.InRange(kpi.Trs!.Value, 70, 95);
+            Assert.InRange(kpi.Trs!.Value, 62, 90);
             Assert.InRange(kpi.Humidity!.Value, 11, 13);
             Assert.Equal(kpi.Trs.Value, kpi.Dispo!.Value * kpi.Perf!.Value * kpi.Qualite!.Value / 10000, 1);
         }
@@ -59,7 +59,7 @@ public class FabricationDemoTests
 
     [Fact]
     public void The_preview_screens_are_kept_for_the_demonstration_site()
-        => Assert.Equal(10, ModuleCatalog.Navigation.Count(n => n.DemoOnly));
+        => Assert.Equal(11, ModuleCatalog.Navigation.Count(n => n.DemoOnly));
 
     // ---------- two ateliers, two sets of people ----------
 
@@ -113,6 +113,76 @@ public class FabricationDemoTests
         Assert.Throws<AccessDeniedException>(() => demo.SetPresence(Someone("chef-equipe", demo.Team(demo.Today, 1)), demo.Today, 1, "F-101", FabPresence.Absent));
         Assert.Throws<AccessDeniedException>(() => demo.AddAction(Someone("operateur", "Equipe A"), "Daily", "x", "y", demo.Today));
         Assert.Throws<AccessDeniedException>(() => demo.AddAction(Someone("direction"), "Daily", "x", "y", demo.Today));
+    }
+
+    [Fact]
+    public void Lines_of_the_plant_with_their_machines_and_real_targets()
+    {
+        var demo = new FabricationDemo(new At(Now));
+        Assert.Equal(8, demo.Lines.Count);
+        Assert.Equal(new[] { "CC1", "CC2", "CC3", "CC4", "PC", "PL" }, demo.Groups.Select(g => g.Id));
+        Assert.Equal(new[] { "FPL1", "FPL2" }, demo.Group("PL").Machines.Select(m => m.Id));
+        Assert.Equal(new double[] { 75, 50, 87, 53 }, new[] { "CC1", "CC2", "PC", "PL" }.Select(g => demo.Group(g).DayTargetT));
+        foreach (var cause in FabCauses.All)
+            Assert.All(cause.Ateliers, a => Assert.Contains(FabEquipment.Of(a), e => e.Name == FabEquipment.OfCause(a, cause.Code, 7)));
+    }
+
+    [Fact]
+    public void A_declared_stop_is_a_stop_everywhere_until_the_restart()
+    {
+        var clock = new At(Now);
+        var demo = new FabricationDemo(clock);
+        var shift = Shifts.At(Now);
+        var team = demo.Team(demo.Today, shift);
+        var line = demo.Lines.First(l => demo.Live(l.Id).Running).Id;
+        var equipment = FabEquipment.Of(demo.Line(line).Atelier)[1].Name;
+        var operatorOnDuty = Someone("conducteur-fabrication", team);
+        foreach (var refused in new[] { Someone("operateur", team), Someone("direction"), Someone("conducteur-fabrication", FabTeams.All.First(t => t != team)) })
+            Assert.Throws<AccessDeniedException>(() => demo.DeclareStop(refused, line, equipment, null));
+        Assert.Throws<RuleViolationException>(() => demo.DeclareStop(operatorOnDuty, line, "Peseuse", null));
+
+        var stopped = demo.Poste(line, demo.Today, shift)!.StopMinutes;
+        demo.DeclareStop(operatorOnDuty, line, equipment, null);
+        Assert.Throws<RuleViolationException>(() => demo.DeclareStop(operatorOnDuty, line, equipment, null));
+        clock.Local = Now.AddMinutes(20);
+        var live = demo.Live(line);
+        Assert.False(live.Running);
+        Assert.Equal((equipment, Now), (live.Stop!.Equipment, live.Since));
+        Assert.Equal(FabState.Arret, demo.Machines(live).Single(m => m.Equipment.Name == equipment).State);
+        Assert.Equal(4, demo.Machines(live).Count(m => m.State == FabState.Attente));
+        Assert.Equal(stopped + 20, demo.Poste(line, demo.Today, shift)!.StopMinutes, 3);
+
+        demo.Restart(operatorOnDuty, line);
+        clock.Local = Now.AddMinutes(21);
+        var ended = demo.Stops(demo.Today, demo.Today, line).Single(s => s.Start == Now);
+        Assert.Equal((Now.AddMinutes(20), null, team), (ended.End!.Value, ended.CauseCode, ended.Team));
+        // Never two stops of one line at the same time.
+        clock.Local = Now.AddDays(1);
+        var all = demo.Stops(demo.Today.AddDays(-3), demo.Today, line).OrderBy(s => s.Start).ToList();
+        Assert.All(all.Zip(all.Skip(1)), p => Assert.True(p.First.End <= p.Second.Start));
+    }
+
+    [Fact]
+    public void A_simulated_stop_can_be_restarted_and_a_planned_one_comes_at_its_time()
+    {
+        var clock = new At(Now);
+        var demo = new FabricationDemo(clock);
+        while (demo.Lines.All(l => demo.Live(l.Id).Running))
+            clock.Local = clock.Local.AddMinutes(3);
+        var line = demo.Lines.First(l => !demo.Live(l.Id).Running).Id;
+        demo.Restart(Someone("resp-fabrication"), line);
+        Assert.True(demo.Live(line).Running);
+
+        var at = Shifts.Start(demo.Today.AddDays(2), 1).AddHours(2);
+        var chef = Someone("chef-fabrication", demo.Team(demo.Today.AddDays(2), 1));
+        Assert.Throws<AccessDeniedException>(() => demo.PlanStop(Someone("conducteur-fabrication", chef.Team), "FPL2", "Scie", at, 60, "F_NETT"));
+        Assert.Throws<RuleViolationException>(() => demo.PlanStop(chef, "FPL2", "Scie", at.AddHours(5.5), 60, "F_NETT"));
+        demo.PlanStop(chef, "FPL2", "Scie", at, 60, "F_NETT");
+        Assert.Contains(demo.PlannedStops("FPL2"), p => p.Start == at && p.Equipment == "Scie");
+        clock.Local = at.AddMinutes(10);
+        Assert.Equal(FabState.Planifie, demo.Machines(demo.Live("FPL2")).Single(m => m.Equipment.Name == "Scie").State);
+        clock.Local = at.AddMinutes(61);
+        Assert.DoesNotContain(demo.Stops(demo.Today, demo.Today, "FPL2"), s => s.Start == at && s.End == null);
     }
 
     [Fact]
@@ -219,10 +289,56 @@ public class FabricationDemoTests
         var days = DailySheet.Days(fab, new DateTime(2026, 12, 1), fab.Today.AddDays(-1));
         var rows = DailySheet.Rows(fab);
         using var book = new ClosedXML.Excel.XLWorkbook(new MemoryStream(DailyExcel.Bytes(rows, days, days,
-            new[] { (new[] { "Ligne", "Panne" }, new double?[] { 1, 2, 3, 4, 5, null }) }, fab.Actions(), Now)));
-        Assert.Equal(new[] { "Daily", "Par ligne", "Actions" }, book.Worksheets.Select(s => s.Name));
+            DailyReview.Of(fab, days.TakeLast(7).ToList()), fab.Actions(), Now)));
+        Assert.Equal(new[] { "Décider", "Hier", "Demain", "Mois", "Historique", "Actions" }, book.Worksheets.Select(s => s.Name));
         var at = rows.ToList().FindIndex(r => r.Name == "Total fabriqué") + 5;
-        Assert.Equal(Math.Round(days.Sum(d => d.Kpi().Tonnes)), book.Worksheet("Daily").Cell(at, 5 + days.Count).GetDouble());
+        Assert.Equal(Math.Round(days.Sum(d => d.Kpi().Tonnes)), book.Worksheet("Historique").Cell(at, 5 + days.Count).GetDouble());
+        // Yesterday's total, under the six lines and the two rows of titles.
+        Assert.Equal(Math.Round(days[^1].Kpi().Tonnes, 1), book.Worksheet("Hier").Cell(9, 2).GetDouble(), 1);
+    }
+
+    [Fact]
+    public void The_daily_review_is_never_green_when_a_sheet_is_missing()
+    {
+        foreach (var (hour, whole) in new[] { (8, false), (15, true) })
+        {
+            var fab = new FabricationDemo(new At(Now.Date.AddHours(hour)));
+            var review = DailyReview.Of(fab, DailySheet.Days(fab, fab.Today.AddDays(-7), fab.Today.AddDays(-1)));
+            var lines = review.Table("Hier").Rows;
+            Assert.Equal(new[] { "Ligne CC1", "Ligne CC2", "Ligne CC3", "Ligne CC4", "Ligne PC", "Ligne PL", "Total usine" }, lines.Select(r => r[0].Text));
+            Assert.Equal(!whole, lines.Any(r => r[5].Css == "prov"));
+            Assert.Equal(!whole, review.Decisions.Single(d => d.Indicator == "Fiches de poste manquantes").Level != PilotLevel.Vert);
+            if (!whole)
+                Assert.DoesNotContain(review.Lights, l => l.Name is "Qualité" or "Productivité" && l.Css == "ok");
+            Assert.All(review.Tables, t => Assert.All(t.Rows, r => Assert.Equal(t.Heads.Count, r.Count)));
+            // The worst first; the lines add up to the plant.
+            Assert.Equal(review.Decisions.Select(d => d.Level).OrderByDescending(l => l), review.Decisions.Select(d => d.Level));
+            Assert.Equal(lines[^1][1].Value!.Value, lines.SkipLast(1).Sum(r => r[1].Value!.Value), 6);
+        }
+    }
+
+    [Fact]
+    public void The_cogenerator_balances_and_its_meters_are_checked()
+    {
+        var fab = new FabricationDemo(new At(Now));
+        for (var i = 1; i <= 60; i++)
+        {
+            var day = fab.Today.AddDays(-i);
+            var energy = EnergyDemo.Of(day, fab.Postes(day, day));
+            var c = fab.Cogen(day, energy);
+            Assert.Equal(energy.Sum(e => e.Kwh), c.UsedKwh, 3);
+            Assert.InRange(c.Yield!.Value, 70, 90);
+            Assert.InRange(c.Autonomy!.Value, 60, 99);
+            Assert.InRange(c.Hours, 15, 24);
+        }
+        var yesterday = fab.Today.AddDays(-1);
+        var typed = new CogenDay(yesterday, 10000, 40000, 42000, 5000, 500, 23);
+        Assert.Throws<AccessDeniedException>(() => fab.SaveMeters(Someone("direction"), typed));
+        Assert.Throws<AccessDeniedException>(() => fab.SaveMeters(Someone("chef-fabrication", "Equipe A"), typed));
+        Assert.Throws<RuleViolationException>(() => fab.SaveMeters(Someone("resp-fabrication"), typed with { MadeKwh = 90000 }));
+        Assert.Throws<RuleViolationException>(() => fab.SaveMeters(Someone("resp-fabrication"), typed with { Date = fab.Today }));
+        fab.SaveMeters(Someone("resp-fabrication"), typed);
+        Assert.Equal(44500, fab.Cogen(yesterday, Array.Empty<EnergyDay>()).UsedKwh);
     }
 
     [Fact]

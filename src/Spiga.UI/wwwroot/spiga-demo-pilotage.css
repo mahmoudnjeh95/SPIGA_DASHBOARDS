@@ -1,5 +1,5 @@
 /* Preview screens « Pilotage » of the demonstration site: Daily,
-   Humidité, Électricité et vapeur, Objectif du mois, OF et commandes. Tokens of spiga.css only. */
+   Humidité, Énergie, Objectif du mois, OF et commandes. Tokens of spiga.css only. */
 .pl-day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pl-day .chip { padding: 5px 12px; }
 .pl-sage { font-size: 14px; }
@@ -174,3 +174,67 @@
     .pl-need { grid-template-columns: minmax(0, 1fr) 46px; }
 }
 @media (prefers-reduced-motion: reduce) { .pl-step u, .pl-prog .fill { transition: none; } }
+
+/* ---------- Daily: lights, decisions, tables ---------- */
+.xl-lights { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.xl-lights > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--ok-soft); color: var(--fg); }
+.xl-lights > .warn { background: var(--warn-soft); } .xl-lights > .bad { background: var(--bad-soft); } .xl-lights > .nd { background: var(--soft); }
+.xl-lights small { font-size: 12px; font-weight: 700; color: var(--fg2); }
+.xl-lights b { font-size: 22px; font-weight: 800; color: var(--ok); }
+.xl-lights .warn b { color: var(--warn); } .xl-lights .bad b { color: var(--bad); } .xl-lights .nd b { color: var(--fg2); }
+.xl-lights span { font-size: 13px; color: var(--fg2); }
+.xl-part { min-width: 0; }
+.xl-part h2 { margin: 10px 0 8px; font-size: 16px; font-weight: 800; }
+.xl-part h2 small { margin-left: 6px; font-size: 13px; font-weight: 500; color: var(--fg2); }
+.xl-part .nd { margin: 6px 0 0; }
+.pl-xl .tx.warn { background: var(--warn-soft); color: var(--warn); font-weight: 700; }
+.pl-xl .prov, .pl-xl .ns { font-style: italic; font-weight: 500; color: var(--fg2); }
+.pl-xl .ns { text-align: center; }
+.pl-xl.decide td, .pl-xl.decide th { height: 40px; }
+.pl-xl.decide .val { font-weight: 700; color: var(--fg); }
+.pl-xl.decide .tx { white-space: normal; }
+.pl-xl.decide button { color: var(--accent-fg); font-weight: 600; }
+.pl-xl.decide .v { text-align: center; }
+.pl-xl th.n a.link { padding: 0; }
+@media (max-width: 900px) { .xl-lights { grid-template-columns: 1fr 1fr; } }
+
+/* ---------- energy: from the gas to the lines ---------- */
+.en-flow { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr) 34px minmax(0, 1.15fr); align-items: center; gap: 10px; }
+.en-col { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.en-box { --c: var(--accent); display: flex; flex-direction: column; gap: 1px; padding: 10px 14px; border: 2px solid var(--c); border-radius: 12px; background: var(--tile); }
+.en-box small { font-size: 13px; font-weight: 700; color: var(--fg2); }
+.en-box b { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.en-box span { font-size: 13px; color: var(--fg2); }
+.en-box.en-gas { --c: var(--accent2); } .en-box.en-grid { --c: var(--fg3); } .en-box.en-cogen { --c: var(--ok); padding: 26px 14px; text-align: center; }
+.en-box.en-heat { --c: #D9822B; } .en-box.en-lost { --c: var(--off); border-style: dashed; }
+.en-arrow { height: 4px; border-radius: 2px; background: var(--off); position: relative; }
+.en-arrow::after { content: ""; position: absolute; right: -4px; top: -5px; border: 7px solid transparent; border-left-color: var(--off); border-right: 0; }
+.en-share { min-width: 220px; position: relative; }
+.pl-xl .en-share { text-align: right; }
+.en-share i { position: absolute; left: 8px; top: 50%; max-width: calc(100% - 64px); height: 8px; margin-top: -4px; border-radius: 4px; background: var(--bar); }
+.en-form { grid-template-columns: 1fr 1fr; }
+
+/* ---------- humidity: one card per dryer ---------- */
+.hu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+.hu { --c: var(--ok); display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--tile); color: var(--fg); box-shadow: var(--shadow-sm); font: inherit; text-align: left; cursor: pointer; }
+.hu.warn { --c: var(--warn); } .hu.bad { --c: var(--bad); } .hu.nd { --c: var(--fg3); }
+.hu:hover { box-shadow: var(--shadow); } .hu:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hu-top { display: flex; align-items: center; gap: 12px; }
+.hu-top img { width: 92px; height: auto; border: 2px solid var(--c); border-radius: 10px; background: #F6F9FD; }
+.hu.nd .hu-top img { filter: grayscale(1); opacity: .6; }
+.hu-top span { display: flex; flex-direction: column; }
+.hu-top b { font-size: 18px; font-weight: 800; }
+.hu small { font-size: 13px; color: var(--fg2); }
+.hu-v { display: flex; align-items: baseline; justify-content: space-between; }
+.hu-v b { font-size: 26px; font-weight: 800; color: var(--c); font-variant-numeric: tabular-nums; }
+.hu small.over { color: var(--warn); font-weight: 700; }
+/* the limit is at two thirds of the scale */
+.hu-scale { position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 30%, var(--tile)) 66.6%, color-mix(in srgb, var(--bad) 40%, var(--tile)) 66.6%); }
+.hu-scale i { position: absolute; top: -4px; width: 6px; height: 16px; margin-left: -3px; border-radius: 3px; background: var(--c); box-shadow: 0 0 0 2px var(--tile); }
+
+@media (max-width: 900px) {
+    .en-flow { grid-template-columns: minmax(0, 1fr); }
+    .en-arrow { width: 4px; height: 22px; justify-self: center; }
+    .en-arrow::after { right: auto; left: -5px; top: auto; bottom: -5px; border: 7px solid transparent; border-top-color: var(--off); border-bottom: 0; }
+    .en-form { grid-template-columns: 1fr; }
+}

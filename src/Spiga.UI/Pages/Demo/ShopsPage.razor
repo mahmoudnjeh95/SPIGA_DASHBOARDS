@@ -63,6 +63,9 @@
         string MonthText, double? MonthPercent, double MonthMark, string MonthCss,
         IReadOnlyList<(string Cause, double Minutes)>? Causes, IReadOnlyList<(string Css, string Title, string Detail)> Points, IReadOnlyList<(string Href, string Text)> Links, string? Trouble = null);
 
+    // Each shop has its own thresholds.
+    private static string TrsOf(Side s) => s.Shop == Shop.Fab ? FabText.TrsCss(s.Trs) : Fmt.Css(TrsBand.SeverityOf(s.TrsTarget, s.Trs));
+
     private Period _period = default!;
     private DateTime _readAt;
     private Side? _fab, _cond;
@@ -109,12 +112,12 @@
         var points = new List<(string, string, string)>();
         foreach (var l in lives.Where(l => !l.Running && period.IncludesNow(now)))
             points.Add(("bad", $"{l.Line.Name} à l'arrêt", $"depuis {FabText.Minutes((now - l.Since).TotalMinutes)} · {l.Stop?.Cause}"));
-        foreach (var l in postes.GroupBy(p => p.Line).Select(g => (Line: g.Key, Kpi: FabKpi.Of(g))).Where(x => x.Kpi.Trs < x.Line.TrsTarget * .93).OrderBy(x => x.Kpi.Trs - x.Line.TrsTarget))
+        foreach (var l in Fab.Groups.Select(g => (Line: g, Kpi: FabKpi.Of(postes.Where(p => g.Has(p.Line.Id))))).Where(x => x.Kpi.Trs < x.Line.TrsTarget).OrderBy(x => x.Kpi.Trs - x.Line.TrsTarget))
             points.Add(("warn", $"{l.Line.Name} : TRS {Fmt.Pct(l.Kpi.Trs)}", $"sa cible : {Fmt.TargetPct(l.Line.TrsTarget)}"));
         if (stops.Count(s => s.CauseCode == null) is > 0 and var open)
             points.Add(("warn", $"{Plural.Of(open, "arrêt")} sans cause", "à donner par l'équipe"));
 
-        return new Side(Shop.Fab, $"{lives.Count(l => l.Running)} lignes sur {lives.Count} en marche", lives.All(l => l.Running),
+        return new Side(Shop.Fab, $"{lives.Count(l => l.Running)} machines sur {lives.Count} en marche", lives.All(l => l.Running),
             FabTeams.On(Fab.Today, Shifts.At(now)), kpi.Trs, trsTarget,
             new Figure[]
             {
@@ -186,9 +189,9 @@
                 <div class="notice warn">@s.Trouble</div>
             }
             <div class="shop-top">
-                <FabricationRing Value="s.Trs" Target="s.TrsTarget ?? 0" />
+                <FabricationRing Value="s.Trs" Target="s.TrsTarget ?? 0" Level="@TrsOf(s)" />
                 <div>
-                    <b class="@Fmt.Css(TrsBand.SeverityOf(s.TrsTarget, s.Trs))">TRS @Fmt.Pct(s.Trs)</b>
+                    <b class="@TrsOf(s)">TRS @Fmt.Pct(s.Trs)</b>
                     <small>objectif de cet atelier : @Fmt.TargetPct(s.TrsTarget ?? 0)</small>
                     <span class="chip @(s.AllRun ? "ok" : "warn")">@s.Running</span>
                 </div>

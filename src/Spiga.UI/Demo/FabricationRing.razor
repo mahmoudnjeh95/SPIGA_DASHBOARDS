@@ -21,6 +21,9 @@
     [Parameter] public double Target { get; set; }
     [Parameter] public int Size { get; set; } = 84;
 
-    private string Css => Fmt.Css(TrsBand.SeverityOf(Target, Value));
+    // Its colour when the thresholds are not those of the settings (fabrication).
+    [Parameter] public string? Level { get; set; }
+
+    private string Css => Level ?? Fmt.Css(TrsBand.SeverityOf(Target, Value));
     private static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 }

@@ -13,7 +13,7 @@
     <div class="head">
         <div>
             <span class="pre">Qualité</span><h1>Humidité</h1>
-            <p>Produit en sortie de séchoir, par ligne et par produit, comparé à la limite · mesures simulées</p>
+            <p>Produit en sortie de séchoir, par ligne et par produit, comparé à la limite · mesures simulées ; touchez un séchoir pour sa courbe</p>
         </div>
         <div class="pl-day">
             <label class="xl-pick">Produit
@@ -33,15 +33,16 @@
         </div>
     </div>
 
-    <div class="row">
-        @foreach (var atelier in Ateliers.All)
+    <div class="hu-grid">
+        @foreach (var d in _dryers)
         {
-            var own = _postes.Where(p => p.Line.Atelier == atelier).ToList();
-            var (value, max) = (FabKpi.Of(own).Humidity, Fab.Lines.First(l => l.Atelier == atelier).HumidityMax);
-            <section class="card kpi">
-                <span class="l">@atelier</span><span class="v @(value is { } h ? Css(h, max) : "nd")">@Fmt.Pct(value)</span>
-                <span class="s">limite @Fmt.Pct(max) · @(own.Count == 0 ? "pas fabriqué sur la période" : Over(own) + " sur " + Plural.Of(own.Count, "poste") + " au-dessus")</span>
-            </section>
+            var level = !d.Live.Running ? "nd" : Css(d.Live.Humidity, d.Live.Line.HumidityMax);
+            <button type="button" class="hu @level" @key="d.Live.Line.Id" @onclick="() => Pick(d.Live.Line.Id)" aria-label="@($"Séchoir {FabText.Code(d.Live.Line)} : {(d.Live.Running ? Fmt.Pct(d.Live.Humidity) : "arrêté")}. Voir le détail")">
+                <span class="hu-top"><img src="_content/Spiga.UI/img/fab/sechoir.svg" alt="" width="230" height="135" /><span><b>@FabText.Code(d.Live.Line)</b><small>@d.Live.Poste.Article.Name</small></span></span>
+                <span class="hu-v"><b>@(d.Live.Running ? Fmt.Pct(d.Live.Humidity) : "À l'arrêt")</b><small>limite @Fmt.Pct(d.Live.Line.HumidityMax)</small></span>
+                <span class="hu-scale" aria-hidden="true"><i style="left:@(At(d.Live.Humidity, d.Live.Line.HumidityMax))%" hidden="@(!d.Live.Running)"></i></span>
+                <small class="@(d.Over > 0 ? "over" : "")">@(d.Over > 0 ? $"24 h : {FabText.Minutes(d.Over)} au-dessus" : "24 h : toujours sous la limite")</small>
+            </button>
         }
     </div>
 
@@ -78,17 +79,7 @@
         </div>
     </section>
 
-    <div class="row">
-        <section class="card" style="flex:3 1 560px">
-            <SpigaChart Title="@($"{Fab.Line(_line).Name} · dernières 24 heures")" Key="pl-humidity" Height="280" YMin="@(Fab.Line(_line).HumidityMax - 1)" YMax="@(Fab.Line(_line).HumidityMax + .5)"
-                        Times="_points.Select(p => p.At).ToList()" Labels="@(_points.Select(p => p.At.ToString("HH:mm")).ToList())" Format="@(x => Fmt.Pct(x, 1))"
-                        Series="@(new[]
-                        {
-                            new ChartSeries("Humidité", _points.Select(p => p.Humidity).ToList(), "var(--accent2)", ChartKind.Line),
-                            new ChartSeries("Limite", _points.Select(_ => (double?)Fab.Line(_line).HumidityMax).ToList(), "var(--bad)", Reference: true),
-                        })" />
-        </section>
-        <section class="card" style="flex:2 1 420px">
+    <section class="card">
             <div class="card-head"><h2>Par produit</h2></div>
             <div class="scroll">
                 <table class="pl-xl">
@@ -104,14 +95,46 @@
                     </tbody>
                 </table>
             </div>
-        </section>
-    </div>
+    </section>
+
+    <Dialog Open="_line != null" Size="large" Title="@(_line == null ? "" : $"Séchoir {FabText.Code(Fab.Line(_line))} · dernières 24 heures")" OnClose="() => _line = null">
+        @if (_line != null && Fab.Line(_line) is var picked)
+        {
+            <SpigaChart Title="Humidité en sortie de séchoir" Key="pl-humidity" Height="280" YMin="@(picked.HumidityMax - 1)" YMax="@(picked.HumidityMax + .5)"
+                        Times="_points.Select(p => p.At).ToList()" Labels="@(_points.Select(p => p.At.ToString("HH:mm")).ToList())" Format="@(x => Fmt.Pct(x, 1))"
+                        Series="@(new[]
+                        {
+                            new ChartSeries("Humidité", _points.Select(p => p.Humidity).ToList(), "var(--accent2)", ChartKind.Line),
+                            new ChartSeries("Limite", _points.Select(_ => (double?)picked.HumidityMax).ToList(), "var(--bad)", Reference: true),
+                        })" />
+            <div class="row">
+                <section class="xl-part" style="flex:1 1 320px">
+                    <h2>Dépassements <small>@(_overs.Count == 0 ? "aucun en 24 h" : FabText.Minutes(_overs.Sum(o => o.Minutes)))</small></h2>
+                    <table class="pl-xl" hidden="@(_overs.Count == 0)">
+                        <thead><tr><th>De</th><th>À</th><th>Durée<br />min</th><th>Maxi<br />%</th></tr></thead>
+                        <tbody>@foreach (var o in _overs.Take(8)) { <tr><td>@o.From.ToString("ddd HH:mm", Fmt.French)</td><td>@o.To.ToString("HH:mm")</td><td class="v">@Fmt.Num(o.Minutes)</td><td class="v bad">@Fmt.Num(o.Max, 1)</td></tr> }</tbody>
+                    </table>
+                </section>
+                <section class="xl-part" style="flex:1 1 380px">
+                    <h2>Postes</h2>
+                    <table class="pl-xl">
+                        <thead><tr><th class="n">Poste</th><th>Équipe</th><th>Produit</th><th>Moyenne<br />%</th></tr></thead>
+                        <tbody>@foreach (var p in Fab.Postes(Fab.Today.AddDays(-1), Fab.Today, picked.Id).OrderByDescending(p => p.Start).Take(4)) { <tr><th class="n" scope="row">@p.ProductionDate.ToString("ddd", Fmt.French) · @Shifts.Label(p.ShiftId)</th><td>@p.Team</td><td class="tx">@p.Article.Name</td><td class="v @Css(p.Humidity, picked.HumidityMax)">@Fmt.Num(p.Humidity, 1)</td></tr> }</tbody>
+                    </table>
+                </section>
+            </div>
+            <p class="nd">Au-dessus de la limite, le produit se conserve mal : la qualité décide de le libérer, de le resécher ou de le bloquer.</p>
+        }
+    </Dialog>
 </RequireAccess>
 }
 
 @code {
     private int _days = 7;
-    private string _article = "", _line = "FPL1";
+    private string _article = "";
+    private string? _line;
+    private IReadOnlyList<(FabLive Live, double Over)> _dryers = Array.Empty<(FabLive, double)>();
+    private IReadOnlyList<(DateTime From, DateTime To, double Minutes, double Max)> _overs = Array.Empty<(DateTime, DateTime, double, double)>();
     private IReadOnlyList<FabPoste> _postes = Array.Empty<FabPoste>();
     private IReadOnlyList<FabPoint> _points = Array.Empty<FabPoint>();
 
@@ -123,13 +146,36 @@
         if (!Demo.Enabled || !Session.Can(Modules.Qualite, AppAction.Voir))
             return;
         Read();
-        Pick(_line);
+        _dryers = Fab.Lines.Select(l => (Fab.Live(l.Id), Overruns(Last24(l.Id), l.HumidityMax).Sum(o => o.Minutes))).ToList();
     }
 
     private void Read()
         => _postes = Fab.Postes(Fab.Today.AddDays(-_days), Fab.Today.AddDays(-1)).Where(p => p.Tonnes > 0 && (_article.Length == 0 || p.Article.Code == _article)).ToList();
 
-    private void Pick(string line) => (_line, _points) = (line, Fab.Series(line, Fab.Now.AddHours(-24), Fab.Now, 15));
+    private void Pick(string line)
+    {
+        (_line, _points) = (line, Last24(line));
+        _overs = Overruns(_points, Fab.Line(line).HumidityMax).Reverse().ToList();
+    }
+
+    private const int Step = 10;
+
+    private IReadOnlyList<FabPoint> Last24(string line) => Fab.Series(line, Fab.Now.AddHours(-24), Fab.Now, Step);
+
+    // The points above the limit, as written (12,5 is not over 12,5), put end to end.
+    private static IReadOnlyList<(DateTime From, DateTime To, double Minutes, double Max)> Overruns(IReadOnlyList<FabPoint> points, double max)
+    {
+        var list = new List<(DateTime From, DateTime To, double Minutes, double Max)>();
+        foreach (var p in points.Where(p => p.Humidity is { } h && Math.Round(h, 1) > max))
+            if (list.Count > 0 && list[^1].To == p.At)
+                list[^1] = (list[^1].From, p.At.AddMinutes(Step), list[^1].Minutes + Step, Math.Max(list[^1].Max, p.Humidity!.Value));
+            else
+                list.Add((p.At, p.At.AddMinutes(Step), Step, p.Humidity!.Value));
+        return list;
+    }
+
+    // One point under the limit at the left end, half a point over it at the right one.
+    private static string At(double humidity, double max) => (Math.Clamp((humidity - max + 1) / 1.5, 0, 1) * 100).ToString("0", CultureInfo.InvariantCulture);
 
     private static int Over(IEnumerable<FabPoste> postes) => postes.Count(p => Math.Round(p.Humidity, 1) > p.Line.HumidityMax);
 

@@ -11,7 +11,7 @@
     <div class="head">
         <div>
             <span class="pre">Fabrication</span><h1>Arrêts de fabrication</h1>
-            <p>Presses, rouleurs, séchoirs : détectés automatiquement, il ne reste que la cause à toucher.</p>
+            <p>Presses, rouleuses, séchoirs : l'arrêt est déclaré sur <a class="link" href="fabrication/machines">État des machines</a>, sa cause se touche ici.</p>
             <span class="page-live">
                 @if (_open > 0)
                 {
@@ -98,7 +98,7 @@
                     <article class="fab-todo-item" @key="(s.LineId, s.Start)">
                         <div class="fab-todo-h">
                             <span class="dot @(s.End == null ? "bad" : "warn")"></span>
-                            <span><b>@s.LineName</b><small>@Day(s.Start) @s.Start.ToString("HH:mm") → @(s.End?.ToString("HH:mm") ?? "en cours") · @Shifts.Label(s.ShiftId) · @s.Team</small></span>
+                            <span><b>@s.Equipment @s.LineId[1..]</b><small>@Day(s.Start) @s.Start.ToString("HH:mm") → @(s.End?.ToString("HH:mm") ?? "en cours") · @Shifts.Label(s.ShiftId) · @s.Team</small></span>
                             <em>@FabText.Minutes(s.MinutesAt(_readAt))</em>
                         </div>
                         @if (CanQualify && s == Asked)
@@ -201,7 +201,8 @@
         _columns = new[]
         {
             new GridColumn<FabStop>("Début", s => s.Start.ToString("dd/MM HH:mm", Fmt.French), s => s.Start, css: "nowrap"),
-            new GridColumn<FabStop>("Ligne", s => s.LineName, css: "nowrap"),
+            new GridColumn<FabStop>("Ligne", s => Fab.GroupOf(s.LineId).Name, css: "nowrap"),
+            new GridColumn<FabStop>("Machine", s => $"{s.Equipment} {s.LineId[1..]}", css: "nowrap"),
             new GridColumn<FabStop>("Durée", s => FabText.Minutes(s.MinutesAt(_readAt)), s => s.MinutesAt(_readAt), css: "nowrap", filter: false),
             new GridColumn<FabStop>("Cause", s => s.Cause, cell: CauseCell),
             new GridColumn<FabStop>("Poste", s => Shifts.Label(s.ShiftId), s => s.ShiftId, css: "n"),
@@ -263,7 +264,7 @@
         _open = _stops.Count(s => s.End == null);
         // Those going on first.
         _toQualify = _stops.Where(s => s.CauseCode == null).OrderBy(s => s.End == null ? 0 : 1).ToList();
-        _byLine = _stops.GroupBy(s => s.LineName).Select(g => (g.Key.Replace("Ligne ", ""), g.Sum(s => s.MinutesAt(_readAt)))).OrderByDescending(g => g.Item2).ToList();
+        _byLine = _stops.GroupBy(s => Fab.GroupOf(s.LineId).Id).Select(g => (g.Key, g.Sum(s => s.MinutesAt(_readAt)))).OrderByDescending(g => g.Item2).ToList();
         var sum = 0.0;
         _pareto = _stops.GroupBy(s => s.CauseCode ?? None).Select(g => (g.Key, Minutes: g.Sum(s => s.MinutesAt(_readAt)))).OrderByDescending(g => g.Minutes)
             .Select(g => new Cause(g.Key, CauseLabel(g.Key), g.Minutes, _minutes > 0 ? (sum += g.Minutes) / _minutes * 100 : 0)).ToList();

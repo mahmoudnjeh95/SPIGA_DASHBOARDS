@@ -53,7 +53,7 @@ public static class DailySheet
             (v, _) => Pilotage.OfTarget(v), Why: d => ByAtelier(a => $"{Fmt.Num(d.Kpi(a).Tonnes / fab.Lines.Where(l => l.Atelier == a).Sum(l => l.DayTargetT) * 100)} %"), Link: "fabrication/lignes"));
         var trs = fab.Lines.Sum(l => l.TrsTarget * l.NominalTph) / fab.Lines.Sum(l => l.NominalTph);
         rows.Add(new(Output, "TRS fabrication", "%", "≥ " + Fmt.Num(trs), 1, PilotSource.Automatique, days => FabKpi.Of(days.SelectMany(d => d.Postes)).Trs,
-            (v, _) => Pilotage.OfTrs(v, Math.Round(trs)), Why: d => Worst(d, k => k.Trs, low: true, "TRS"), Link: "fabrication/arrets"));
+            (v, _) => Pilotage.OfTrs(v), Why: d => Worst(d, k => k.Trs, low: true, "TRS"), Link: "fabrication/arrets"));
 
         foreach (var atelier in Ateliers.All)
         {
@@ -71,11 +71,11 @@ public static class DailySheet
         rows.Add(new(Energy, "Électricité", "kWh", "", 0, PilotSource.Jour, days => days.Sum(d => d.Energy.Sum(e => e.Kwh)), null, Adds: true,
             Why: d => string.Join(" · ", d.Energy.Select(e => $"{e.Area} {Fmt.Num(e.Kwh)} kWh")), Link: "pilotage/energie"));
         rows.Add(new(Energy, "Électricité par tonne", "kWh/t", "≤ " + Fmt.Num(EnergyDemo.KwhTarget), 0, PilotSource.Automatique, days => EnergyDemo.KwhPerT(days.SelectMany(d => d.Energy)),
-            (v, _) => EnergyDemo.Judge(v, EnergyDemo.KwhTarget), Why: d => ByAtelier(a => $"{Fmt.Num(EnergyDemo.KwhPerT(d.Energy.Where(e => e.Area == a)))} kWh/t"), Link: "pilotage/energie"));
+            (v, _) => EnergyDemo.Judge(v, EnergyDemo.KwhTarget), Why: d => ByAtelier(a => $"{Fmt.Num(EnergyDemo.KwhPerT(d.Energy.Where(e => EnergyDemo.AtelierOf(e.Area) == a)))} kWh/t"), Link: "pilotage/energie"));
         rows.Add(new(Energy, "Vapeur", "t", "", 0, PilotSource.Jour, days => days.Sum(d => d.Energy.Sum(e => e.SteamT)), null, Adds: true,
-            Why: d => ByAtelier(a => $"{Fmt.Num(d.Energy.Where(e => e.Area == a).Sum(e => e.SteamT))} t"), Link: "pilotage/energie"));
+            Why: d => ByAtelier(a => $"{Fmt.Num(d.Energy.Where(e => EnergyDemo.AtelierOf(e.Area) == a).Sum(e => e.SteamT))} t"), Link: "pilotage/energie"));
         rows.Add(new(Energy, "Vapeur par tonne", "t/t", "≤ " + Fmt.Num(EnergyDemo.SteamTarget, 3), 3, PilotSource.Automatique, days => EnergyDemo.SteamPerT(days.SelectMany(d => d.Energy)),
-            (v, _) => EnergyDemo.Judge(v, EnergyDemo.SteamTarget), Why: d => ByAtelier(a => $"{Fmt.Num(EnergyDemo.SteamPerT(d.Energy.Where(e => e.Area == a)), 3)} t/t"), Link: "pilotage/energie"));
+            (v, _) => EnergyDemo.Judge(v, EnergyDemo.SteamTarget), Why: d => ByAtelier(a => $"{Fmt.Num(EnergyDemo.SteamPerT(d.Energy.Where(e => EnergyDemo.AtelierOf(e.Area) == a)), 3)} t/t"), Link: "pilotage/energie"));
 
         rows.Add(new(Means, "Présence fabrication", "%", "≥ 95", 0, PilotSource.Automatique, days => days.Sum(d => d.Site.Planned) is > 0 and var n ? days.Sum(d => d.Site.Present) * 100.0 / n : null,
             (v, _) => Pilotage.Below(v, 95, 85), Why: d => $"{d.Site.Present} présents sur {d.Site.Planned} prévus"));
@@ -95,7 +95,7 @@ public static class DailySheet
     public static PilotLevel Humidity(double value, double max)
         => Math.Round(value, 1) <= max ? PilotLevel.Vert : Math.Round(value - max, 1) <= 0.2 ? PilotLevel.Orange : PilotLevel.Rouge;
 
-    public static string Short(FabLine line) => line.Name.Replace("Ligne ", "");
+    public static string Short(FabLine line) => FabText.Code(line);
 
     private static DailyRow Count(string group, string name, int allowed, Func<DailyDay, int> of, PilotLevel over)
         => new(group, name, "", allowed.ToString(), 0, PilotSource.Jour, days => days.Sum(of), (v, n) => v > allowed * n ? over : PilotLevel.Vert, Adds: true);

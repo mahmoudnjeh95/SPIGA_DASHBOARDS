@@ -1,5 +1,6 @@
 using Spiga.Core.Plant;
 using Spiga.Core.Security;
+using SpigaDashboards.App.Models;
 
 namespace Spiga.UI.Demo;
 
@@ -21,9 +22,23 @@ public sealed record FabArticle(string Code, string Name, string Atelier);
 public sealed record FabLine(
     string Id, string Name, string Atelier, double NominalTph, double TrsTarget, double HumidityMax, double DayTargetT, IReadOnlyList<FabArticle> Articles);
 
-// End null: still going on. CauseCode null: waiting for its cause.
-public sealed record FabStop(string LineId, string LineName, DateTime Start, DateTime? End, string? CauseCode, string Team, int ShiftId, DateTime ProductionDate)
+// What the plant calls a line: CC1 to CC4 are one machine each, PC and PL are
+// two machines whose tonnage, target and TRS are followed together.
+public sealed record FabGroup(string Id, string Name, string Atelier, IReadOnlyList<FabLine> Machines)
 {
+    public double DayTargetT => Machines.Sum(m => m.DayTargetT);
+    public double TrsTarget => Machines[0].TrsTarget;
+    public double HumidityMax => Machines[0].HumidityMax;
+    public string Code => Id;
+    public bool Has(string lineId) => Machines.Any(m => m.Id == lineId);
+}
+
+// End null: still going on. CauseCode null: waiting for its cause.
+// Equipment: the part of the line that stopped. By: who declared it.
+public sealed record FabStop(string LineId, string LineName, DateTime Start, DateTime? End, string? CauseCode, string Team, int ShiftId, DateTime ProductionDate,
+    string Equipment = "", string? By = null)
+{
+    public bool Planned => FabCauses.Find(CauseCode)?.Family == CauseFamily.Planifie;
     public double MinutesAt(DateTime now) => Math.Max(0, ((End ?? now) - Start).TotalMinutes);
     public string Cause => CauseCode == null ? "À qualifier" : FabCauses.Label(CauseCode);
 }
@@ -138,7 +153,7 @@ public sealed class DemoAction
 
 public sealed record SheetEntry(double Tonnes, double WasteKg, double Humidity, string Comment, string By, DateTime At, bool Validated);
 
-public sealed class FabricationDemo(TimeProvider clock)
+public sealed partial class FabricationDemo(TimeProvider clock)
 {
     private static FabArticle A(string code, string name, string atelier) => new(code, name, atelier);
     private static readonly FabArticle Fin = A("CC-FIN", "Couscous fin", Ateliers.Couscous), Moyen = A("CC-MOY", "Couscous moyen", Ateliers.Couscous),
@@ -147,24 +162,35 @@ public sealed class FabricationDemo(TimeProvider clock)
         Coude = A("PC-COU", "Coude", Ateliers.Courtes), Spaghetti5 = A("PL-SP5", "Spaghetti n°5", Ateliers.Longues), Spaghetti7 = A("PL-SP7", "Spaghetti n°7", Ateliers.Longues),
         Tagliatelle = A("PL-TAG", "Tagliatelle", Ateliers.Longues);
 
-    // Together about 430 t a day, what the packaging lines of the demonstration data pack.
+    // CC1, CC2, PC and PL have the targets of the plant's workbook (PC and PL
+    // shared between their two machines); CC3 and CC4 are not in it: examples,
+    // chosen so that the total stays near what the conditionnement packs.
     public IReadOnlyList<FabLine> Lines { get; } = new[]
     {
-        new FabLine("FCC1", "Ligne Couscous 1", Ateliers.Couscous, 2.6, 85, 12.0, 54, new[] { Moyen, Fin }),
-        new FabLine("FCC2", "Ligne Couscous 2", Ateliers.Couscous, 2.6, 85, 12.0, 54, new[] { Fin, Moyen }),
-        new FabLine("FCC3", "Ligne Couscous 3", Ateliers.Couscous, 2.4, 85, 12.0, 50, new[] { Moyen, Mesfouf }),
-        new FabLine("FCC4", "Ligne Couscous 4", Ateliers.Couscous, 2.2, 82, 12.0, 46, new[] { Gros, Moyen }),
-        new FabLine("FPC1", "Ligne Pâtes Courtes 1", Ateliers.Courtes, 3.4, 86, 12.5, 70, new[] { Penne, Torsades }),
-        new FabLine("FPC2", "Ligne Pâtes Courtes 2", Ateliers.Courtes, 3.4, 86, 12.5, 70, new[] { Coquillettes, Coude }),
-        new FabLine("FPL1", "Ligne Pâtes Longues 1", Ateliers.Longues, 2.1, 84, 12.5, 44, new[] { Spaghetti5, Spaghetti7 }),
-        new FabLine("FPL2", "Ligne Pâtes Longues 2", Ateliers.Longues, 2.1, 84, 12.5, 44, new[] { Spaghetti7, Tagliatelle }),
+        new FabLine("FCC1", "Ligne CC1", Ateliers.Couscous, 4.05, TrsGoal, 12.0, 75, new[] { Moyen, Fin }),
+        new FabLine("FCC2", "Ligne CC2", Ateliers.Couscous, 2.7, TrsGoal, 12.0, 50, new[] { Fin, Moyen }),
+        new FabLine("FCC3", "Ligne CC3", Ateliers.Couscous, 4.3, TrsGoal, 12.0, 80, new[] { Moyen, Mesfouf }),
+        new FabLine("FCC4", "Ligne CC4", Ateliers.Couscous, 4.3, TrsGoal, 12.0, 80, new[] { Gros, Moyen }),
+        new FabLine("FPC1", "Machine PC1", Ateliers.Courtes, 2.4, TrsGoal, 12.5, 44, new[] { Penne, Torsades }),
+        new FabLine("FPC2", "Machine PC2", Ateliers.Courtes, 2.35, TrsGoal, 12.5, 43, new[] { Coquillettes, Coude }),
+        new FabLine("FPL1", "Machine PL1", Ateliers.Longues, 1.45, TrsGoal, 12.5, 27, new[] { Spaghetti5, Spaghetti7 }),
+        new FabLine("FPL2", "Machine PL2", Ateliers.Longues, 1.4, TrsGoal, 12.5, 26, new[] { Spaghetti7, Tagliatelle }),
     };
+
+    // The plant's own thresholds: green from 75 %, orange from 60 %.
+    public const double TrsGoal = 75, TrsFloor = 60;
+
+    private IReadOnlyList<FabGroup>? _groups;
+    public IReadOnlyList<FabGroup> Groups => _groups ??= Lines.GroupBy(l => l.Atelier == Ateliers.Couscous ? l.Id[1..] : l.Id[1..3])
+        .Select(g => new FabGroup(g.Key, "Ligne " + g.Key, g.First().Atelier, g.ToList())).ToList();
+    public FabGroup Group(string id) => Groups.First(g => g.Id == id);
+    public FabGroup GroupOf(string lineId) => Groups.First(g => g.Has(lineId));
 
     // Chances of a stop and pace of each line: CC3 and PL1 are the weak ones.
     private static readonly Dictionary<string, (double Stops, double Pace)> Character = new()
     {
-        ["FCC1"] = (1.0, .955), ["FCC2"] = (0.8, .965), ["FCC3"] = (2.1, .925), ["FCC4"] = (1.2, .94),
-        ["FPC1"] = (1.2, .95), ["FPC2"] = (0.9, .96), ["FPL1"] = (2.0, .92), ["FPL2"] = (1.1, .955),
+        ["FCC1"] = (1.0, .852), ["FCC2"] = (0.8, .861), ["FCC3"] = (2.1, .825), ["FCC4"] = (1.2, .839),
+        ["FPC1"] = (1.2, .848), ["FPC2"] = (0.9, .857), ["FPL1"] = (2.0, .821), ["FPL2"] = (1.1, .852),
     };
 
     private readonly object _gate = new();
@@ -191,21 +217,25 @@ public sealed class FabricationDemo(TimeProvider clock)
 
     // ---------- stops ----------
 
-    private List<(DateTime Start, DateTime End, string Code)> PosteStops(FabLine line, DateTime day, int shift)
+    // Known: planned, or its cause given when it was declared.
+    private sealed record RawStop(DateTime Start, DateTime End, string? Code, string Equipment, string? By, bool Known);
+
+    private List<RawStop> PosteStops(FabLine line, DateTime day, int shift)
     {
         var rnd = Rnd($"{line.Id}{day:yyyyMMdd}{shift}");
         var start = Shifts.Start(day, shift);
         var count = (int)Math.Floor(Character[line.Id].Stops + rnd.NextDouble() * 1.4);
         var causes = FabCauses.For(line.Atelier).ToList();
-        var list = new List<(DateTime Start, DateTime End, string Code)>();
+        var list = new List<RawStop>();
         for (var i = 0; i < count; i++)
         {
             var draw = rnd.Next(causes.Sum(c => c.Weight));
             var cause = causes.First(c => (draw -= c.Weight) < 0);
             var at = start.AddMinutes(10 + 440.0 / count * i + rnd.Next(0, Math.Max(1, 440 / count - 55)));
-            list.Add((at, at.AddMinutes(rnd.Next(cause.Min, cause.Max + 1)), cause.Code));
+            list.Add(new RawStop(at, at.AddMinutes(rnd.Next(cause.Min, cause.Max + 1)), cause.Code,
+                FabEquipment.OfCause(line.Atelier, cause.Code, at.Minute), null, cause.Family == CauseFamily.Planifie));
         }
-        return list;
+        return Declared(line.Id, start, list);
     }
 
     // Latest first. from / to: production days, both included.
@@ -220,19 +250,19 @@ public sealed class FabricationDemo(TimeProvider clock)
                     var on = Team(day, s);
                     if (team != null && team != on)
                         continue;
-                    foreach (var stop in PosteStops(line, day, s).Where(x => x.Start < now))
-                        list.Add(new FabStop(line.Id, line.Name, stop.Start, stop.End <= now ? stop.End : null, CauseOf(line, stop, now), on, s, day));
+                    foreach (var stop in PosteStops(line, day, s).Where(x => x.Start < now || x.By != null && x.Start == now))
+                        list.Add(new FabStop(line.Id, line.Name, stop.Start, stop.End <= now ? stop.End : null, CauseOf(line, stop, now), on, s, day, stop.Equipment, stop.By));
                 }
         return list.OrderByDescending(s => s.Start).ToList();
     }
 
     // Older stops have their cause; the last ones wait for the chef d'équipe.
-    private string? CauseOf(FabLine line, (DateTime Start, DateTime End, string Code) stop, DateTime now)
+    private string? CauseOf(FabLine line, RawStop stop, DateTime now)
     {
         lock (_gate)
             if (_causes.TryGetValue((line.Id, stop.Start), out var given))
                 return given;
-        return stop.End < now.AddHours(-3) ? stop.Code : null;
+        return stop.Known || stop.End < now.AddHours(-3) ? stop.Code : null;
     }
 
     // Every change is checked here, whatever the screen shows: the right, held
@@ -565,12 +595,15 @@ public sealed class FabricationDemo(TimeProvider clock)
             return new LocalNeed(g.Key, Math.Round(PlannedT(g.Key) * 0.8 * (0.92 + Rnd("N" + g.Key.Code).NextDouble() * 0.3) / 5) * 5, made);
         }).OrderByDescending(n => n.NeedT).ToList();
 
-    public IReadOnlyList<MonthForecast> Forecasts()
-        => Ateliers.All.Select(atelier =>
+    // By family, or by line of the plant (CC1, CC2... PC, PL).
+    public IReadOnlyList<MonthForecast> Forecasts(bool byLine = false)
+    {
+        var (all, last) = (Postes(MonthStart, Today), Postes(Today.AddDays(-7), Today.AddDays(-1)));
+        return (byLine ? Groups.Select(g => (g.Id, g.Machines)) : Ateliers.All.Select(a => (Id: a, Machines: (IReadOnlyList<FabLine>)Lines.Where(l => l.Atelier == a).ToList()))).Select(of =>
         {
-            var lines = Lines.Where(l => l.Atelier == atelier).ToList();
-            var month = Postes(MonthStart, Today, atelier: atelier);
-            var whole = Postes(Today.AddDays(-7), Today.AddDays(-1), atelier: atelier);
+            var (atelier, lines) = (of.Id, of.Machines);
+            var month = all.Where(p => lines.Contains(p.Line)).ToList();
+            var whole = last.Where(p => lines.Contains(p.Line)).ToList();
             var done = month.Sum(p => p.Tonnes);
             var recent = whole.Sum(p => p.Tonnes) / 7;
             var elapsed = Math.Max(0.3, (Now - Shifts.Start(MonthStart, 1)).TotalDays);
@@ -582,6 +615,7 @@ public sealed class FabricationDemo(TimeProvider clock)
             var remaining = Math.Max(0, target - done);
             return new MonthForecast(atelier, target, done, remaining, left, remaining / left, recent, done + low * left, done + (low + high) / 2 * left, done + high * left);
         }).ToList();
+    }
 
     // ---------- plant day ----------
 
@@ -637,10 +671,10 @@ public sealed class FabricationDemo(TimeProvider clock)
         var t = Today;
         return _actions ??= new()
         {
-            new() { Id = 1, Opened = t.AddDays(-4), Origin = "Arrêts · Ligne Couscous 3", Text = "Recalibrer le débit d'eau et nettoyer la grille du rouleur", Owner = "Chef de fabrication", Due = t.AddDays(-1), Discussed = 3 },
-            new() { Id = 2, Opened = t.AddDays(-2), Origin = "Humidité · Ligne Pâtes Longues 1", Text = "Contrôler la vanne de régulation vapeur du pré-séchoir", Owner = "Maintenance", Due = t, Discussed = 1 },
+            new() { Id = 1, Opened = t.AddDays(-4), Origin = "Arrêts · Ligne CC3", Text = "Recalibrer le débit d'eau et nettoyer la grille du rouleur", Owner = "Chef de fabrication", Due = t.AddDays(-1), Discussed = 3 },
+            new() { Id = 2, Opened = t.AddDays(-2), Origin = "Humidité · Machine PL1", Text = "Contrôler la vanne de régulation vapeur du pré-séchoir", Owner = "Maintenance", Due = t, Discussed = 1 },
             new() { Id = 3, Opened = t.AddDays(-1), Origin = "Commande EXP-104", Text = "Fixer une nouvelle date de livraison avec le client", Owner = "Planning", Due = t.AddDays(1), Discussed = 1 },
-            new() { Id = 4, Opened = t.AddDays(-6), Origin = "Déchets · Ligne Pâtes Longues 1", Text = "Régler la coupe et contrôler la casse en sortie de séchoir", Owner = "Production", Due = t.AddDays(-2), Done = true, DoneAt = t.AddDays(-2), Discussed = 2 },
+            new() { Id = 4, Opened = t.AddDays(-6), Origin = "Déchets · Machine PL1", Text = "Régler la coupe et contrôler la casse en sortie de séchoir", Owner = "Production", Due = t.AddDays(-2), Done = true, DoneAt = t.AddDays(-2), Discussed = 2 },
         };
     }
 }

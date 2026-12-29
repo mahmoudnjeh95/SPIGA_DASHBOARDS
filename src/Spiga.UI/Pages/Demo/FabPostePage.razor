@@ -41,12 +41,12 @@
             </div>
             <div class="fab-todo-h">
                 <span class="dot @(stop.End == null ? "bad" : "warn")"></span>
-                <span><b>@stop.LineName</b><small>@stop.Start.ToString("HH:mm") → @(stop.End?.ToString("HH:mm") ?? "en cours")</small></span>
+                <span><b>@stop.Equipment @stop.LineId[1..]</b><small>@stop.LineName · @stop.Start.ToString("HH:mm") → @(stop.End?.ToString("HH:mm") ?? "en cours")</small></span>
                 <em>@FabText.Minutes(stop.MinutesAt(_readAt))</em>
             </div>
             @if (Session.Can(Perm.FabQualifier))
             {
-                <FabricationCausePicker @key="(stop.LineId, stop.Start)" Atelier="@Fab.Line(stop.LineId).Atelier" Label="@($"Cause de l'arrêt de {stop.LineName}")" OnPick="code => QualifyAsync(stop, code)" />
+                <FabricationCausePicker @key="(stop.LineId, stop.Start)" Atelier="@Fab.Line(stop.LineId).Atelier" Equipment="@stop.Equipment" Label="@($"Cause de l'arrêt de {stop.LineName}")" OnPick="code => QualifyAsync(stop, code)" />
             }
         </section>
     }

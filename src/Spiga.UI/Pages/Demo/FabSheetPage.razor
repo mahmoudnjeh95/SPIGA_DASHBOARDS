@@ -15,7 +15,7 @@
         </div>
         @if (MaySend && FirstToType() is { } next && next != _poste)
         {
-            <button type="button" class="bar big acc" @onclick="() => PickAsync(next.Line.Id, next.ShiftId)">Fiche suivante : @next.Line.Name.Replace("Ligne ", "")</button>
+            <button type="button" class="bar big acc" @onclick="() => PickAsync(next.Line.Id, next.ShiftId)">Fiche suivante : @FabText.Code(next.Line)</button>
         }
     </div>
 
@@ -42,7 +42,7 @@
                     @foreach (var l in Fab.Lines)
                     {
                         <tr>
-                            <th scope="row">@l.Name.Replace("Ligne ", "")</th>
+                            <th scope="row">@FabText.Code(l)</th>
                             @foreach (var s in Shifts.All)
                             {
                                 var p = _sheets.GetValueOrDefault((l.Id, s));

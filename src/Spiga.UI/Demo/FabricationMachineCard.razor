@@ -1,0 +1,185 @@
+@inherits SpigaPage
+@inject FabricationDemo Fab
+
+@* The card of one machine: its state and what may be declared about it, then
+   its stops of the last seven days, what is planned and who holds it. *@
+<div class="fm-card">
+    <section class="fm-state @FabText.StateCss(Machine.State)">
+        <img src="@Machine.Equipment.Source" alt="" width="230" height="135" />
+        <div>
+            <span class="fm-pill @FabText.StateCss(Machine.State)">@FabText.StateWord(Machine.State)</span>
+            <b>depuis @FabText.Minutes((At - Machine.Since).TotalMinutes)</b>
+            <p>
+                @switch (Machine.State)
+                {
+                    case FabState.Attente:
+                        <text>Ligne arrêtée par une autre machine : <button type="button" class="link" @onclick="() => OnOther.InvokeAsync(Machine.Stop!.Equipment)">@Machine.Stop!.Equipment</button></text>
+                        break;
+                    case FabState.Marche:
+                        <text>@_article · @Fmt.Num(_live.RateTph, 1) t/h sur la ligne</text>
+                        break;
+                    default:
+                        <text>@(Machine.Stop!.CauseCode == null ? "Cause à donner" : Machine.Stop.Cause)@(Machine.Stop.By == null ? "" : " · déclaré par " + Machine.Stop.By)</text>
+                        break;
+                }
+            </p>
+        </div>
+        <div class="fm-acts">
+            @if (MayDeclare && Machine.State == FabState.Marche)
+            {
+                <button type="button" class="bar big danger" aria-expanded="@(_mode == "stop" ? "true" : "false")" @onclick="@(() => Toggle("stop"))">Déclarer un arrêt</button>
+            }
+            @if (MayDeclare && Machine.State is FabState.Arret or FabState.Planifie)
+            {
+                <button type="button" class="bar big acc" @onclick="() => OnRestart.InvokeAsync()">Remettre en marche</button>
+            }
+            @if (Session.Can(Perm.FabValider))
+            {
+                <button type="button" class="bar" aria-expanded="@(_mode == "plan" ? "true" : "false")" @onclick="@(() => Toggle("plan"))">Planifier un arrêt</button>
+            }
+            <a class="bar" href="fabrication/lignes?ligne=@Fab.GroupOf(Machine.Line.Id).Id">Voir la ligne</a>
+        </div>
+    </section>
+
+    <Flash Error="@Message" />
+
+    @if (!MayDeclare && Session.Can(Perm.FabQualifier))
+    {
+        <p class="nd">@_onDuty est en poste : c'est cette équipe qui déclare l'état de la machine.</p>
+    }
+
+    @if (_mode == "stop" && Machine.State == FabState.Marche)
+    {
+        <section class="fab-pane">
+            <h3>Pourquoi la machine s'arrête-t-elle ? <small>l'arrêt commence maintenant</small></h3>
+            <FabricationCausePicker Atelier="@Machine.Line.Atelier" Equipment="@Machine.Equipment.Name" Label="Cause de l'arrêt déclaré" OnPick="async code => { _mode = null; await OnStop.InvokeAsync(code); }" />
+            <button type="button" class="link" @onclick="async () => { _mode = null; await OnStop.InvokeAsync(null); }">Je ne sais pas encore : déclarer l'arrêt sans cause</button>
+        </section>
+    }
+    else if (_mode == "plan")
+    {
+        <section class="fab-pane">
+            <h3>Planifier un arrêt <small>il doit finir avant la fin de son poste</small></h3>
+            <div class="filters">
+                <div class="f"><label for="fm-day">Date</label><input id="fm-day" type="date" @bind="_day" min="@Fab.Today.ToString("yyyy-MM-dd")" /></div>
+                <div class="f"><label for="fm-time">Heure</label><input id="fm-time" type="time" @bind="_time" /></div>
+                <div class="f"><label for="fm-min">Durée</label>
+                    <select id="fm-min" @bind="_minutes">
+                        @foreach (var n in new[] { 30, 60, 90, 120, 180, 240 })
+                        {
+                            <option value="@n">@FabText.Minutes(n)</option>
+                        }
+                    </select></div>
+                <div class="f"><label for="fm-why">Motif</label>
+                    <select id="fm-why" @bind="_code">
+                        @foreach (var c in FabCauses.For(Machine.Line.Atelier).OrderBy(c => c.Code != "F_NETT"))
+                        {
+                            <option value="@c.Code">@c.Label</option>
+                        }
+                    </select></div>
+                <button type="button" class="bar big acc" @onclick="PlanAsync">Planifier</button>
+            </div>
+        </section>
+    }
+    else if (MayDeclare && Machine.State == FabState.Arret)
+    {
+        <section class="fab-pane">
+            <h3>@(Machine.Stop!.CauseCode == null ? "Pourquoi la machine est-elle arrêtée ?" : "Cause de l'arrêt") <small>touchez la cause, c'est enregistré</small></h3>
+            <FabricationCausePicker Atelier="@Machine.Line.Atelier" Equipment="@Machine.Equipment.Name" Current="@Machine.Stop.CauseCode" Label="Cause de l'arrêt en cours" OnPick="code => OnCause.InvokeAsync(code)" />
+        </section>
+    }
+
+    <div class="row">
+        <section class="fab-pane" style="flex:3 1 380px">
+            <h3>7 derniers jours <small>@(_stops.Count == 0 ? "aucun arrêt de cette machine" : $"{Plural.Of(_stops.Count, "arrêt")} · {FabText.Minutes(_stops.Sum(s => s.MinutesAt(At)))}")</small></h3>
+            <div class="fm-days" role="img" aria-label="@("Minutes d'arrêt par jour : " + string.Join(", ", _days.Select(d => $"{d.Day:dd/MM} {Math.Round(d.Minutes)}")))">
+                @foreach (var d in _days)
+                {
+                    <span title="@($"{d.Day:dd/MM} : {FabText.Minutes(d.Minutes)}")"><em>@(d.Minutes > 0 ? Math.Round(d.Minutes).ToString() : "")</em><i style="height:@((d.Minutes / Math.Max(30, _days.Max(x => x.Minutes)) * 56).ToString("0.#", CultureInfo.InvariantCulture))px"></i><small>@d.Day.ToString("ddd dd", Fmt.French)</small></span>
+                }
+            </div>
+            <ul class="fab-stops">
+                @foreach (var s in _stops.Take(5))
+                {
+                    <li>
+                        <span class="cause-dot @FabText.FamilyClass(s.CauseCode)"></span>
+                        <b>@s.Start.ToString("ddd dd/MM HH:mm", Fmt.French) → @(s.End?.ToString("HH:mm") ?? "en cours")</b>
+                        <span class="@(s.CauseCode == null ? "warn" : "")">@s.Cause</span>
+                        <em>@FabText.Minutes(s.MinutesAt(At))</em>
+                    </li>
+                }
+            </ul>
+        </section>
+        <div class="fab-side" style="flex:2 1 280px">
+            <section class="fab-pane">
+                <h3>Prochains arrêts prévus <small>sur @FabText.Code(Machine.Line)</small></h3>
+                @if (_planned.Count == 0)
+                {
+                    <p class="empty">Rien de prévu dans les 5 jours.</p>
+                }
+                @foreach (var p in _planned.Take(3))
+                {
+                    <div class="fm-plan"><span><b>@p.Start.ToString("ddd dd/MM · HH:mm", Fmt.French)</b><small>@p.Equipment · @FabCauses.Label(p.CauseCode) · @FabText.Minutes((p.End - p.Start).TotalMinutes)</small></span>
+                        @if (p.By != null && Session.Can(Perm.FabValider))
+                        {
+                            <button type="button" class="link" @onclick="() => OnCancel.InvokeAsync(p)">Annuler</button>
+                        }
+                    </div>
+                }
+            </section>
+            <section class="fab-pane">
+                <h3>En poste <small>@_onDuty</small></h3>
+                <p class="fm-who"><b>@Machine.Equipment.Post(Machine.Line.Atelier)</b>@(_person is { } a ? " · " + (a.Working ? a.Person.Name : (a.Replacement?.Name ?? "poste non tenu") + " (remplace)") : "")</p>
+            </section>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public FabMachine Machine { get; set; } = default!;
+    // Read again by the page.
+    [Parameter] public DateTime At { get; set; }
+    [Parameter] public bool MayDeclare { get; set; }
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public EventCallback<string> OnCause { get; set; }
+    [Parameter] public EventCallback<string?> OnStop { get; set; }
+    [Parameter] public EventCallback OnRestart { get; set; }
+    [Parameter] public EventCallback<(DateTime, int, string)> OnPlan { get; set; }
+    [Parameter] public EventCallback<FabPlannedStop> OnCancel { get; set; }
+    [Parameter] public EventCallback<string> OnOther { get; set; }
+
+    private string? _mode;
+    private DateTime _day;
+    private TimeOnly _time = new(10, 0);
+    private int _minutes = 60;
+    private string _code = "F_NETT", _onDuty = "", _article = "";
+    private FabLive _live = default!;
+    private IReadOnlyList<FabStop> _stops = Array.Empty<FabStop>();
+    private IReadOnlyList<(DateTime Day, double Minutes)> _days = Array.Empty<(DateTime, double)>();
+    private IReadOnlyList<FabPlannedStop> _planned = Array.Empty<FabPlannedStop>();
+    private FabAttendance? _person;
+
+    protected override void OnInitialized() => _day = Fab.Today.AddDays(1);
+
+    protected override void OnParametersSet()
+    {
+        var (today, line) = (Fab.Today, Machine.Line);
+        _live = Fab.Live(line.Id);
+        _article = _live.Poste.Article.Name;
+        _onDuty = _live.Poste.Team;
+        _stops = Fab.Stops(today.AddDays(-6), today, line.Id).Where(s => s.Equipment == Machine.Equipment.Name).ToList();
+        _days = Enumerable.Range(-6, 7).Select(d => today.AddDays(d)).Select(d => (d, _stops.Where(s => s.ProductionDate == d).Sum(s => s.MinutesAt(At)))).ToList();
+        _planned = Fab.PlannedStops(line.Id);
+        // The names of the people on duty: only for who may see the presences.
+        _person = Session.Can(Modules.FabPresences, AppAction.Voir) || Session.Can(Perm.FabPointer)
+            ? Fab.Attendance(today, _live.Poste.ShiftId).FirstOrDefault(a => a.Person.Function == Machine.Equipment.Post(line.Atelier) && a.Person.Atelier == line.Atelier) : null;
+    }
+
+    private void Toggle(string mode) => _mode = _mode == mode ? null : mode;
+
+    private async Task PlanAsync()
+    {
+        await OnPlan.InvokeAsync((_day.Date + _time.ToTimeSpan(), _minutes, _code));
+        _mode = null;
+    }
+}

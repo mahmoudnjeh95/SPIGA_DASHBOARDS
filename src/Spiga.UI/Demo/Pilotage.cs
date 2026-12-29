@@ -25,7 +25,7 @@ public static class Pilotage
     // Tonnage against its target: green, orange, red.
     public static PilotLevel OfTarget(double percent) => Below(Math.Round(percent), 100, 90);
 
-    public static PilotLevel OfTrs(double? trs, double target) => trs is { } t ? Below(t, target, target * 0.93) : PilotLevel.Vert;
+    public static PilotLevel OfTrs(double trs) => Below(trs, FabricationDemo.TrsGoal, FabricationDemo.TrsFloor);
 
     // The cause that stopped the line longest, over the three postes.
     public static (string Cause, double Minutes, int Count)? MainCause(IEnumerable<FabStop> stops, DateTime now)
@@ -62,14 +62,15 @@ public static class Pilotage
     // The three families together: the fabrication, not the whole plant.
     public const string Whole = "Fabrication";
 
+    // lines: CC1, CC2... in place of the families.
     // The forecasts with the rest of the day going on counted (they leave it
     // out, which asks too much of the last days of the month), then their total.
-    public static IReadOnlyList<MonthForecast> Month(FabricationDemo fab)
+    public static IReadOnlyList<MonthForecast> Month(FabricationDemo fab, bool lines = false)
     {
         var left = DaysLeft(fab);
         var month = new DateTime(fab.Today.Year, fab.Today.Month, 1);
         var elapsed = Math.Max(0.3, (fab.Now - Shifts.Start(month, 1)).TotalDays);
-        var list = fab.Forecasts().Select(f =>
+        var list = fab.Forecasts(lines).Select(f =>
         {
             var pace = f.DoneT / elapsed;
             var (low, high) = (Math.Min(f.RecentTpd, pace), Math.Max(f.RecentTpd, pace) * 1.03);

@@ -7,7 +7,7 @@
     <span class="fab-op" aria-hidden="true">×</span>
     @Factor("Qualité", Kpi.Qualite, Kpi.Qualite != null ? $"{Fmt.Kg(Kpi.WasteKg)} de déchets" : "selon les déchets")
     <span class="fab-op" aria-hidden="true">=</span>
-    <div class="fab-factor total @Fmt.Css(TrsBand.SeverityOf(Target, Kpi.Trs))">
+    <div class="fab-factor total @FabText.TrsCss(Kpi.Trs)">
         <span>TRS</span><b>@Fmt.Pct(Kpi.Trs)</b><small>cible @Fmt.TargetPct(Target)</small>
     </div>
 </div>

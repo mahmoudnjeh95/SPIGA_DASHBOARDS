@@ -103,6 +103,7 @@ public static class ModuleCatalog
         new NavItem("commandes", "OF et commandes (Sage)", UsineGroup, Modules.Pilotage, "pilotage/commandes", true, Permission: Perm.PilotageObjectifs, DemoOnly: true),
 
         new NavItem("fab-poste", "Mon poste fabrication", FabricationGroup, Modules.Fabrication, "fabrication/poste", true, Permission: Perm.FabSaisir, DemoOnly: true),
+        new NavItem("fab-machines", "Machines de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/machines", true, DemoOnly: true),
         new NavItem("fabrication", "Lignes de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/lignes", true, DemoOnly: true),
         new NavItem("fab-arrets", "Arrêts de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/arrets", true, DemoOnly: true),
         new NavItem("fab-fiche", "Fiche de fabrication", FabricationGroup, Modules.Fabrication, "fabrication/fiche", true, DemoOnly: true),
@@ -190,7 +191,7 @@ public static class ModuleCatalog
         ["maintenance"] = (UsineGroup, "Indicateurs de maintenance"),
         ["couts"] = (UsineGroup, "Pièces et consommables"),
         ["humidite"] = (UsineGroup, "Humidité"),
-        ["energie"] = (UsineGroup, "Électricité et vapeur"),
+        ["energie"] = (UsineGroup, "Énergie et cogénération"),
     };
 
     // Screens the live site only announces, built on the demonstration.

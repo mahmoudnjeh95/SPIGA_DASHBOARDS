@@ -1,0 +1,62 @@
+@* One table of the Daily, as the Excel file writes it. *@
+<section class="xl-part">
+    <h2>@Table.Title</h2>
+    @if (Table.Rows.Count == 0)
+    {
+        <p class="empty">Rien à signaler.</p>
+    }
+    else
+    {
+        <div class="scroll">
+            <table class="pl-xl">
+                <thead><tr>
+                    @for (var i = 0; i < Table.Heads.Count; i++)
+                    {
+                        <th class="@(i == 0 && Table.Rows[0][0].Css == "n" ? "n" : "")">@((MarkupString)System.Net.WebUtility.HtmlEncode(Table.Heads[i]).Replace("\n", "<br />"))</th>
+                    }
+                </tr></thead>
+                <tbody>@foreach (var row in Table.Total ? Table.Rows.SkipLast(1) : Table.Rows) { @Line(row) }</tbody>
+                @if (Table.Total)
+                {
+                    <tfoot>@Line(Table.Rows[^1])</tfoot>
+                }
+            </table>
+        </div>
+    }
+    @if (Table.Note.Length > 0)
+    {
+        <p class="nd">@Table.Note</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public DailyTable Table { get; set; } = default!;
+    // False: who reads this may not open the screen behind a line.
+    [Parameter] public bool Links { get; set; }
+
+    private RenderFragment Line(IReadOnlyList<DailyCell> cells) => __builder =>
+    {
+        <tr>
+            @foreach (var c in cells)
+            {
+                @if (c.Css == "n")
+                {
+                    <th class="n" scope="row">
+                        @if (c.Href != null && Links)
+                        {
+                            <a class="link" href="@c.Href">@c.Text</a>
+                        }
+                        else
+                        {
+                            @c.Text
+                        }
+                    </th>
+                }
+                else
+                {
+                    <td class="@((c.Value != null ? "v " : "") + c.Css)" title="@c.Hint">@c.Text</td>
+                }
+            }
+        </tr>
+    };
+}

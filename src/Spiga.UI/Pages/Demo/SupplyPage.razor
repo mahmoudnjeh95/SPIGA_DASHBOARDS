@@ -68,7 +68,7 @@
                         @foreach (var line in family.GroupBy(p => p.Line))
                         {
                             <tr>
-                                <td>@line.Key.Name.Replace("Ligne ", "")</td>
+                                <td>@FabText.Code(line.Key)</td>
                                 @foreach (var p in line)
                                 {
                                     <td><span class="@(p.Changes && p.Day != Fab.Today ? "chg" : "")">@p.Article.Name<small>@FabText.Tonnes(p.PlannedT, 0)</small></span></td>
@@ -110,11 +110,11 @@
                 _alerts.Add((s.Silo.Css, $"{s.Silo.Atelier} : silos à {Fmt.Pct(s.Silo.Percent, 0)}", "gardez une autre famille en réserve pour vos machines"));
             foreach (var l in s.Lives.Where(l => !l.Running))
                 _alerts.Add(("bad", $"{l.Poste.Article.Name} : arrivée interrompue", $"{l.Line.Name} à l'arrêt depuis {FabText.Minutes((_readAt - l.Since).TotalMinutes)}"));
-            foreach (var l in s.Lives.Where(l => l.Running && l.Humidity > l.Line.HumidityMax))
+            foreach (var l in s.Lives.Where(l => l.Running && Math.Round(l.Humidity, 1) > l.Line.HumidityMax))
                 _alerts.Add(("warn", $"{l.Poste.Article.Name} : trop humide pour l'instant", $"{l.Line.Name} à {Fmt.Pct(l.Humidity)} pour {Fmt.Pct(l.Line.HumidityMax)} maximum · à voir avec la qualité avant d'emballer"));
         }
         foreach (var day in _plan.Where(p => p.Changes && p.Day > Fab.Today).GroupBy(p => p.Day).OrderBy(g => g.Key).Take(1))
-            _alerts.Add(("off", $"Prochains changements de produit : {day.Key.ToString("dddd d MMMM", Fmt.French)}", string.Join(" · ", day.Select(p => $"{p.Line.Name.Replace("Ligne ", "")} passe en {p.Article.Name}"))));
+            _alerts.Add(("off", $"Prochains changements de produit : {day.Key.ToString("dddd d MMMM", Fmt.French)}", string.Join(" · ", day.Select(p => $"{FabText.Code(p.Line)} passe en {p.Article.Name}"))));
         return Task.CompletedTask;
     }
 }

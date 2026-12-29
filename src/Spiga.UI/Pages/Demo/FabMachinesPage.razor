@@ -1,0 +1,186 @@
+@page "/fabrication"
+@page "/fabrication/machines"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+
+@* Every machine of the fabrication at a glance, line by line in the order of
+   the product. A machine touched opens its card: what it does, since when, why,
+   and what the operator declares. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="_content/Spiga.UI/spiga-demo-fab.css" />
+<link rel="stylesheet" href="@FabText.MachinesCss" />
+<RequireAccess Module="@Modules.Fabrication">
+    <div class="head">
+        <div>
+            <span class="pre">Fabrication</span><h1>État des machines</h1>
+            <p>@_team · poste @Shifts.Label(_shift).ToLower(Fmt.French) · l'état est déclaré au poste par l'opérateur</p>
+            <span class="page-live">
+                <span class="chip ok">@Count(FabState.Marche) en marche</span>
+                @if (Count(FabState.Arret) is > 0 and var stopped)
+                {
+                    <span class="chip bad">@stopped à l'arrêt</span>
+                }
+                @if (Count(FabState.Planifie) is > 0 and var planned)
+                {
+                    <span class="chip acc">@Plural.Of(planned, "arrêt planifié", "arrêts planifiés")</span>
+                }
+                @if (Count(FabState.Attente) is > 0 and var waiting)
+                {
+                    <span class="chip">@waiting en attente</span>
+                }
+                <AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="15" Paused="@(_open != null)" />
+            </span>
+        </div>
+        <div class="filters fm-filter">
+            <div class="segs" role="group" aria-label="Famille de produits">
+                <button type="button" class="seg @(_atelier == null ? "on" : "")" aria-pressed="@(_atelier == null)" @onclick="() => _atelier = null">Toutes</button>
+                @foreach (var a in Ateliers.All)
+                {
+                    <button type="button" class="seg @(_atelier == a ? "on" : "")" aria-pressed="@(_atelier == a)" @onclick="() => _atelier = a">@a</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    <Flash Error="@(_open == null ? Error : null)" Info="@Info" />
+
+    @if (Stopped.Count > 0)
+    {
+        <section class="card fm-todo" aria-label="Machines à l'arrêt">
+            <h2>À traiter</h2>
+            @foreach (var m in Stopped)
+            {
+                <button type="button" class="fm-alert @Css(m.State)" @onclick="() => Open(m)">
+                    <img src="@m.Equipment.Source" alt="" width="68" height="40" />
+                    <span><b>@m.Equipment.Name @Code(m.Line)</b><small>@FabText.Minutes((_readAt - m.Since).TotalMinutes) · @(m.Stop!.CauseCode == null ? "cause à donner" : m.Stop.Cause)</small></span>
+                    <em>@(m.State == FabState.Planifie ? "Voir" : m.Stop.CauseCode == null && _mayDeclare ? "Donner la cause" : "Voir")</em>
+                </button>
+            }
+        </section>
+    }
+
+    <div class="fm-lines">
+        @foreach (var g in Fab.Groups.Where(g => _atelier == null || g.Atelier == _atelier))
+        {
+            var (yesterday, today) = (_yesterday.GetValueOrDefault(g.Id), _today.GetValueOrDefault(g.Id));
+            <section class="fm-line @(g.Machines.Count > 1 ? "wide" : "")" @key="g.Id" data-family="@Family(g.Atelier)">
+                <header>
+                    <h2><a href="fabrication/lignes?ligne=@g.Id" title="Voir la ligne">@g.Name</a> <small>@g.Atelier@(g.Machines.Count > 1 ? " · " + string.Join(" et ", g.Machines.Select(Code)) : "")</small></h2>
+                    <span class="fm-kpi" title="TRS de la journée d'hier, de 06 h à 06 h"><small>TRS hier</small><b class="@FabText.TrsCss(yesterday?.Kpi.Trs)">@Fmt.Pct(yesterday?.Kpi.Trs, 0)</b><small>cible @Fmt.Num(g.TrsTarget) %</small></span>
+                    <span class="fm-kpi" title="Tonnage brut depuis 06 h"><small>Aujourd'hui</small><b>@Fmt.Num(today?.Kpi.Tonnes ?? 0, 1) t</b><small>attendu @Fmt.Num(today?.TargetT ?? 0, 1) t</small></span>
+                </header>
+                @foreach (var line in g.Machines)
+                {
+                    var live = _lives[line.Id];
+                    var worst = _machines[line.Id].FirstOrDefault(m => m.State is FabState.Arret or FabState.Planifie);
+                    <div class="fm-unit @(worst == null ? "" : Css(worst.State))">
+                        <div class="fm-unit-h">
+                            <b>@(g.Machines.Count > 1 ? Code(line) : live.Poste.Article.Name)</b>
+                            <span>@(g.Machines.Count > 1 ? live.Poste.Article.Name + " · " : "")@(live.Running ? $"{Fmt.Num(live.RateTph, 1)} t/h · humidité {Fmt.Pct(live.Humidity)}" : "ligne arrêtée")</span>
+                            <em class="fm-pill @(worst == null ? "ok" : Css(worst.State))">@(worst == null ? "En marche" : Word(worst.State))</em>
+                        </div>
+                        <ol class="fm-row">
+                            @foreach (var m in _machines[line.Id])
+                            {
+                                <li>
+                                    <button type="button" class="fm @Css(m.State)" @onclick="() => Open(m)" aria-label="@($"{m.Equipment.Name} {Code(line)} : {Word(m.State)}. Voir le détail")">
+                                        <span class="fm-pic"><img src="@m.Equipment.Source" alt="" width="230" height="135" loading="lazy" />@if (m.State != FabState.Marche) { <i>@Word(m.State)</i> }</span>
+                                        <span class="fm-belt" aria-hidden="true"></span>
+                                        <b>@m.Equipment.Name</b>
+                                        <small>@(m.State switch
+                                        {
+                                            FabState.Marche => "En marche",
+                                            FabState.Attente => $"attend : {m.Stop!.Equipment}",
+                                            _ => FabText.Minutes((_readAt - m.Since).TotalMinutes) + (m.Stop!.CauseCode == null ? " · cause ?" : ""),
+                                        })</small>
+                                    </button>
+                                </li>
+                            }
+                        </ol>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+    <p class="nd stat-cap">Liste des machines et dessins donnés en exemple. L'état est déclaré au poste pour l'instant ; il pourra venir directement de l'automate quand l'accord sera donné, sans changer cet écran. PC1 et PC2, PL1 et PL2 : tonnage, objectif et TRS sont suivis ensemble.</p>
+
+    <Dialog Open="_open != null" Size="large fm-dlg" Title="@(_open is { } o ? $"{o.Equipment} · {Code(Fab.Line(o.LineId))}" : "")" OnClose="Close">
+        @if (_open is { } o && _machines[o.LineId].First(m => m.Equipment.Name == o.Equipment) is var m)
+        {
+            <FabricationMachineCard Machine="m" At="_readAt" MayDeclare="_mayDeclare" Message="@Error" OnOther="@(name => _open = (o.LineId, name))"
+                                    OnCause="code => CauseAsync(m, code)" OnStop="code => StopAsync(m, code)" OnRestart="() => RestartAsync(m)" OnPlan="p => PlanAsync(m, p)" OnCancel="CancelAsync" />
+        }
+    </Dialog>
+</RequireAccess>
+}
+
+@code {
+    private sealed record Sum(FabKpi Kpi, double TargetT);
+
+    private string? _atelier;
+    private string _team = "";
+    private int _shift;
+    private DateTime _readAt;
+    private bool _mayDeclare;
+    private (string LineId, string Equipment)? _open;
+    private Dictionary<string, FabLive> _lives = new();
+    private Dictionary<string, IReadOnlyList<FabMachine>> _machines = new();
+    private Dictionary<string, Sum> _yesterday = new(), _today = new();
+
+    private IReadOnlyList<FabMachine> Stopped => _machines.Values.SelectMany(m => m).Where(m => m.State is FabState.Arret or FabState.Planifie).Where(m => (_atelier == null || m.Line.Atelier == _atelier))
+        .OrderBy(m => m.State == FabState.Planifie).ThenBy(m => m.Stop!.CauseCode != null).ThenBy(m => m.Since).ToList();
+
+    private int Count(FabState state) => _machines.Values.Sum(l => l.Count(m => m.State == state));
+
+    private static string Code(FabLine line) => FabText.Code(line);
+    private static string Family(string atelier) => atelier == Ateliers.Couscous ? "cc" : atelier == Ateliers.Courtes ? "pc" : "pl";
+    private static string Css(FabState state) => FabText.StateCss(state);
+    private static string Word(FabState state) => FabText.StateWord(state);
+
+    protected override Task OnInitializedAsync()
+        => Demo.Enabled && Session.Can(Modules.Fabrication, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
+
+    private Task ReadAsync()
+    {
+        (_readAt, _shift) = (Now, Shifts.At(Now));
+        _team = Fab.Team(Fab.Today, _shift);
+        _mayDeclare = Fab.MayDeclare(Actor);
+        _lives = Fab.Lines.ToDictionary(l => l.Id, l => Fab.Live(l.Id));
+        _machines = _lives.ToDictionary(l => l.Key, l => Fab.Machines(l.Value));
+        (_yesterday, _today) = (Sums(Fab.Today.AddDays(-1)), Sums(Fab.Today));
+        return Task.CompletedTask;
+    }
+
+    private Dictionary<string, Sum> Sums(DateTime day)
+    {
+        var postes = Fab.Postes(day, day);
+        return Fab.Groups.ToDictionary(g => g.Id, g => postes.Where(p => g.Has(p.Line.Id)).ToList() is var own ? new Sum(FabKpi.Of(own), FabText.TargetT(own)) : null!);
+    }
+
+    private void Open(FabMachine m) => (_open, Error) = ((m.Line.Id, m.Equipment.Name), null);
+    private void Close() => (_open, Error) = (null, null);
+
+    // What is declared is a stop like any other: every screen of the fabrication follows it.
+    private async Task Declare(Action change, string done, bool close = false)
+    {
+        if (await Run(() => { change(); return ReadAsync(); }, done) && close)
+            _open = null;
+    }
+
+    private Task CauseAsync(FabMachine m, string code)
+        => Declare(() => Fab.Qualify(Actor, m.Stop!, code), $"{m.Equipment.Name} {Code(m.Line)} : {FabCauses.Label(code)}");
+
+    private Task StopAsync(FabMachine m, string? code)
+        => Declare(() => Fab.DeclareStop(Actor, m.Line.Id, m.Equipment.Name, code), $"Arrêt déclaré : {m.Equipment.Name} {Code(m.Line)}{(code == null ? ", cause à donner" : " · " + FabCauses.Label(code))}");
+
+    private Task RestartAsync(FabMachine m)
+        => Declare(() => Fab.Restart(Actor, m.Line.Id), $"{Fab.Line(m.Line.Id).Name} remise en marche", true);
+
+    private Task PlanAsync(FabMachine m, (DateTime Start, int Minutes, string Code) p)
+        => Declare(() => Fab.PlanStop(Actor, m.Line.Id, m.Equipment.Name, p.Start, p.Minutes, p.Code), $"{m.Equipment.Name} {Code(m.Line)} : arrêt planifié le {p.Start:dd/MM à HH:mm}");
+
+    private Task CancelAsync(FabPlannedStop stop) => Declare(() => Fab.CancelPlanned(Actor, stop), "Arrêt planifié annulé");
+}

@@ -1,4 +1,3 @@
-@page "/fabrication"
 @page "/fabrication/lignes"
 @using Spiga.UI.Demo
 @inherits SpigaPage
@@ -16,7 +15,7 @@
             <span class="page-live">
                 @if (IsLive)
                 {
-                    <span class="chip ok">@_lives.Values.Count(l => l.Running) en marche</span>
+                    <span class="chip ok">@Plural.Of(_lives.Values.Count(l => l.Running), "machine") en marche</span>
                     @if (_lives.Values.Count(l => !l.Running) is > 0 and var stopped)
                     {
                         <span class="chip bad">@stopped à l'arrêt</span>
@@ -25,7 +24,7 @@
                 <AutoRefresh At="_readAt" OnRefresh="() => Refresh(ReadAsync)" Seconds="15" Paused="@(!IsLive)" />
             </span>
         </div>
-        <a class="bar" href="fabrication/fiche">Fiches de fabrication</a>
+        <a class="bar" href="fabrication/machines">État des machines</a>
     </div>
 
     <div class="filters">
@@ -73,7 +72,7 @@
     <Flash Error="@Error" />
 
     <div class="row">
-        <KpiTile Label="TRS" Hint="@Fmt.TargetHint(_trsTarget)" Value="@Fmt.Pct(_total.Trs)" Css="@Fmt.Css(TrsBand.SeverityOf(_trsTarget, _total.Trs))"
+        <KpiTile Label="TRS" Hint="@Fmt.TargetHint(_trsTarget)" Value="@Fmt.Pct(_total.Trs)" Css="@FabText.TrsCss(_total.Trs)"
                  Ring="_total.Trs" RingTarget="_trsTarget" Sub="@Fmt.Factors(_total.Dispo, _total.Perf, _total.Qualite)" />
         <KpiTile Label="Tonnage brut" Value="@FabText.Tonnes(_total.Tonnes)" Css="@(_target <= 0 ? "nd" : _total.Tonnes >= _target ? "ok" : _total.Tonnes >= .9 * _target ? "warn" : "bad")"
                  Sub="@($"déchets compris · objectif {FabText.Tonnes(_target)}{(IsLive ? " à cette heure" : "")}{(_target > 0 ? $" · {Fmt.Pct(_total.Tonnes / _target * 100, 0)}" : "")}")" />
@@ -93,18 +92,19 @@
     <div class="fab-grid">
         @foreach (var line in Shown)
         {
-            var mine = _postes.Where(p => p.Line == line).ToList();
-            <FabricationLineCard @key="line.Id" Line="line" Kpi="FabKpi.Of(mine)" TargetT="FabText.TargetT(mine)" Live="@(IsLive ? _lives.GetValueOrDefault(line.Id) : null)"
-                                 Last="@((IsLive ? _lives.GetValueOrDefault(line.Id)?.Poste : null) ?? mine.LastOrDefault())" Now="_readAt" OnOpen="() => _open = line.Id" />
+            var mine = _postes.Where(p => line.Has(p.Line.Id)).ToList();
+            var lives = line.Machines.Select(m => _lives.GetValueOrDefault(m.Id)).OfType<FabLive>().ToList();
+            <FabricationLineCard @key="line.Id" Line="line" Kpi="FabKpi.Of(mine)" TargetT="FabText.TargetT(mine)" Lives="lives"
+                                 Last="@(lives.Count > 0 ? lives.Select(l => l.Poste).ToList() : mine.GroupBy(p => p.Line).Select(g => g.Last()).ToList())" Now="_readAt" OnOpen="() => _open = line.Id" />
         }
     </div>
 
     @if (_postes.Count > 0)
     {
-        var bars = Fab.Lines.Where(Shown.Contains).Select(l => (Line: l, Postes: _postes.Where(p => p.Line == l).ToList())).ToList();
+        var bars = Fab.Groups.Where(Shown.Contains).Select(l => (Line: l, Postes: _postes.Where(p => l.Has(p.Line.Id)).ToList())).ToList();
         <div class="row">
             <section class="card" style="flex:1 1 440px">
-                <SpigaChart Title="TRS par ligne" Key="fab-trs-line" YMin="0" YMax="100" Labels="@bars.Select(b => Short(b.Line)).ToList()" Format="@(v => Fmt.Pct(v, 0))"
+                <SpigaChart Title="TRS par ligne" Key="fab-trs-line" YMin="0" YMax="100" Labels="@bars.Select(b => b.Line.Id).ToList()" Format="@(v => Fmt.Pct(v, 0))"
                             Series="@(new[]
                             {
                                 new ChartSeries("TRS", bars.Select(b => FabKpi.Of(b.Postes).Trs).ToList(), "var(--bar)"),
@@ -112,7 +112,7 @@
                             })" />
             </section>
             <section class="card" style="flex:1 1 440px">
-                <SpigaChart Title="Tonnage par ligne et objectif" Key="fab-t-line" YMin="0" Labels="@bars.Select(b => Short(b.Line)).ToList()" Format="@(v => FabText.Tonnes(v))"
+                <SpigaChart Title="Tonnage par ligne et objectif" Key="fab-t-line" YMin="0" Labels="@bars.Select(b => b.Line.Id).ToList()" Format="@(v => FabText.Tonnes(v))"
                             Series="@(new[]
                             {
                                 new ChartSeries("Fabriqué", bars.Select(b => (double?)Math.Round(b.Postes.Sum(p => p.Tonnes), 1)).ToList(), "var(--brand-green)"),
@@ -123,10 +123,10 @@
         <p class="nd stat-cap">TRS = disponibilité × performance × qualité, sur tout le temps du poste (le conditionnement, lui, déduit ses pauses : les deux TRS ne se comparent pas) ; les temps et les tonnes sont additionnés avant de diviser, jamais une moyenne de pourcentages.</p>
     }
 
-    <Dialog Open="_open != null" Size="large fab-dlg" Title="@(_open == null ? "" : $"{Fab.Line(_open).Name} · {DetailDay.ToString("dddd d MMMM", Fmt.French)}")" OnClose="() => _open = null">
+    <Dialog Open="_open != null" Size="large fab-dlg" Title="@(_open == null ? "" : $"{Fab.Group(_open).Name} · {DetailDay.ToString("dddd d MMMM", Fmt.French)}")" OnClose="() => _open = null">
         @if (_open != null)
         {
-            <FabricationLineDetail LineId="@_open" Day="DetailDay" At="_readAt" Team="@_team" />
+            <FabricationLineDetail GroupId="@_open" Day="DetailDay" At="_readAt" Team="@_team" />
         }
     </Dialog>
 </RequireAccess>
@@ -149,16 +149,17 @@
     private bool IsLive => _period.Days(Now).Last == Fab.Today;
     private DateTime DetailDay => _period.Days(Now).Last;
     // The stopped lines first: they are what somebody has to look at.
-    private IEnumerable<FabLine> Shown => Fab.Lines.Where(l => _atelier == null || l.Atelier == _atelier)
-        .OrderBy(l => IsLive && _lives.GetValueOrDefault(l.Id) is { Running: false } ? 0 : 1);
+    private IEnumerable<FabGroup> Shown => Fab.Groups.Where(l => _atelier == null || l.Atelier == _atelier)
+        .OrderBy(l => IsLive && l.Machines.Any(m => _lives.GetValueOrDefault(m.Id) is { Running: false }) ? 0 : 1);
 
-    // « Pâtes Courtes 1 » under its bar.
-    private static string Short(FabLine line) => line.Name.Replace("Ligne ", "");
+    // The line another screen asks to open.
+    [SupplyParameterFromQuery(Name = "ligne")] public string? Asked { get; set; }
 
     protected override Task OnInitializedAsync()
     {
         _period = Period.Today(Now);
         _team = Session.Actor?.Team;
+        _open = Fab.Groups.FirstOrDefault(g => g.Id == Asked)?.Id;
         return Demo.Enabled && Session.Can(Modules.Fabrication, AppAction.Voir) ? Load(ReadAsync) : Task.CompletedTask;
     }
 

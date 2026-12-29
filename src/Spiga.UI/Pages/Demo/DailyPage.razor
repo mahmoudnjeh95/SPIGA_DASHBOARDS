@@ -36,13 +36,55 @@ else if (_v is { } v)
 
     <section class="card xl-card">
         <div class="xl-tabs" role="tablist" aria-label="Feuilles du Daily">
-            @foreach (var (key, name) in new[] { (Sheet, "Indicateurs"), (ByLine, "Par ligne"), (Orders, "Commandes"), (Todo, $"Actions ({v.Actions.Count(a => !a.Done)})") })
+            @foreach (var (key, name) in new[] { (Decide, "Décider"), (Past, "Hier"), (Next, "Demain"), (Whole, "Mois"), (Todo, $"Actions ({v.Actions.Count(a => !a.Done)})"), (Sheet, "Historique") })
             {
                 <button type="button" role="tab" aria-selected="@(_tab == key ? "true" : "false")" class="@(_tab == key ? "on" : "")" @onclick="() => _tab = key">@name</button>
             }
         </div>
 
-        @if (_tab == Sheet)
+        @if (_tab == Decide)
+        {
+            <div class="notice @(v.Review.HeadLevel == PilotLevel.Vert ? "info" : "warn")"><b>@v.Review.Headline</b></div>
+            <div class="xl-lights">
+                @foreach (var l in v.Review.Lights)
+                {
+                    <div class="@l.Css"><small>@l.Name</small><b>@l.Word</b><span>@l.Detail</span></div>
+                }
+            </div>
+            var open = v.Review.Decisions.Where(d => d.Level != PilotLevel.Vert).ToList();
+            <section class="xl-part">
+                <h2>À décider aujourd'hui <small>@(open.Count == 0 ? "rien : tout est au vert" : Plural.Of(open.Count, "sujet"))</small></h2>
+                <div class="scroll">
+                    <table class="pl-xl decide">
+                        <thead><tr><th class="n">Indicateur</th><th>Valeur</th><th>Statut</th><th>Décision attendue</th><th>Pilote</th><th>Échéance</th>@if (MayAct) { <th><span class="sr-only">Action</span></th> }</tr></thead>
+                        <tbody>
+                            @foreach (var d in open)
+                            {
+                                <tr><th class="n" scope="row">@d.Indicator</th><td class="tx val">@d.Value</td><td class="v @Pilotage.Class(d.Level)">@Pilotage.Word(d.Level).ToUpper(Fmt.French)</td><td class="tx">@d.Decision</td><td class="tx">@d.Owner</td><td class="tx">@d.Due</td>
+                                    @if (MayAct)
+                                    {
+                                        <td><button type="button" class="link" aria-label="@($"Créer une action : {d.Indicator}")" @onclick="() => OpenAction(d)">Créer une action</button></td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="nd">@(v.Review.Decisions.Count - open.Count) autres contrôles au vert : @string.Join(", ", v.Review.Decisions.Where(d => d.Level == PilotLevel.Vert).Select(d => d.Indicator.ToLower(Fmt.French))).</p>
+            </section>
+        }
+        else if (Parts.TryGetValue(_tab, out var parts))
+        {
+            @foreach (var part in parts)
+            {
+                <DailyTableView Table="v.Review.Table(part)" Links="@MayOpen("fabrication/lignes")" />
+            }
+            @if (_tab == Whole)
+            {
+                <a class="link" href="pilotage/mois">Simuler un rattrapage dans Objectif du mois</a>
+            }
+        }
+        else if (_tab == Sheet)
         {
             <div class="xl-talk">
                 <b>À discuter</b>
@@ -134,72 +176,9 @@ else if (_v is { } v)
             </div>
             <p class="nd">Cliquez sur une case pour voir son détail, sur une date pour changer de journée. Colonne Mois : cumul pour les quantités, moyenne pondérée pour les ratios.</p>
         }
-        else if (_tab == ByLine)
-        {
-            <div class="scroll">
-                <table class="pl-xl lines">
-                    <thead><tr><th class="n">Ligne</th><th>Tonnage<br />t</th><th>Objectif<br />t</th><th>Réalisé<br />%</th><th>TRS<br />%</th><th>Arrêts<br />min</th><th class="n">Cause principale</th><th>Humidité<br />%</th><th>Limite<br />%</th><th>Déchets<br />%</th></tr></thead>
-                    <tbody>
-                        @foreach (var r in v.Lines)
-                        {
-                            <tr>
-                                <th class="n" scope="row">@r.Line.Name</th>
-                                <td class="v">@Fmt.Num(r.Kpi.Tonnes, 1)</td>
-                                <td class="u">@Fmt.Num(r.Line.DayTargetT)</td>
-                                <td class="v @Css(Pilotage.OfTarget(r.TargetPercent))">@Fmt.Num(r.TargetPercent)</td>
-                                <td class="v @Css(Pilotage.OfTrs(r.Kpi.Trs, r.Line.TrsTarget))" title="objectif @Fmt.TargetPct(r.Line.TrsTarget)">@Fmt.Num(r.Kpi.Trs, 1)</td>
-                                <td class="v">@Fmt.Num(r.Kpi.StopMinutes)</td>
-                                <td class="tx">@(r.Cause is { } c ? $"{c.Cause} ({Fmt.Num(c.Minutes)} min)" : "Aucun arrêt")</td>
-                                <td class="v @(r.Kpi.Humidity is { } h ? Css(DailySheet.Humidity(h, r.Line.HumidityMax)) : "")">@Fmt.Num(r.Kpi.Humidity, 1)</td>
-                                <td class="u">@Fmt.Num(r.Line.HumidityMax, 1)</td>
-                                <td class="v @FabText.WasteCss(r.Kpi.WastePercent)">@Fmt.Num(r.Kpi.WastePercent, 2)</td>
-                            </tr>
-                        }
-                    </tbody>
-                    <tfoot>
-                        <tr>
-                            <th class="n">Total fabrication</th><td class="v">@Fmt.Num(v.Total.Tonnes, 1)</td><td class="u">@Fmt.Num(TargetT)</td>
-                            <td class="v">@Fmt.Num(v.Total.Tonnes / TargetT * 100)</td><td class="v">@Fmt.Num(v.Total.Trs, 1)</td><td class="v">@Fmt.Num(v.Total.StopMinutes)</td>
-                            <td class="tx">@(v.Cause is { } t ? $"{t.Cause} ({Fmt.Num(t.Minutes)} min)" : "")</td><td class="v"></td><td class="u"></td><td class="v">@Fmt.Num(v.Total.WastePercent, 2)</td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
-        }
     </section>
 
-    @if (_tab == Orders)
-    {
-    <div class="row">
-        <section class="card" style="flex:1 1 460px">
-            <div class="card-head"><h2>Commandes à surveiller</h2><PilotageSource Kind="PilotSource.Sage" /></div>
-            @foreach (var e in v.Exports)
-            {
-                var (text, css) = Pilotage.Of(e.State(Fab.Today));
-                <div class="pl-line">
-                    <div><b>@e.No · @e.Client</b><small>@e.Country · @e.Atelier · @(e.Due is { } d ? "prévue le " + d.ToString("dd/MM") : e.Remark)</small></div>
-                    <PilotageProgress Percent="e.Percent" Css="@css" />
-                    <span class="q">reste @T(e.RemainingT)</span>
-                    <span class="chip @css">@text</span>
-                </div>
-            }
-            <a class="link" href="pilotage/commandes">Tous les OF et commandes</a>
-        </section>
-        <section class="card" style="flex:1 1 460px">
-            <div class="card-head"><h2>Rythme à tenir</h2><a class="link" href="pilotage/mois">Objectif du mois</a></div>
-            @foreach (var f in v.Pace)
-            {
-                <div class="pl-line">
-                    <div><b>@f.Atelier</b><small>@(f.RemainingT <= 0 ? "objectif du mois atteint" : $"il faut {Fmt.Num(f.RequiredTpd, 0)} t/j, réalisé {Fmt.Num(f.RecentTpd, 0)} t/j sur 7 jours")</small></div>
-                    <PilotageProgress Percent="f.DoneT / f.TargetT * 100" Css="@Pilotage.StatusClass(f.Status)" />
-                    <span class="q">reste @T(f.RemainingT)</span>
-                    <span class="chip @Pilotage.StatusClass(f.Status)">@f.Status</span>
-                </div>
-            }
-        </section>
-    </div>
-    }
-    else if (_tab == Todo)
+    @if (_tab == Todo)
     {
     <section class="card">
         <div class="card-head">
@@ -259,15 +238,15 @@ else if (_v is { } v)
 }
 
 @code {
-    private const string Sheet = "indicateurs", ByLine = "lignes", Orders = "commandes", Todo = "actions";
+    private const string Decide = "decider", Past = "hier", Next = "demain", Whole = "mois", Todo = "actions", Sheet = "historique";
 
-    private sealed record LineRow(FabLine Line, FabKpi Kpi, (string Cause, double Minutes, int Count)? Cause)
+    // The tables of each tab (DailyReview).
+    private static readonly Dictionary<string, string[]> Parts = new()
     {
-        public double TargetPercent => Kpi.Tonnes / Line.DayTargetT * 100;
-    }
+        [Past] = new[] { "Hier", "Moyens" }, [Next] = new[] { "Charge", "Programme", "Arrêts prévus", "Export" }, [Whole] = new[] { "Rythme", "Fin de mois", "7 jours" },
+    };
 
-    private sealed record View(DateTime Day, IReadOnlyList<DailyRow> Rows, IReadOnlyList<DailyDay> Week, IReadOnlyList<DailyDay> Month,
-        IReadOnlyList<LineRow> Lines, FabKpi Total, (string Cause, double Minutes, int Count)? Cause, IReadOnlyList<ExportOrder> Exports, IReadOnlyList<MonthForecast> Pace)
+    private sealed record View(DateTime Day, IReadOnlyList<DailyRow> Rows, IReadOnlyList<DailyDay> Week, IReadOnlyList<DailyDay> Month, DailyReview Review)
     {
         public IReadOnlyList<DailyDay> Last { get; } = new[] { Month[^1] };
         // Red first, then orange, in the order of the sheet.
@@ -278,7 +257,7 @@ else if (_v is { } v)
 
     private View? _v;
     private DemoAction? _edit;
-    private string _tab = Sheet;
+    private string _tab = Decide;
     private bool _whole, _toDay, _meeting;
     private ElementReference _dayHead;
     private DailyRow? _row;
@@ -286,7 +265,6 @@ else if (_v is { } v)
 
     private bool MayAct => Session.Can(Perm.PilotageActions);
     private DateTime Yesterday => Fab.Today.AddDays(-1);
-    private double TargetT => Fab.Lines.Sum(l => l.DayTargetT);
     private IReadOnlyList<DailyDay> Columns => _whole ? _v!.Month : _v!.Week;
 
     private (DailyRow Row, DailyDay Day, double? Value)? Picked
@@ -312,14 +290,8 @@ else if (_v is { } v)
         var first = new DateTime(day.Year, day.Month, 1);
         var from = day.AddDays(-6) < first ? day.AddDays(-6) : first;
         var days = DailySheet.Days(Fab, from, day);
-        var stops = Fab.Stops(day, day);
-        var postes = days[^1].Postes;
         var name = _row?.Name;
-        _v = new View(day, DailySheet.Rows(Fab), days.TakeLast(7).ToList(), days.Where(d => d.Date >= first).ToList(),
-            Fab.Lines.Select(l => new LineRow(l, FabKpi.Of(postes.Where(p => p.Line.Id == l.Id)), Pilotage.MainCause(stops.Where(s => s.LineId == l.Id), Fab.Now))).ToList(),
-            FabKpi.Of(postes), Pilotage.MainCause(stops, Fab.Now),
-            Fab.Exports().Where(e => e.State(Fab.Today) is ExportState.EnRetard or ExportState.ARisque or ExportState.Bloquee).OrderBy(e => e.Due ?? DateTime.MaxValue).ToList(),
-            Pilotage.Month(Fab))
+        _v = new View(day, DailySheet.Rows(Fab), days.TakeLast(7).ToList(), days.Where(d => d.Date >= first).ToList(), DailyReview.Of(Fab, days.TakeLast(7).ToList()))
         {
             Actions = Fab.Actions(),
         };
@@ -336,9 +308,7 @@ else if (_v is { } v)
         => await Run(async () =>
         {
             var v = _v!;
-            var bytes = DailyExcel.Bytes(v.Rows, v.Month, v.Month,
-                v.Lines.Select(r => (new[] { r.Line.Name, r.Cause?.Cause ?? "Aucun arrêt" }, new double?[] { r.Kpi.Tonnes, r.TargetPercent, r.Kpi.Trs, r.Kpi.StopMinutes, r.Kpi.Humidity, r.Kpi.WastePercent })).ToList(),
-                v.Actions, Fab.Now);
+            var bytes = DailyExcel.Bytes(v.Rows, v.Month, v.Month, v.Review, v.Actions, Fab.Now);
             await JS.InvokeVoidAsync("spigaDownload", $"daily_{v.Day:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
         });
 
@@ -347,6 +317,9 @@ else if (_v is { } v)
     private bool IsLate(DemoAction a) => !a.Done && a.Due.Date < Fab.Today;
 
     private void OpenAction(string origin) => _edit = new DemoAction { Origin = origin, Due = Fab.Today.AddDays(1) };
+
+    // Filled in from the subject discussed.
+    private void OpenAction(DailyDecision d) => _edit = new DemoAction { Origin = $"Daily · {d.Indicator}", Text = d.Decision, Owner = d.Owner, Due = d.Due.StartsWith("J+") ? Fab.Today.AddDays(int.Parse(d.Due[2..])) : Fab.Today };
 
     private void SaveAction()
     {
@@ -377,6 +350,5 @@ else if (_v is { } v)
     // ---------- text ----------
 
     private static string Css(PilotLevel? level) => level is { } l ? Pilotage.Class(l) : "";
-    private static string T(double t) => Fmt.Num(t, 1) + Fmt.Nbsp + "t";
     private static string Long(DateTime day) => day.ToString("dddd d MMMM", Fmt.French);
 }

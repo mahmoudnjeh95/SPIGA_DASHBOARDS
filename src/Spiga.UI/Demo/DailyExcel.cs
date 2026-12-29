@@ -3,17 +3,19 @@ using Spiga.UI.Services;
 
 namespace Spiga.UI.Demo;
 
-// The Daily as an Excel file: the sheet of the screen with its colours, the
-// lines of the day, the actions. Figures are numbers, not text.
+// The Daily as an Excel file: the tabs of the screen with their colours. Figures are numbers, not text.
 public static class DailyExcel
 {
     private static readonly XLColor Head = XLColor.FromHtml("#1F4E79"), Side = XLColor.FromHtml("#DCE6F1"), Border = XLColor.FromHtml("#BFBFBF");
 
     public static byte[] Bytes(IReadOnlyList<DailyRow> rows, IReadOnlyList<DailyDay> shown, IReadOnlyList<DailyDay> month,
-        IReadOnlyList<(string[] Text, double?[] Values)> lines, IReadOnlyList<DemoAction> actions, DateTime now)
+        DailyReview review, IReadOnlyList<DemoAction> actions, DateTime now)
     {
         using var book = new XLWorkbook();
-        var s = book.Worksheets.Add("Daily");
+        Decide(book, review, month[^1].Date, now);
+        foreach (var (name, parts) in new[] { ("Hier", new[] { "Hier", "Moyens" }), ("Demain", new[] { "Charge", "Programme", "Arrêts prévus", "Export" }), ("Mois", new[] { "Rythme", "Fin de mois", "7 jours" }) })
+            Tables(book.Worksheets.Add(name), parts.Select(review.Table));
+        var s = book.Worksheets.Add("Historique");
         var day = month[^1].Date;
         s.Cell(1, 1).Value = "Daily du " + day.ToString("dddd d MMMM yyyy", Fmt.French);
         s.Cell(1, 1).Style.Font.SetBold().Font.SetFontSize(16);
@@ -43,22 +45,6 @@ public static class DailyExcel
         s.SheetView.Freeze(4, 4);
         s.PageSetup.SetPageOrientation(XLPageOrientation.Landscape).FitToPages(1, 1);
 
-        var l = book.Worksheets.Add("Par ligne");
-        Header(l, 1, new[] { "Ligne", "Cause principale", "Tonnage (t)", "% objectif", "TRS %", "Arrêts (min)", "Humidité %", "Déchets %" });
-        for (var r = 0; r < lines.Count; r++)
-        {
-            for (var c = 0; c < lines[r].Text.Length; c++)
-                l.Cell(r + 2, c + 1).Value = lines[r].Text[c];
-            for (var c = 0; c < lines[r].Values.Length; c++)
-                if (lines[r].Values[c] is { } v)
-                    l.Cell(r + 2, lines[r].Text.Length + c + 1).SetValue(Math.Round(v, 2)).Style.NumberFormat.Format = "#,##0.0#";
-        }
-        Lines(l.Range(1, 1, lines.Count + 1, 8));
-        l.Column(1).Width = 26;
-        l.Column(2).Width = 34;
-        l.Columns(3, 8).Width = 14;
-        l.SheetView.FreezeRows(1);
-
         var a = book.Worksheets.Add("Actions");
         Header(a, 1, new[] { "Origine", "Action", "Responsable", "Échéance", "État" });
         for (var r = 0; r < actions.Count; r++)
@@ -76,6 +62,80 @@ public static class DailyExcel
         using var stream = new MemoryStream();
         book.SaveAs(stream);
         return stream.ToArray();
+    }
+
+    private static void Decide(XLWorkbook book, DailyReview review, DateTime day, DateTime now)
+    {
+        var s = book.Worksheets.Add("Décider");
+        s.Cell(1, 1).Value = "Daily du " + day.ToString("dddd d MMMM yyyy", Fmt.French);
+        s.Cell(1, 1).Style.Font.SetBold().Font.SetFontSize(16);
+        s.Cell(2, 1).Value = $"Données simulées du site de démonstration · généré le {now:dd/MM/yyyy HH:mm}";
+        s.Cell(3, 1).Value = review.Headline;
+        s.Cell(3, 1).Style.Font.SetBold();
+        Header(s, 5, review.Lights.Select(l => l.Name).ToArray());
+        for (var i = 0; i < review.Lights.Count; i++)
+        {
+            (s.Cell(6, i + 1).Value, s.Cell(7, i + 1).Value) = (review.Lights[i].Word, review.Lights[i].Detail);
+            Fill(s.Cell(6, i + 1), review.Lights[i].Css);
+        }
+        s.Range(6, 1, 7, 5).Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center).Alignment.SetWrapText();
+        Lines(s.Range(5, 1, 7, 5));
+        Header(s, 9, new[] { "Indicateur", "Valeur", "Statut", "Décision attendue", "Pilote", "Échéance" });
+        for (var r = 0; r < review.Decisions.Count; r++)
+        {
+            var (d, at) = (review.Decisions[r], r + 10);
+            (s.Cell(at, 1).Value, s.Cell(at, 2).Value, s.Cell(at, 3).Value, s.Cell(at, 4).Value, s.Cell(at, 5).Value, s.Cell(at, 6).Value) = (d.Indicator, d.Value, Pilotage.Word(d.Level), d.Decision, d.Owner, d.Due);
+            Fill(s.Cell(at, 3), Pilotage.Class(d.Level));
+        }
+        var whole = s.Range(9, 1, review.Decisions.Count + 9, 6);
+        whole.Style.Alignment.SetWrapText().Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+        Lines(whole);
+        s.Columns(1, 5).Width = 32;
+        s.Column(4).Width = 46;
+        s.Column(6).Width = 20;
+        s.PageSetup.SetPageOrientation(XLPageOrientation.Landscape).FitToPages(1, 1);
+    }
+
+    private static void Tables(IXLWorksheet s, IEnumerable<DailyTable> tables)
+    {
+        var at = 1;
+        foreach (var t in tables)
+        {
+            s.Cell(at, 1).Value = t.Title;
+            s.Cell(at++, 1).Style.Font.SetBold().Font.SetFontSize(13);
+            Header(s, at, t.Heads.ToArray());
+            s.Range(at, 1, at, t.Heads.Count).Style.Alignment.SetWrapText().Alignment.SetVertical(XLAlignmentVerticalValues.Center);
+            s.Row(at).Height = 32;
+            var first = at;
+            foreach (var row in t.Rows)
+            {
+                at++;
+                for (var c = 0; c < row.Count; c++)
+                {
+                    var cell = s.Cell(at, c + 1);
+                    if (row[c].Value is { } v)
+                        cell.SetValue(Math.Round(v, row[c].Decimals)).Style.NumberFormat.Format = row[c].Decimals == 0 ? "#,##0" : "#,##0." + new string('0', row[c].Decimals);
+                    else
+                        cell.Value = row[c].Text;
+                    Fill(cell, row[c].Css.Split(' ')[^1]);
+                }
+            }
+            if (t.Total)
+                s.Range(at, 1, at, t.Heads.Count).Style.Font.SetBold();
+            Lines(s.Range(first, 1, at, t.Heads.Count));
+            if (t.Note.Length > 0)
+                s.Cell(++at, 1).SetValue(t.Note).Style.Font.SetItalic();
+            at += 2;
+        }
+        s.Column(1).Width = 20;
+        s.Columns(2, 14).Width = 15;
+        s.PageSetup.SetPageOrientation(XLPageOrientation.Landscape).FitToPages(1, 1);
+    }
+
+    private static void Fill(IXLCell cell, string css)
+    {
+        if (css switch { "bad" => "#F8CBAD", "warn" => "#FFE699", "ok" => "#E2EFDA", _ => null } is { } color)
+            cell.Style.Fill.SetBackgroundColor(XLColor.FromHtml(color));
     }
 
     private static void Put(IXLCell cell, DailyRow row, double? value, int days)

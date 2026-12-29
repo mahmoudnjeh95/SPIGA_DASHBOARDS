@@ -1,7 +1,7 @@
 @* The causes of this family of lines in one tap, the most frequent first;
    the others under « Autre cause ». Only causes of the fabrication. *@
 <div class="fab-causes" role="group" aria-label="@Label">
-    @foreach (var cause in FabCauses.For(Atelier).Where(c => c.Quick || _all || All || c.Code == Current))
+    @foreach (var cause in FabCauses.For(Atelier).Where(c => c.Quick || _all || All || c.Code == Current || Fits(c)).OrderByDescending(Fits))
     {
         <button type="button" class="fab-cause @(Current == cause.Code ? "on" : "")" aria-pressed="@(Current == cause.Code)" @onclick="() => OnPick.InvokeAsync(cause.Code)">
             <span class="cause-dot @FabText.FamilyClass(cause.Code)"></span>@cause.Label
@@ -19,6 +19,11 @@
     [Parameter] public string? Current { get; set; }
     [Parameter] public bool All { get; set; }
     [Parameter] public EventCallback<string> OnPick { get; set; }
+
+    // Those of this machine come first.
+    [Parameter] public string? Equipment { get; set; }
+
+    private bool Fits(FabCause cause) => Equipment != null && FabEquipment.OfCause(Atelier, cause.Code, 0) == Equipment;
 
     private bool _all;
 }

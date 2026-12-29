@@ -1,12 +1,12 @@
 @* One production line: its state now, its pace, its tonnage against the
    target, its TRS and its humidity. The whole card opens the detail. *@
-<button type="button" class="card fab-card @(Live == null ? "" : Live.Running ? "run" : "stop")" @onclick="OnOpen" aria-label="@($"{Line.Name} : voir le détail")">
+<button type="button" class="card fab-card @(Lives.Count == 0 ? "" : Lives.All(l => l.Running) ? "run" : "stop")" @onclick="OnOpen" aria-label="@($"{Line.Name} : voir le détail")">
     <span class="fab-top">
         <span class="fab-id">
             <b>@Line.Name</b>
-            @if (Live is { } live)
+            @foreach (var live in Lives)
             {
-                <span class="state"><span class="dot @(live.Running ? "ok" : "bad")"></span>@(live.Running ? "En marche" : "À l'arrêt")</span>
+                <span class="state"><span class="dot @(live.Running ? "ok" : "bad")"></span>@(Lives.Count > 1 ? FabText.Code(live.Line) + " · " : "")@(live.Running ? "En marche" : "À l'arrêt")</span>
                 <small>
                     @if (live.Running)
                     {
@@ -18,18 +18,18 @@
                     }
                 </small>
             }
-            else
+            @if (Lives.Count == 0 || Lives.Count > 1)
             {
-                <small>@Line.Atelier</small>
+                <small>@Line.Atelier@(Line.Machines.Count > 1 ? " · " + string.Join(" + ", Line.Machines.Select(FabText.Code)) : "")</small>
             }
         </span>
-        <FabricationRing Value="Kpi.Trs" Target="Line.TrsTarget" Size="72" />
+        <FabricationRing Value="Kpi.Trs" Target="Line.TrsTarget" Level="@FabText.TrsCss(Kpi.Trs)" Size="72" />
     </span>
 
     <span class="fab-measures">
-        @if (Live != null)
+        @if (Lives.Count > 0)
         {
-            <span class="fab-m"><small>Cadence</small><b class="@(Live.Running ? "" : "bad")">@Fmt.Num(Live.RateTph, 2)</b><small title="Cadence nominale">sur @Fmt.Num(Line.NominalTph, 2) t/h</small></span>
+            <span class="fab-m"><small>Cadence</small><b class="@(Lives.All(l => l.Running) ? "" : "bad")">@Fmt.Num(Lives.Sum(l => l.RateTph), 2)</b><small title="Cadence nominale">sur @Fmt.Num(Line.Machines.Sum(m => m.NominalTph), 2) t/h</small></span>
         }
         else
         {
@@ -37,7 +37,7 @@
         }
         <span class="fab-m">
             <small>Tonnage</small><b>@(Kpi.OpenMinutes > 0 ? FabText.Tonnes(Kpi.Tonnes) : Fmt.Missing)</b>
-            <small title="@(Live == null ? "Objectif de la période" : "Objectif à cette heure")">@(Kpi.OpenMinutes > 0 ? "obj. " + FabText.Tonnes(TargetT) : "aucun poste")</small>
+            <small title="@(Lives.Count == 0 ? "Objectif de la période" : "Objectif à cette heure")">@(Kpi.OpenMinutes > 0 ? "obj. " + FabText.Tonnes(TargetT) : "aucun poste")</small>
         </span>
         <span class="fab-m">
             <small>Humidité</small><b class="@FabText.HumidityCss(Humidity, Line.HumidityMax)">@Fmt.Pct(Humidity)</b>
@@ -47,23 +47,23 @@
     <span class="fab-bar @(TargetT <= 0 ? "" : Reached >= 100 ? "ok" : Reached >= 90 ? "warn" : "bad")" title="@($"{Fmt.Pct(Reached, 0)} de l'objectif")" aria-hidden="true"><i style="width:@(Math.Min(100, Reached).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span>
 
     <span class="fab-foot">
-        @if (Last is { } p)
+        @if (Last.Count > 0)
         {
-            <b>@p.Article.Name</b><span>@p.OrderNo</span><span>@p.Team</span>
+            <b>@string.Join(" · ", Last.Select(p => p.Article.Name).Distinct())</b><span>@(Last.Count == 1 ? Last[0].OrderNo : "")</span><span>@Last[0].Team</span>
         }
     </span>
 </button>
 
 @code {
-    [Parameter, EditorRequired] public FabLine Line { get; set; } = default!;
+    [Parameter, EditorRequired] public FabGroup Line { get; set; } = default!;
     [Parameter, EditorRequired] public FabKpi Kpi { get; set; } = default!;
     [Parameter] public double TargetT { get; set; }
-    // Null: a period that is over.
-    [Parameter] public FabLive? Live { get; set; }
-    [Parameter] public FabPoste? Last { get; set; }
+    // Empty: a period that is over.
+    [Parameter] public IReadOnlyList<FabLive> Lives { get; set; } = Array.Empty<FabLive>();
+    [Parameter] public IReadOnlyList<FabPoste> Last { get; set; } = Array.Empty<FabPoste>();
     [Parameter] public DateTime Now { get; set; }
     [Parameter] public EventCallback OnOpen { get; set; }
 
     private double Reached => TargetT > 0 ? Kpi.Tonnes / TargetT * 100 : 0;
-    private double? Humidity => Live is { Running: true } l ? l.Humidity : Kpi.Humidity;
+    private double? Humidity => Lives.Where(l => l.Running).ToList() is { Count: > 0 } on ? on.Max(l => l.Humidity) : Kpi.Humidity;
 }
