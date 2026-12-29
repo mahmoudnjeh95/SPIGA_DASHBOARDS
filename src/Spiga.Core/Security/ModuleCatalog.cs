@@ -98,7 +98,7 @@ public static class ModuleCatalog
         new NavItem("poste", "Mon poste", null, Modules.SaisieDechets, "poste", true, Permission: Perm.DechetsSaisir),
 
         new NavItem("ateliers", "Les deux ateliers", UsineGroup, Modules.Pilotage, "pilotage/ateliers", true, DemoOnly: true),
-        new NavItem("daily", "Daily 30 min", UsineGroup, Modules.Pilotage, "pilotage/daily", true, DemoOnly: true),
+        new NavItem("daily", "Daily", UsineGroup, Modules.Pilotage, "pilotage/daily", true, DemoOnly: true),
         new NavItem("objectif-mois", "Objectif du mois", UsineGroup, Modules.Pilotage, "pilotage/mois", true, Permission: Perm.PilotageObjectifs, DemoOnly: true),
         new NavItem("commandes", "OF et commandes (Sage)", UsineGroup, Modules.Pilotage, "pilotage/commandes", true, Permission: Perm.PilotageObjectifs, DemoOnly: true),
 
@@ -193,11 +193,15 @@ public static class ModuleCatalog
         ["energie"] = (UsineGroup, "Électricité et vapeur"),
     };
 
+    // Screens the live site only announces, built on the demonstration.
+    private static readonly Dictionary<string, string> DemoBuilt = new() { ["humidite"] = "pilotage/humidite", ["energie"] = "pilotage/energie" };
+
     // Its address on the demonstration, where "/" opens the home of the role.
     public const string DemoOverview = "production/vue-ensemble";
 
     public static readonly IReadOnlyList<NavItem> DemoNavigation = Navigation
         .Select(n => DemoNames.TryGetValue(n.Key, out var d) ? n with { Group = d.Group, Label = d.Label, Route = n.Key == "vue-ensemble" ? DemoOverview : n.Route } : n)
+        .Select(n => DemoBuilt.TryGetValue(n.Key, out var route) ? n with { Route = route, Ready = true } : n)
         .OrderBy(n => Array.IndexOf(new[] { UsineGroup, FabricationGroup, ConditionnementGroup, ConditionnementStopsGroup, ConditionnementTeamsGroup }, n.Group) is var i && i < 0 ? 99 : i)
         .ToList();
 

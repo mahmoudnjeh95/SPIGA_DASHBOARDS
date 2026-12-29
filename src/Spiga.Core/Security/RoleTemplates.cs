@@ -77,7 +77,8 @@ public static class RoleTemplates
     public static readonly IReadOnlyList<Template> Demo = WithOpening(new Template[]
     {
         new("resp-fabrication", "Responsable fabrication", "Toutes les lignes et équipes de fabrication : fiches, arrêts, présences, Daily.",
-            new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabEquipes, Perm.FabPointer, Perm.View(Modules.Pilotage), Perm.PilotageActions, Perm.PilotageObjectifs },
+            new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabEquipes, Perm.FabPointer, Perm.View(Modules.Pilotage), Perm.PilotageActions, Perm.PilotageObjectifs,
+                Perm.View(Modules.Qualite), Perm.View(Modules.Energie) },
             new[] { "chef-fabrication", "conducteur-fabrication" }),
         new("chef-fabrication", "Chef de fabrication", "Son équipe de fabrication : présences, arrêts à qualifier, fiches à valider, tâches du poste.",
             new[] { Perm.View(Modules.Fabrication), Perm.FabQualifier, Perm.FabSaisir, Perm.FabValider, Perm.FabPointer },

@@ -1,0 +1,137 @@
+@page "/pilotage/humidite"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+
+@* Humidity at the end of the dryers: one line per production line, one column
+   per day, then the line picked hour by hour. Simulated, demonstration only. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="@Pilotage.Css" />
+<RequireAccess Module="@Modules.Qualite">
+    <div class="head">
+        <div>
+            <span class="pre">Qualité</span><h1>Humidité</h1>
+            <p>Produit en sortie de séchoir, par ligne et par produit, comparé à la limite · mesures simulées</p>
+        </div>
+        <div class="pl-day">
+            <label class="xl-pick">Produit
+                <select @bind="_article" @bind:after="Read">
+                    <option value="">Tous les produits</option>
+                    @foreach (var a in Fab.Lines.SelectMany(l => l.Articles).Distinct())
+                    {
+                        <option value="@a.Code">@a.Name</option>
+                    }
+                </select></label>
+            <span class="segs">
+                @foreach (var n in new[] { 7, 14, 30 })
+                {
+                    <button type="button" class="seg @(_days == n ? "on" : "")" aria-pressed="@(_days == n ? "true" : "false")" @onclick="() => { _days = n; Read(); }">@n jours</button>
+                }
+            </span>
+        </div>
+    </div>
+
+    <div class="row">
+        @foreach (var atelier in Ateliers.All)
+        {
+            var own = _postes.Where(p => p.Line.Atelier == atelier).ToList();
+            var (value, max) = (FabKpi.Of(own).Humidity, Fab.Lines.First(l => l.Atelier == atelier).HumidityMax);
+            <section class="card kpi">
+                <span class="l">@atelier</span><span class="v @(value is { } h ? Css(h, max) : "nd")">@Fmt.Pct(value)</span>
+                <span class="s">limite @Fmt.Pct(max) · @(own.Count == 0 ? "pas fabriqué sur la période" : Over(own) + " sur " + Plural.Of(own.Count, "poste") + " au-dessus")</span>
+            </section>
+        }
+    </div>
+
+    <section class="card xl-card">
+        <div class="card-head"><h2>Par ligne et par jour <small>moyenne en %, pondérée par le tonnage ; cliquez sur une ligne pour son détail</small></h2>
+            <span class="xl-key"><i class="ok"></i>sous la limite <i class="warn"></i>jusqu'à 0,2 point au-dessus <i class="bad"></i>au-delà</span></div>
+        <div class="scroll">
+            <table class="pl-xl">
+                <thead><tr><th class="n">Ligne</th><th>Limite</th>
+                    @foreach (var d in Dates)
+                    {
+                        <th>@d.ToString("ddd", Fmt.French)<br />@d.ToString("dd/MM")</th>
+                    }
+                    <th class="m">Moyenne</th><th>Postes<br />au-dessus</th></tr></thead>
+                <tbody>
+                    @foreach (var line in Fab.Lines)
+                    {
+                        var own = _postes.Where(p => p.Line.Id == line.Id).ToList();
+                        var mean = FabKpi.Of(own).Humidity;
+                        <tr class="@(line.Id == _line ? "picked" : "")">
+                            <th class="n" scope="row"><button type="button" aria-pressed="@(line.Id == _line ? "true" : "false")" @onclick="() => Pick(line.Id)">@line.Name</button></th>
+                            <td class="u">≤ @Fmt.Num(line.HumidityMax, 1)</td>
+                            @foreach (var d in Dates)
+                            {
+                                var h = FabKpi.Of(own.Where(p => p.ProductionDate == d)).Humidity;
+                                <td class="v @(h is { } x ? Css(x, line.HumidityMax) : "")">@(h == null ? "" : Fmt.Num(h, 1))</td>
+                            }
+                            <td class="v m @(mean is { } m ? Css(m, line.HumidityMax) : "")">@(mean == null ? "" : Fmt.Num(mean, 2))</td>
+                            <td class="u">@Over(own) / @own.Count</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <div class="row">
+        <section class="card" style="flex:3 1 560px">
+            <SpigaChart Title="@($"{Fab.Line(_line).Name} · dernières 24 heures")" Key="pl-humidity" Height="280" YMin="@(Fab.Line(_line).HumidityMax - 1)" YMax="@(Fab.Line(_line).HumidityMax + .5)"
+                        Times="_points.Select(p => p.At).ToList()" Labels="@(_points.Select(p => p.At.ToString("HH:mm")).ToList())" Format="@(x => Fmt.Pct(x, 1))"
+                        Series="@(new[]
+                        {
+                            new ChartSeries("Humidité", _points.Select(p => p.Humidity).ToList(), "var(--accent2)", ChartKind.Line),
+                            new ChartSeries("Limite", _points.Select(_ => (double?)Fab.Line(_line).HumidityMax).ToList(), "var(--bad)", Reference: true),
+                        })" />
+        </section>
+        <section class="card" style="flex:2 1 420px">
+            <div class="card-head"><h2>Par produit</h2></div>
+            <div class="scroll">
+                <table class="pl-xl">
+                    <thead><tr><th class="n">Produit</th><th>Tonnage<br />t</th><th>Moyenne<br />%</th><th>Mini<br />%</th><th>Maxi<br />%</th><th>Limite<br />%</th></tr></thead>
+                    <tbody>
+                        @foreach (var g in _postes.GroupBy(p => p.Article).OrderBy(g => g.Key.Atelier).ThenBy(g => g.Key.Name))
+                        {
+                            var (max, mean) = (g.First().Line.HumidityMax, FabKpi.Of(g).Humidity);
+                            <tr><th class="n" scope="row">@g.Key.Name</th><td class="v">@Fmt.Num(g.Sum(p => p.Tonnes))</td>
+                                <td class="v m @(mean is { } m ? Css(m, max) : "")">@Fmt.Num(mean, 2)</td>
+                                <td class="v">@Fmt.Num(g.Min(p => p.Humidity), 1)</td><td class="v @Css(g.Max(p => p.Humidity), max)">@Fmt.Num(g.Max(p => p.Humidity), 1)</td><td class="u">@Fmt.Num(max, 1)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</RequireAccess>
+}
+
+@code {
+    private int _days = 7;
+    private string _article = "", _line = "FPL1";
+    private IReadOnlyList<FabPoste> _postes = Array.Empty<FabPoste>();
+    private IReadOnlyList<FabPoint> _points = Array.Empty<FabPoint>();
+
+    // Finished days only.
+    private IEnumerable<DateTime> Dates => Enumerable.Range(-_days, _days).Select(i => Fab.Today.AddDays(i));
+
+    protected override void OnInitialized()
+    {
+        if (!Demo.Enabled || !Session.Can(Modules.Qualite, AppAction.Voir))
+            return;
+        Read();
+        Pick(_line);
+    }
+
+    private void Read()
+        => _postes = Fab.Postes(Fab.Today.AddDays(-_days), Fab.Today.AddDays(-1)).Where(p => p.Tonnes > 0 && (_article.Length == 0 || p.Article.Code == _article)).ToList();
+
+    private void Pick(string line) => (_line, _points) = (line, Fab.Series(line, Fab.Now.AddHours(-24), Fab.Now, 15));
+
+    private static int Over(IEnumerable<FabPoste> postes) => postes.Count(p => Math.Round(p.Humidity, 1) > p.Line.HumidityMax);
+
+    private static string Css(double value, double max) => Pilotage.Class(DailySheet.Humidity(value, max));
+}

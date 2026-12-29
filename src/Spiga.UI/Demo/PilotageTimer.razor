@@ -32,11 +32,13 @@
 
     private static readonly Step[] Steps =
     {
-        new("Sécurité", 0, 3, "pl-voyants"), new("Hier par ligne", 3, 10, "pl-hier"), new("Demain", 10, 20, "pl-demain"),
-        new("Actions", 20, 27, "pl-actions"), new("Décisions", 27, 30, "pl-actions"),
+        new("Sécurité", 0, 3, "indicateurs"), new("Hier par ligne", 3, 10, "lignes"), new("Demain", 10, 20, "commandes"),
+        new("Actions", 20, 27, "actions"), new("Décisions", 27, 30, "actions"),
     };
 
+    // The sheet of the Daily that goes with the section.
     [Parameter] public EventCallback<string> OnGo { get; set; }
+    [Parameter] public bool AutoStart { get; set; }
     [Inject] private TimeProvider Time { get; set; } = default!;
 
     private bool _running;
@@ -52,6 +54,12 @@
         : $"reste {Clock(TimeSpan.FromMinutes(30) - Elapsed)}";
 
     private static string Clock(TimeSpan t) => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
+
+    protected override void OnInitialized()
+    {
+        if (AutoStart)
+            Toggle();
+    }
 
     private void Toggle()
     {

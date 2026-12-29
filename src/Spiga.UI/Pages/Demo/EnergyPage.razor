@@ -1,0 +1,136 @@
+@page "/pilotage/energie"
+@using Spiga.UI.Demo
+@inherits SpigaPage
+@inject DemoMode Demo
+@inject FabricationDemo Fab
+
+@* Electricity and steam, per day and per tonne made, against the objectives.
+   Simulated meters (EnergyDemo), demonstration only. *@
+@if (Demo.Enabled)
+{
+<link rel="stylesheet" href="@Pilotage.Css" />
+<RequireAccess Module="@Modules.Energie">
+    <div class="head">
+        <div>
+            <span class="pre">Énergie</span><h1>Électricité et vapeur</h1>
+            <p>Consommation par jour et par tonne fabriquée, comparée à l'objectif · compteurs simulés</p>
+        </div>
+        <span class="segs">
+            @foreach (var n in new[] { 7, 14, 30 })
+            {
+                <button type="button" class="seg @(_days == n ? "on" : "")" aria-pressed="@(_days == n ? "true" : "false")" @onclick="() => { _days = n; Read(); }">@n jours</button>
+            }
+        </span>
+    </div>
+
+    <div class="row">
+        @foreach (var m in Meters)
+        {
+            var (ratio, used) = (m.PerT(_all), _all.Sum(m.Of));
+            <section class="card kpi">
+                <span class="l">@m.Name par tonne</span><span class="v @(ratio is { } r ? Css(r, m.Target) : "nd")">@Fmt.Num(ratio, m.Decimals) <small>@m.Unit/t</small></span>
+                <span class="s">objectif ≤ @Fmt.Num(m.Target, m.Decimals) · moyenne sur @_days jours</span>
+            </section>
+            <section class="card kpi">
+                <span class="l">@m.Name consommée</span><span class="v">@Fmt.Num(used) <small>@m.Unit</small></span>
+                <span class="s">hier @Fmt.Num(_all.Where(e => e.Date == Fab.Today.AddDays(-1)).Sum(m.Of)) @m.Unit</span>
+            </section>
+        }
+    </div>
+
+    @foreach (var m in Meters)
+    {
+        var areas = EnergyDemo.Areas.Where(a => _all.Any(e => e.Area == a && m.Of(e) > 0)).ToList();
+        <section class="card xl-card">
+            <div class="card-head"><h2>@m.Name <small>@m.Unit par jour, puis par tonne fabriquée</small></h2>
+                <span class="xl-key"><i class="ok"></i>dans l'objectif <i class="warn"></i>jusqu'à 5 % au-dessus <i class="bad"></i>au-delà</span></div>
+            <div class="row">
+                <div style="flex:1 1 440px;min-width:0">
+                    <SpigaChart Title="@($"Consommation par jour ({m.Unit})")" Key="@("pl-use-" + m.Unit)" Height="240" Labels="Labels" Format="@(x => Fmt.Num(x))"
+                                Series="@areas.Select((a, i) => new ChartSeries(a, Dates.Select(d => (double?)Math.Round(_all.Where(e => e.Date == d && e.Area == a).Sum(m.Of))).ToList(), Colors[i], ChartKind.Bars, Stack: "area")).ToList()" />
+                </div>
+                <div style="flex:1 1 440px;min-width:0">
+                    <SpigaChart Title="@($"Par tonne fabriquée ({m.Unit}/t)")" Key="@("pl-ratio-" + m.Unit)" Height="240" Labels="Labels" Format="@(x => Fmt.Num(x, m.Decimals))"
+                                YMin="@m.Low" YMax="@m.High"
+                                Series="@(new[]
+                                {
+                                    new ChartSeries("Réalisé", Dates.Select(d => m.PerT(_all.Where(e => e.Date == d)) is { } x ? (double?)Math.Round(x, m.Decimals) : null).ToList(), "var(--accent)", ChartKind.Line),
+                                    new ChartSeries("Objectif", Dates.Select(_ => (double?)m.Target).ToList(), "var(--bad)", Reference: true),
+                                })" />
+                </div>
+            </div>
+            <div class="scroll">
+                <table class="pl-xl">
+                    <thead><tr><th class="n">@m.Unit par tonne</th><th>Objectif</th>
+                        @foreach (var d in Dates)
+                        {
+                            <th>@d.ToString("ddd", Fmt.French)<br />@d.ToString("dd/MM")</th>
+                        }
+                        <th class="m">Moyenne</th><th>Total<br />@m.Unit</th></tr></thead>
+                    <tbody>
+                        @foreach (var area in areas)
+                        {
+                            var own = _all.Where(e => e.Area == area).ToList();
+                            <tr><th class="n" scope="row">@area</th>
+                                @if (m.TargetOf(area) is { } target)
+                                {
+                                    <td class="u">≤ @Fmt.Num(target, m.Decimals)</td>
+                                    @foreach (var d in Dates)
+                                    {
+                                        @Ratio(m.PerT(own.Where(e => e.Date == d)), target, m.Decimals, "")
+                                    }
+                                    @Ratio(m.PerT(own), target, m.Decimals, "m")
+                                }
+                                else
+                                {
+                                    <td class="tx" colspan="@(_days + 2)">ne fabrique pas : compté dans le total de l'usine</td>
+                                }
+                                <td class="v">@Fmt.Num(own.Sum(m.Of))</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th class="n">Usine</th><td class="u">≤ @Fmt.Num(m.Target, m.Decimals)</td>
+                        @foreach (var d in Dates)
+                        {
+                            @Ratio(m.PerT(_all.Where(e => e.Date == d)), m.Target, m.Decimals, "")
+                        }
+                        @Ratio(m.PerT(_all), m.Target, m.Decimals, "m")
+                        <td class="v">@Fmt.Num(_all.Sum(m.Of))</td></tr></tfoot>
+                </table>
+            </div>
+        </section>
+    }
+    <p class="nd">Une ligne arrêtée continue de consommer : plus il y a d'arrêts, plus chaque tonne coûte en énergie.</p>
+</RequireAccess>
+}
+
+@code {
+    private sealed record Meter(string Name, string Unit, int Decimals, double Target, double Low, double High, Func<EnergyDay, double> Of, Func<IEnumerable<EnergyDay>, double?> PerT, Func<string, double?> TargetOf);
+
+    private static readonly Meter[] Meters =
+    {
+        new("Électricité", "kWh", 0, EnergyDemo.KwhTarget, 100, 120, e => e.Kwh, EnergyDemo.KwhPerT, EnergyDemo.KwhTargetOf),
+        new("Vapeur", "t", 3, EnergyDemo.SteamTarget, 0.33, 0.41, e => e.SteamT, EnergyDemo.SteamPerT, EnergyDemo.SteamTargetOf),
+    };
+
+    private static readonly string[] Colors = { "var(--accent)", "var(--brand-yellow)", "var(--brand-green)", "var(--off)" };
+
+    private int _days = 7;
+    private IReadOnlyList<EnergyDay> _all = Array.Empty<EnergyDay>();
+
+    // Finished days only.
+    private List<DateTime> Dates => Enumerable.Range(-_days, _days).Select(i => Fab.Today.AddDays(i)).ToList();
+    private List<string> Labels => Dates.Select(d => d.ToString("dd/MM")).ToList();
+
+    protected override void OnInitialized()
+    {
+        if (Demo.Enabled && Session.Can(Modules.Energie, AppAction.Voir))
+            Read();
+    }
+
+    private void Read() => _all = Dates.SelectMany(d => EnergyDemo.Of(d, Fab.Postes(d, d))).ToList();
+
+    private static string Css(double value, double target) => Pilotage.Class(EnergyDemo.Judge(value, target));
+
+    private static RenderFragment Ratio(double? value, double target, int decimals, string css)
+        => @<td class="v @css @(value is { } x ? Css(Math.Round(x, decimals), target) : "")">@(value == null ? "" : Fmt.Num(value, decimals))</td>;
+}

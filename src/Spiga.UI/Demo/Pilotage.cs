@@ -9,15 +9,6 @@ public enum PilotLevel { Vert, Orange, Rouge }
 // Where a figure comes from once the next phase is in place.
 public enum PilotSource { Automatique, Fiche, Sage, Jour }
 
-// One thing to discuss: what, how much, from where.
-public sealed record PilotPoint(PilotLevel Level, string Title, string Detail, PilotSource Source);
-
-public sealed record PilotLight(string Name, string Icon, IReadOnlyList<PilotPoint> Points)
-{
-    public PilotLevel Level => Points.Count == 0 ? PilotLevel.Vert : Points.Max(p => p.Level);
-    public IEnumerable<PilotPoint> Open => Points.Where(p => p.Level != PilotLevel.Vert).OrderByDescending(p => p.Level);
-}
-
 public static class Pilotage
 {
     // Stylesheet of these screens, a new address for each build.
