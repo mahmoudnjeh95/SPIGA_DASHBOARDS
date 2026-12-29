@@ -675,6 +675,13 @@ public sealed partial class FabricationDemo(TimeProvider clock)
             new() { Id = 2, Opened = t.AddDays(-2), Origin = "Humidité · Machine PL1", Text = "Contrôler la vanne de régulation vapeur du pré-séchoir", Owner = "Maintenance", Due = t, Discussed = 1 },
             new() { Id = 3, Opened = t.AddDays(-1), Origin = "Commande EXP-104", Text = "Fixer une nouvelle date de livraison avec le client", Owner = "Planning", Due = t.AddDays(1), Discussed = 1 },
             new() { Id = 4, Opened = t.AddDays(-6), Origin = "Déchets · Machine PL1", Text = "Régler la coupe et contrôler la casse en sortie de séchoir", Owner = "Production", Due = t.AddDays(-2), Done = true, DoneAt = t.AddDays(-2), Discussed = 2 },
+            new() { Id = 5, Opened = t.AddDays(-3), Origin = "TRS · Ligne PL", Text = "Analyser les arrêts de l'étendeuse et proposer un plan de réduction", Owner = "Chef de fabrication", Due = t.AddDays(2), Discussed = 2 },
+            new() { Id = 6, Opened = t.AddDays(-2), Origin = "Énergie · Vapeur", Text = "Vérifier les purgeurs de vapeur des séchoirs CC3 et CC4", Owner = "Maintenance", Due = t.AddDays(3), Discussed = 1 },
+            new() { Id = 7, Opened = t.AddDays(-1), Origin = "Qualité · Réclamation", Text = "Transmettre au client le rapport d'analyse du lot de couscous moyen", Owner = "Qualité", Due = t.AddDays(1), Discussed = 1 },
+            new() { Id = 8, Opened = t.AddDays(-1), Origin = "Approvisionnement · Emballage", Text = "Confirmer la livraison des films 500 g pour la semaine prochaine", Owner = "Planning", Due = t.AddDays(2), Discussed = 1 },
+            new() { Id = 9, Opened = t.AddDays(-8), Origin = "Sécurité · Presqu'accident", Text = "Remplacer le protecteur de la presse PC1 et afficher la consigne", Owner = "Maintenance", Due = t.AddDays(-5), Done = true, DoneAt = t.AddDays(-6), Discussed = 1 },
+            new() { Id = 10, Opened = t.AddDays(-7), Origin = "Humidité · Ligne CC3", Text = "Étalonner la sonde d'humidité en sortie de séchoir", Owner = "Qualité", Due = t.AddDays(-3), Done = true, DoneAt = t.AddDays(-3), Discussed = 2 },
+            new() { Id = 11, Opened = t.AddDays(-5), Origin = "Effectif · Équipe B", Text = "Former un second conducteur de presse pour les remplacements", Owner = "Production", Due = t.AddDays(-1), Done = true, DoneAt = t.AddDays(-1), Discussed = 1 },
         };
     }
 }

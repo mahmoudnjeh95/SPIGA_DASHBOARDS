@@ -64,7 +64,7 @@ jobs:
             Remove-Item -Recurse -Force
           # The rows carry the plant's local time; this machine is on UTC.
           $now = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'W. Central Africa Standard Time').ToString('yyyy-MM-dd HH:mm')
-          python -B database/demo_package.py --out publish/demo-data.zip --now $now
+          python -B database/demo_package.py --out publish/demo-data.zip --now $now --days 120
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "commit=${{ github.sha }}`nref=${{ github.ref_name }}`nrun=${{ github.run_number }}`nbuilt=$((Get-Date).ToUniversalTime().ToString('u'))" |
             Set-Content publish/version.txt
