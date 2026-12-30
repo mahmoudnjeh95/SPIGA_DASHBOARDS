@@ -11,7 +11,9 @@
         -SitePath C:\inetpub\SpigaWeb -AppPool SpigaWeb -HealthUrl http://localhost/
 
   1. Copies the live site to <SitePath>-releases\<timestamp> (last -KeepReleases kept).
-  2. Takes the site offline with app_offline.htm (ASP.NET Core Module unloads the app).
+  2. Takes the site offline with app_offline.htm, then stops the app pool and waits
+     for its worker process to end: a process still running keeps DLLs locked and
+     the copy fails.
   3. Mirrors the package into the site folder. Never touched: the server's own
      configuration and data (appsettings.Production.json, *.db, logs, App_Data).
      appsettings.Production.json holds the 'stats' password and is readable only by
@@ -20,7 +22,7 @@
   4. "Spiga.Web.dll --update-database" with the admin connection in $env:SPIGA_ADMIN_SQL
      (skipped when empty). Required on this server: the site's own login cannot
      apply table changes, so the site would fail to start on a pending migration.
-  5. Brings the site back, recycles the app pool and checks HealthUrl
+  5. Brings the site back, starts the app pool and checks HealthUrl
      (use http://<server>/health: 200 only once the new version runs).
      On any failure the previous release is put back and the script fails.
 #>
@@ -36,6 +38,8 @@ param(
     [string] $CertThumbprint = '',
     [int] $KeepReleases = 5,
     [int] $HealthTimeoutSeconds = 90,
+    # How long the worker process has to end by itself before it is killed.
+    [int] $StopTimeoutSeconds = 60,
     # The ASP.NET Data Protection keys that encrypt the sign-in kept in every open
     # browser tab, kiosk and TV. Outside the site folder (mirrored on each deploy)
     # so open screens stay signed in across a deployment. Must match the site's
@@ -65,7 +69,7 @@ function Set-Offline([bool] $offline) {
     if ($offline) {
         '<!doctype html><meta charset="utf-8"><title>Mise &agrave; jour</title><p style="font-family:sans-serif">SPIGA Suivi Production est en cours de mise &agrave; jour. Merci de réessayer dans une minute.</p>' |
             Set-Content -Path $marker -Encoding UTF8
-        Start-Sleep -Seconds 5   # let the module shut the app down and release the DLLs
+        Start-Sleep -Seconds 5   # let the module shut the app down
     } elseif (Test-Path $marker) {
         Remove-Item $marker -Force
     }
@@ -104,8 +108,45 @@ function Test-Health {
     return $false
 }
 
+function Get-PoolState { (Get-WebAppPoolState -Name $AppPool).Value }
+
+# Stops the pool and waits for its worker processes to end: only then are the
+# DLLs free. One that does not end in time is killed.
+function Stop-Pool {
+    $workers = @(Get-ChildItem "IIS:\AppPools\$AppPool\WorkerProcesses" -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.processId })
+    if ((Get-PoolState) -eq 'Started') { Stop-WebAppPool -Name $AppPool }
+    $deadline = (Get-Date).AddSeconds($StopTimeoutSeconds)
+    $killed = $false
+    while ($true) {
+        $alive = @($workers | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+        if ((Get-PoolState) -eq 'Stopped' -and $alive.Count -eq 0) { return }
+        if ((Get-Date) -ge $deadline) {
+            if ($killed) { throw "IIS app pool '$AppPool' did not stop" }
+            Write-Host "   still running after $StopTimeoutSeconds s, killing: $($alive -join ', ')"
+            $alive | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+            $killed = $true
+            $deadline = (Get-Date).AddSeconds(15)
+        }
+        Start-Sleep -Seconds 1
+    }
+}
+
+# Said when a deployment fails: what still has files of the site open.
+function Show-Holders {
+    $root = $SitePath.TrimEnd('\') + '\'
+    foreach ($process in Get-Process) {
+        try {
+            if ($process.Modules | Where-Object { $_.FileName -and $_.FileName.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }) {
+                Write-Host "   files held by $($process.ProcessName) (PID $($process.Id))"
+            }
+        } catch { }   # a process that cannot be inspected
+    }
+}
+
 function Restart-Pool {
-    if ((Get-WebAppPoolState -Name $AppPool).Value -eq 'Started') { Restart-WebAppPool -Name $AppPool }
+    while ((Get-PoolState) -eq 'Stopping') { Start-Sleep -Seconds 1 }
+    if ((Get-PoolState) -eq 'Started') { Restart-WebAppPool -Name $AppPool }
     else { Start-WebAppPool -Name $AppPool }
 }
 
@@ -134,6 +175,7 @@ if (Test-Path (Join-Path $SitePath 'Spiga.Web.dll')) {
 try {
     Write-Step 'Site offline'
     Set-Offline $true
+    Stop-Pool
 
     Write-Step "Copy package to $SitePath"
     Copy-Mirror $PackagePath $SitePath
@@ -166,14 +208,21 @@ catch {
     Write-Host "DEPLOY FAILED: $($_.Exception.Message)" -ForegroundColor Red
     if ($backup) {
         Write-Step "Rolling back to $backup"
-        Set-Offline $true
-        Copy-Mirror $backup $SitePath
-        Set-Offline $false
-        Restart-Pool
+        Show-Holders
+        try {
+            Set-Offline $true
+            Stop-Pool
+            Copy-Mirror $backup $SitePath
+        } finally {
+            # Whatever happened to the copy, the site is not left stopped.
+            Set-Offline $false
+            Restart-Pool
+        }
         if (Test-Health) { Write-Host 'Rollback OK: previous release is live.' -ForegroundColor Yellow }
         else { Write-Host 'Rollback done but the site still does not answer. Check the IIS logs.' -ForegroundColor Red }
     } else {
         Set-Offline $false
+        Restart-Pool
     }
     throw
 }
