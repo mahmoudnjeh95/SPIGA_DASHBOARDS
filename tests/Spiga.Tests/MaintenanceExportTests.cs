@@ -33,6 +33,13 @@ public class MaintenanceExportTests
         var filter = new StatsFilter(7, null, null, false);
 
         var all = await service.LoadAsync(admin, filter);
+        // Before the run hours are read: exported all the same, the two figures
+        // that need them said to be missing.
+        Assert.True(all.Pending);
+        var early = all.ForExport();
+        Assert.False(early.Pending);
+        Assert.True(all.Pending);
+        Assert.Equal(2, early.Tiles.Count(t => t.Hint == "pas encore calculé au moment de l'export"));
         var (name, _, bytes) = MaintenanceExport.Statistics(admin, all, "", app.Clock.Now, pdf: false);
         Assert.StartsWith("statistiques_arrets_202611", name);
         using (var book = new XLWorkbook(new MemoryStream(bytes)))
