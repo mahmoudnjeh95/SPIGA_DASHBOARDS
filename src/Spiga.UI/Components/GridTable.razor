@@ -50,7 +50,7 @@
             {
                 <tr><td colspan="@Columns.Count" class="n">@(Items.Count == 0 ? Empty : "Aucune ligne ne correspond aux filtres.")</td></tr>
             }
-            @foreach (var item in rows)
+            @foreach (var item in MaxRows is { } most ? rows.Take(most) : rows)
             {
                 <tr class="@RowClass?.Invoke(item) @(OnRowClick.HasDelegate ? "clickable" : "")" tabindex="@(OnRowClick.HasDelegate ? "0" : null)"
                     aria-expanded="@(Detail != null && IsOpen != null ? (IsOpen(item) ? "true" : "false") : null)" @onclick="() => OnRowClick.InvokeAsync(item)">
@@ -80,6 +80,10 @@
         }
     </table>
 </div>
+@if (rows.Count > MaxRows)
+{
+    <p class="n grid-count">@Plural.Of(rows.Count, "ligne") : seules les @MaxRows premières sont affichées. Filtrez ou triez pour voir les autres.</p>
+}
 @if (Items.Count > 0 && rows.Count != Items.Count)
 {
     <p class="n grid-count">@Plural.Of(rows.Count, "ligne") sur @Items.Count · <button type="button" class="link" @onclick="ClearFilters">effacer les filtres</button></p>
@@ -96,6 +100,10 @@
     [Parameter] public string Empty { get; set; } = "Aucune ligne.";
     [Parameter] public string? MaxHeight { get; set; } = "calc(100vh - 150px)";
     [Parameter] public string? Class { get; set; }
+
+    // The most rows drawn (null: all): tens of thousands froze the browser.
+    // Sorting, filtering, the footer and ShownChanged still take them all.
+    [Parameter] public int? MaxRows { get; set; }
 
     // The rows as shown (filtered, sorted), for an export of what is shown.
     // Said again whenever they change: a filter, a sort, and new Items under

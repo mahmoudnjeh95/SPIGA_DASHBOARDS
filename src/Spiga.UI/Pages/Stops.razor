@@ -128,7 +128,7 @@ else
 
             <section class="card">
                 <div class="card-head"><h2>Arrêts <small>un par poste : un arrêt à cheval sur deux postes figure dans les deux</small></h2></div>
-                <GridTable TItem="ProductionStop" Items="list.Stops" Columns="Columns" MaxHeight="@null"
+                <GridTable TItem="ProductionStop" Items="list.Stops" Columns="Columns" MaxHeight="@null" MaxRows="ShownRows"
                            RowClass="@(s => s.IsMostlyNoData && s.Slot == null ? "nodata" : "")" ShownChanged="rows => _shown = rows"
                            Empty="Aucun arrêt sur cette période." />
                 <p class="nd stat-cap">« Sans données » : aucun relevé de la machine (PC de collecte ou réseau arrêté), elle a pu tourner ou non.
@@ -139,6 +139,9 @@ else
 }
 
 @code {
+    // Rows drawn on screen; the sheet has them all.
+    private const int ShownRows = 500;
+
     private DateTime _from;
     private DateTime _to;
     private string? _machine;
@@ -326,7 +329,7 @@ else
         return LoadAsync();
     }
 
-    // The rows shown (grid filters and sort applied), one page per poste and team.
+    // The rows of the grid (its filters and sort applied), one page per poste and team.
     private async Task SheetAsync()
     {
         if (!CanExport || _shown.Count == 0)
@@ -337,7 +340,9 @@ else
         var name = first == last ? $"fiche_arrets_{first:yyyyMMdd}.pdf" : $"fiche_arrets_{first:yyyyMMdd}_{last:yyyyMMdd}.pdf";
         await Run(async () =>
         {
-            var bytes = await Arrets.SheetAsync(Actor, stops);
+            // Off the UI thread: hundreds of pages take a moment.
+            var actor = Actor;
+            var bytes = await Task.Run(() => Arrets.SheetAsync(actor, stops));
             // Sent in pieces: one message for a long period would hold up the connection.
             using var content = new DotNetStreamReference(new MemoryStream(bytes));
             await JS.InvokeVoidAsync("spigaDownloadStream", name, "application/pdf", content);
