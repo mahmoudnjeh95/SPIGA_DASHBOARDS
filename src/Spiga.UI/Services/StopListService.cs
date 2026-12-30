@@ -104,7 +104,7 @@ public sealed class StopListService(
     // The sheet of the stops shown, one page per poste and team. Refused as a
     // whole when one of them is not the account's to see or to export
     // (another team, another line): checked here, whatever the page sends.
-    public async Task<byte[]> SheetAsync(Actor actor, IReadOnlyList<ProductionStop> stops)
+    public async Task<byte[]> SheetAsync(Actor actor, IReadOnlyList<ProductionStop> stops, IProgress<int>? progress = null)
     {
         actor.Demand(Permission);
         actor.Demand(ExportPermission);
@@ -115,7 +115,7 @@ public sealed class StopListService(
         if (stops.FirstOrDefault(s => !Line(s.MachineId) || !StopRules.Sees(actor, Permission, s.Team) || !StopRules.Sees(actor, ExportPermission, s.Team)) is { } foreign)
             throw new AccessDeniedException($"L'arrêt de {foreign.MachineName} du {foreign.Start:dd/MM HH:mm} ({foreign.Team}) n'est pas dans votre périmètre : "
                                             + "la fiche ne contient que les arrêts que vous pouvez voir.");
-        return StopSheetPdf.Build(stops, settings, Now);
+        return StopSheetPdf.Build(stops, settings, Now, progress);
     }
 
     // The stops without a cause that a planned slot explains, by the rule of

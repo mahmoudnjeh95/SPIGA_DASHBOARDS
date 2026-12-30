@@ -260,6 +260,26 @@ public class WebMigrationTests
         Assert.InRange(perPage, 0, 10_000);
     }
 
+    [Fact]
+    public void Stop_sheet_says_how_far_it_is()
+    {
+        var day = new DateTime(2026, 11, 17);
+        var said = new Said();
+
+        StopSheetPdf.Build(Enumerable.Range(0, 40).Select(d => Detected("PC01", day.AddDays(d).AddHours(9), 30)).ToList(),
+            new AppSettings(), day, said);
+
+        Assert.Equal((0, 100), (said.Percents[0], said.Percents[^1]));
+        Assert.Equal(said.Percents.Distinct().Order(), said.Percents);
+    }
+
+    // Progress<T> would say them later, on another thread.
+    private sealed class Said : IProgress<int>
+    {
+        public List<int> Percents { get; } = new();
+        public void Report(int value) => Percents.Add(value);
+    }
+
     // ---------- Qualification des arrêts ----------
 
     private static QualRow Row(string machine, DateTime start, int minutes, string team, DateTime? runStart = null, StopQualification? q = null)

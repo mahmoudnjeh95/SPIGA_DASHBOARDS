@@ -35,8 +35,18 @@ public static class StopSheetPdf
         ("Cause (à remplir par l'équipe)", 181), ("Action / commentaire", 167), ("Visa", 50),
     };
 
-    public static byte[] Build(IReadOnlyList<ProductionStop> stops, AppSettings settings, DateTime generated)
+    // progress: the share done, 0 to 100, each whole percent once. The rows
+    // are 90 of them, writing the file the rest.
+    public static byte[] Build(IReadOnlyList<ProductionStop> stops, AppSettings settings, DateTime generated,
+        IProgress<int>? progress = null)
     {
+        var (drawn, said) = (0, -1);
+        void Report(int percent)
+        {
+            if (percent > said)
+                progress?.Report(said = percent);
+        }
+        Report(0);
         var document = new PdfDocument();
         document.Info.Title = "Fiche des arrêts de production";
         // One image for the whole document: it is stored once in the file. Read
@@ -77,13 +87,16 @@ public static class StopSheetPdf
                 if (y + RowHeight > FooterTop - 8)
                     NewPage();
                 y = DrawRow(gfx!, y, stop);
+                Report(++drawn * 90 / stops.Count);
             }
             gfx?.Dispose();
         }
 
         NumberPages(document);
         using var output = new MemoryStream();
+        Report(95);
         document.Save(output, false);
+        Report(100);
         return output.ToArray();
     }
 

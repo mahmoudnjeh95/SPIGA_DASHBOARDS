@@ -468,6 +468,8 @@ button.chip { min-height: 24px; }
 .notice.error { background: var(--bad-soft); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 25%, transparent); animation: sp-rise .45s var(--ease) both, sp-shake .5s .15s ease both; }
 .notice.info { background: var(--accent-soft); color: var(--accent-fg); border-color: color-mix(in srgb, var(--accent) 20%, transparent); }
 .notice.ok { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 22%, transparent); }
+.notice.export-progress { align-items: center; }
+.export-progress progress { flex: 1; height: 10px; accent-color: var(--accent); }
 .notice.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 22%, transparent); }
 .notice .x { margin-left: auto; background: none; border: 0; color: inherit; font-weight: 700; transition: transform .25s var(--spring); }
 .notice .x:hover { transform: rotate(90deg) scale(1.15); }

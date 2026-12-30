@@ -86,12 +86,19 @@ else
         }
         @if (CanExport)
         {
-            <button type="button" class="bar acc" @onclick="SheetAsync" disabled="@(_loading || _shown.Count == 0)"
+            <button type="button" class="bar acc" @onclick="SheetAsync" disabled="@(_loading || _exporting != null || _shown.Count == 0)"
                     title="Une page par poste et par équipe, avec les colonnes « Cause » et « Action » à remplir à la main">Fiche des arrêts (PDF)</button>
         }
     </div>
 
     <Flash Error="@Error" Info="@Info" />
+    @if (_exporting is { } done)
+    {
+        <div class="notice info export-progress" role="status">
+            <span>@(done < 100 ? $"Préparation de la fiche… {done} %" : "Fiche prête, envoi au navigateur…")</span>
+            <progress max="100" value="@done" aria-label="Préparation de la fiche des arrêts">@done %</progress>
+        </div>
+    }
     @if (_about is { } about)
     {
         <div class="notice info" role="status">
@@ -142,6 +149,8 @@ else
     // Rows drawn on screen; the sheet has them all.
     private const int ShownRows = 500;
 
+    // Percent of the sheet being prepared, null when none is.
+    private int? _exporting;
     private DateTime _from;
     private DateTime _to;
     private string? _machine;
@@ -332,21 +341,34 @@ else
     // The rows of the grid (its filters and sort applied), one page per poste and team.
     private async Task SheetAsync()
     {
-        if (!CanExport || _shown.Count == 0)
+        if (!CanExport || _exporting != null || _shown.Count == 0)
             return;
         var stops = _shown.ToList();
         var first = stops.Min(s => s.ShiftDate);
         var last = stops.Max(s => s.ShiftDate);
         var name = first == last ? $"fiche_arrets_{first:yyyyMMdd}.pdf" : $"fiche_arrets_{first:yyyyMMdd}_{last:yyyyMMdd}.pdf";
+        _exporting = 0;
+        // Said on the screen's thread. A step arriving after the end is ignored.
+        var progress = new Progress<int>(percent =>
+        {
+            if (_exporting is { } before && percent > before)
+            {
+                _exporting = percent;
+                StateHasChanged();
+            }
+        });
         await Run(async () =>
         {
             // Off the UI thread: hundreds of pages take a moment.
             var actor = Actor;
-            var bytes = await Task.Run(() => Arrets.SheetAsync(actor, stops));
+            var bytes = await Task.Run(() => Arrets.SheetAsync(actor, stops, progress));
+            _exporting = 100;
+            StateHasChanged();
             // Sent in pieces: one message for a long period would hold up the connection.
             using var content = new DotNetStreamReference(new MemoryStream(bytes));
             await JS.InvokeVoidAsync("spigaDownloadStream", name, "application/pdf", content);
         });
+        _exporting = null;
     }
 
     private string Subtitle()
