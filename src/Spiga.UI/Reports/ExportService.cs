@@ -94,24 +94,27 @@ public static class ExportService
     }
 
     // The web Historique: the file is handed to the browser.
-    public static byte[] ExcelBytes(ProductionReport report)
+    public static byte[] ExcelBytes(ProductionReport report, IProgress<int>? progress = null)
     {
         using var stream = new MemoryStream();
-        ExportToExcel(report, stream);
+        ExportToExcel(report, stream, progress);
         return stream.ToArray();
     }
 
-    public static byte[] PdfBytes(ProductionReport report)
+    public static byte[] PdfBytes(ProductionReport report, IProgress<int>? progress = null)
     {
         using var stream = new MemoryStream();
-        ExportToPdf(report, stream);
+        ExportToPdf(report, stream, progress);
         return stream.ToArray();
     }
 
-    public static void ExportToExcel(ProductionReport report, Stream output)
+    public static void ExportToExcel(ProductionReport report, Stream output, IProgress<int>? progress = null)
     {
+        var steps = new ExportSteps(progress);
+        steps.At(0);
         using var workbook = new XLWorkbook();
         var charts = BuildCharts(report);
+        steps.At(10);
 
         WriteDashboardSheet(workbook.Worksheets.Add("Tableau de bord"), report, charts);
 
@@ -152,7 +155,7 @@ public static class ExportService
             new[] { "Date/Heure", "Machine", "Secteur", "Poste", "Équipe", "Produit", "Poids cible (g)", "Sachet vide (g)",
                     "Poids moyen net (g)", "Écart (g)", "Sacs", "Production nette (kg)", "Conformes", "Sur tol.", "Sous tol.",
                     "Vitesse moy.", "Vitesse max", "Disponibilité %", "TRS %", "Conforme" },
-            report.Detail.Select(r => new object?[]
+            steps.Over(report.Detail, 15, 70).Select(r => new object?[]
             {
                 r.StartTime, r.MachineName, Machine.SectorLabel(r.Sector), r.ShiftName, r.Team, r.ProductName, r.TargetNetWeight, r.TareGrams,
                 r.AvgWeight, r.DeviationGrams, r.TotalBags, r.ProductionKg, r.BagsInTolerance, r.BagsOverTolerance,
@@ -162,7 +165,9 @@ public static class ExportService
         detail.Column(1).Style.DateFormat.Format = "dd/MM/yyyy HH:mm";
         detail.Column(1).AdjustToContents();
 
+        steps.At(80);
         workbook.SaveAs(output);
+        steps.At(100);
     }
 
     private static object?[] GroupCells(GroupReportRow g) => new object?[]
@@ -305,11 +310,14 @@ public static class ExportService
         ExportToPdf(report, file);
     }
 
-    public static void ExportToPdf(ProductionReport report, Stream output)
+    public static void ExportToPdf(ProductionReport report, Stream output, IProgress<int>? progress = null)
     {
+        var steps = new ExportSteps(progress);
+        steps.At(0);
         var document = new PdfDocument();
         var pdf = new PdfWriter(document, report);
         var charts = BuildCharts(report);
+        steps.At(10);
 
         // Page 1: KPI boxes + the four trend charts.
         pdf.NewPage();
@@ -369,7 +377,7 @@ public static class ExportService
             new[] { "Date/Heure", "Machine", "Poste", "Équipe", "Produit", "Cible", "Net moyen", "Écart", "Sacs", "Prod. kg",
                     "Vit. moy.", "Vit. max", "Dispo.", "TRS", "Conf.", "Sur tol.", "Sous tol." },
             new double[] { 62, 60, 34, 42, 60, 34, 44, 38, 42, 46, 38, 38, 36, 38, 42, 36, 36 },
-            report.Detail.Select(r => new[]
+            steps.Over(report.Detail, 15, 90).Select(r => new[]
             {
                 r.StartTime.ToString("dd/MM/yy HH:mm"), r.MachineName, r.ShiftName, r.Team, r.ProductName,
                 N0(r.TargetNetWeight), r.AvgWeight is { } a ? N1(a) : "", r.DeviationGrams is { } d ? d.ToString("+0.0;-0.0;0.0", Numbers) : "",
@@ -379,7 +387,9 @@ public static class ExportService
             }));
 
         pdf.Finish();
+        steps.At(95);
         document.Save(output, false);
+        steps.At(100);
     }
 
     private static string[] GroupRow(GroupReportRow g) => new[]

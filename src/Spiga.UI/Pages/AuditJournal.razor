@@ -58,6 +58,7 @@
     </div>
 
     <Flash Error="@Error" />
+    <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
     <section class="card">
         <div class="card-head"><h2>Événements <small>@Plural.Of(Found.Count, "affiché")@(_entries.Count >= Limit ? $", limités aux {Limit} plus récents" : "")</small></h2></div>
@@ -139,14 +140,19 @@
 
     private static string Short(string text) => text.Length <= 140 ? text : text[..140].TrimEnd() + "…";
 
-    private Task ExportAsync() => Run(async () =>
+    private async Task ExportAsync()
     {
         var (from, to) = _period.CalendarRange(Now);
-        var all = Matching(await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), ExportLimit, NullIfEmpty(_target))));
-        await JS.InvokeVoidAsync("spigaDownload", $"journal-audit_{from:yyyyMMdd}-{to.AddSeconds(-1):yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(AuditText.Csv(all, Plant)));
-        if (all.Count >= ExportLimit)
+        var count = 0;
+        var done = await Export(JS, async _ =>
+        {
+            var all = Matching(await Audit.QueryAsync(Actor, new AuditQuery(from, to, NullIfEmpty(_user), NullIfEmpty(_module), ExportLimit, NullIfEmpty(_target))));
+            count = all.Count;
+            return ($"journal-audit_{from:yyyyMMdd}-{to.AddSeconds(-1):yyyyMMdd}.csv", "text/csv", AuditText.Csv(all, Plant));
+        });
+        if (done && count >= ExportLimit)
             Feedback.Warn($"Export limité aux {ExportLimit:#,##0} événements les plus récents : choisissez une période plus courte.");
-    });
+    }
 
     private Period _period = default!;
     private string _user = "";

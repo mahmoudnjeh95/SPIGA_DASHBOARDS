@@ -22,8 +22,8 @@
                 <AutoRefresh At="_readAt" OnRefresh="() => Refresh(() => ReadAsync(quiet: true))" Paused="@(!_period.IncludesNow(Now))" />
                 @if (WasteExport.Allowed(Actor))
                 {
-                    <button type="button" class="bar small" disabled="@(_exporting || _r.Total.Entries == 0)" @onclick="() => ExportAsync(false)">Excel</button>
-                    <button type="button" class="bar small" disabled="@(_exporting || _r.Total.Entries == 0)" @onclick="() => ExportAsync(true)">PDF</button>
+                    <button type="button" class="bar small" disabled="@(Exporting || _r.Total.Entries == 0)" @onclick="() => ExportAsync(false)">Excel</button>
+                    <button type="button" class="bar small" disabled="@(Exporting || _r.Total.Entries == 0)" @onclick="() => ExportAsync(true)">PDF</button>
                 }
             </div>
         }
@@ -108,6 +108,7 @@
     }
 
     <Flash Error="@Error" />
+    <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
     @if (_r == null)
     {
@@ -418,29 +419,15 @@
             ? SetAsync(_f with { Reason = _f.Reason == _r.Reasons[i].Key ? null : _r.Reasons[i].Key }) : Task.CompletedTask;
 
     private DateTime _readAt;
-    private bool _exporting;
 
     private async Task ExportAsync(bool pdf)
     {
-        if (_r is not { } report || _exporting)
+        if (_r is not { } report || Exporting)
             return;
-        _exporting = true;
         var actor = Actor;
         var (period, filters, now) = (_period.Label(Now), Filters(), Now);
-        try
-        {
-            var ok = await Run(async () =>
-            {
-                var (name, mime, bytes) = await Task.Run(() => WasteExport.Build(actor, report, period, filters, Plant.NameOf, now, pdf, People.Of));
-                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
-            });
-            if (ok)
-                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
-        }
-        finally
-        {
-            _exporting = false;
-        }
+        await Export(JS, progress => Task.Run(() => WasteExport.Build(actor, report, period, filters, Plant.NameOf, now, pdf, People.Of, progress)),
+            pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.");
     }
 
     private string Filters()

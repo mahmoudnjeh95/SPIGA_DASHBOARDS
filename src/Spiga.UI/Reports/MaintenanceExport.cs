@@ -30,7 +30,8 @@ public static class MaintenanceExport
     // ---------- Statistiques des arrêts ----------
 
     // filters: as written on the screen ("PC01 · Equipe A · pannes seulement").
-    public static (string Name, string Mime, byte[] Bytes) Statistics(Actor actor, StopStats s, string filters, DateTime now, bool pdf)
+    public static (string Name, string Mime, byte[] Bytes) Statistics(Actor actor, StopStats s, string filters, DateTime now, bool pdf,
+        IProgress<int>? progress = null)
     {
         Demand(actor, NativePage.StopStatistics);
         if (s.Count == 0)
@@ -66,12 +67,13 @@ public static class MaintenanceExport
                 Enumerable.Range(0, 7).Select(d => new object?[] { days[d] }.Concat(Enumerable.Range(0, 24).Select(h => (object?)s.Heat[d, h])).ToArray()).ToList()));
         }
         var header = $"Du {s.From:dd/MM/yyyy HH:mm} au {s.To:dd/MM/yyyy HH:mm}" + (filters.Length == 0 ? "" : " · " + filters) + " · arrêts qualifiés seulement";
-        return File("statistiques_arrets", s.From, s.To, "Statistiques des arrêts", header, StopRules.Definition, sections, now, pdf, null);
+        return File("statistiques_arrets", s.From, s.To, "Statistiques des arrêts", header, StopRules.Definition, sections, now, pdf, null, progress);
     }
 
     // ---------- Planification des arrêts ----------
 
-    public static (string Name, string Mime, byte[] Bytes) Planning(Actor actor, PlanData d, PlanBoardView view, DateTime now, bool pdf)
+    public static (string Name, string Mime, byte[] Bytes) Planning(Actor actor, PlanData d, PlanBoardView view, DateTime now, bool pdf,
+        IProgress<int>? progress = null)
     {
         Demand(actor, NativePage.StopPlanning);
         if (d.Shown.Count == 0)
@@ -105,7 +107,7 @@ public static class MaintenanceExport
                 PlanningBoard.ByLine(view.Alerts).SelectMany(g => g).Select(a => new object?[] { a.Machine, a.Text }).ToList()),
         };
         return File("planning_arrets", d.Start, d.End.AddDays(-1), "Planification des arrêts", view.RangeLabel + (d.Shown.Count < d.Machines.Count ? $" · {d.Shown.Count} lignes sur {d.Machines.Count}" : ""),
-            d.ProductionError ?? "Journées de production, de 06 h à 06 h", sections, now, pdf, page => DrawBoard(page, view));
+            d.ProductionError ?? "Journées de production, de 06 h à 06 h", sections, now, pdf, page => DrawBoard(page, view), progress);
     }
 
     // ---------- files ----------
@@ -113,15 +115,22 @@ public static class MaintenanceExport
     private static double Hours(double minutes) => Math.Round(minutes / 60, 2);
 
     private static (string, string, byte[]) File(string name, DateTime from, DateTime to, string title, string header, string note,
-        List<Section> sections, DateTime now, bool pdf, Func<PdfPageArea, double>? first)
+        List<Section> sections, DateTime now, bool pdf, Func<PdfPageArea, double>? first, IProgress<int>? progress)
     {
+        var steps = new ExportSteps(progress);
+        steps.At(0);
+        // Each row written moves the bar, from 10 to 80 %.
+        var (total, done) = (Math.Max(1, sections.Sum(s => s.Rows.Count)), 0);
+        void Written() => steps.At(10 + (int)(70L * ++done / total));
         name = $"{name}_{from:yyyyMMdd}" + (to.Date > from.Date ? $"_{to:yyyyMMdd}" : "");
-        return pdf
-            ? (name + ".pdf", "application/pdf", Pdf(title, header, note, sections.Where(s => s.Rows.Count > 0).ToList(), now, first))
-            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Excel(title, header, note, sections, now));
+        (string, string, byte[]) file = pdf
+            ? (name + ".pdf", "application/pdf", Pdf(title, header, note, sections.Where(s => s.Rows.Count > 0).ToList(), now, first, Written))
+            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Excel(title, header, note, sections, now, Written));
+        steps.At(100);
+        return file;
     }
 
-    private static byte[] Excel(string title, string header, string note, List<Section> sections, DateTime now)
+    private static byte[] Excel(string title, string header, string note, List<Section> sections, DateTime now, Action written)
     {
         using var book = new XLWorkbook();
         var about = book.Worksheets.Add("À propos");
@@ -137,8 +146,11 @@ public static class MaintenanceExport
             for (var c = 0; c < s.Columns.Length; c++)
                 sheet.Cell(1, c + 1).Value = s.Columns[c].Header;
             for (var r = 0; r < s.Rows.Count; r++)
+            {
                 for (var c = 0; c < s.Columns.Length; c++)
                     sheet.Cell(r + 2, c + 1).Value = Cell(s.Rows[r][c]);
+                written();
+            }
             var last = s.Rows.Count + 1;
             sheet.Range(1, 1, 1, s.Columns.Length).Style.Font.SetBold().Fill.SetBackgroundColor(XLColor.FromHtml("#DCE6F1"));
             sheet.SheetView.FreezeRows(1);
@@ -199,7 +211,7 @@ public static class MaintenanceExport
         g.DrawString(text, font, brush, new XRect(x, top, width, height), format);
     }
 
-    private static byte[] Pdf(string title, string header, string note, List<Section> sections, DateTime now, Func<PdfPageArea, double>? first)
+    private static byte[] Pdf(string title, string header, string note, List<Section> sections, DateTime now, Func<PdfPageArea, double>? first, Action written)
     {
         var document = new PdfDocument();
         document.Info.Title = title;
@@ -259,6 +271,7 @@ public static class MaintenanceExport
                     Head();
                 }
                 Row(row, TextFont, null);
+                written();
             }
             if (s.Caption.Length > 0)
             {

@@ -20,17 +20,22 @@ public static class WasteExport
 
     // period, filters: as written on the screen. nameOf: the name of a machine.
     public static (string Name, string Mime, byte[] Bytes) Build(
-        Actor actor, WasteReport report, string period, string filters, Func<string, string> nameOf, DateTime now, bool pdf, Func<string?, string>? personOf = null)
+        Actor actor, WasteReport report, string period, string filters, Func<string, string> nameOf, DateTime now, bool pdf, Func<string?, string>? personOf = null,
+        IProgress<int>? progress = null)
     {
+        var steps = new ExportSteps(progress);
         personOf ??= login => login ?? "";
         if (!Allowed(actor))
             throw new AccessDeniedException("Vos rôles ne permettent pas d'exporter les déchets.");
         if (report.Entries.Count == 0)
             throw new RuleViolationException("Aucune saisie à exporter sur la période et les filtres choisis.");
         var name = $"dechets_{report.Filter.From:yyyyMMdd}_{report.Filter.To.AddDays(-1):yyyyMMdd}";
-        return pdf
-            ? (name + ".pdf", "application/pdf", Pdf(report, period, filters, nameOf, now, personOf))
-            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Excel(report, period, filters, nameOf, now, personOf));
+        steps.At(0);
+        (string, string, byte[]) file = pdf
+            ? (name + ".pdf", "application/pdf", Pdf(report, period, filters, nameOf, now, personOf, steps))
+            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Excel(report, period, filters, nameOf, now, personOf, steps));
+        steps.At(100);
+        return file;
     }
 
     private static string Place(WasteEntry e, Func<string, string> nameOf) => e.MachineId is { } id ? nameOf(id) : Sectors.Label(e.Sector);
@@ -45,7 +50,7 @@ public static class WasteExport
 
     // ---------- Excel ----------
 
-    private static byte[] Excel(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now, Func<string?, string> personOf)
+    private static byte[] Excel(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now, Func<string?, string> personOf, ExportSteps steps)
     {
         using var book = new XLWorkbook();
         var t = r.Total;
@@ -79,11 +84,12 @@ public static class WasteExport
 
         Table(book.Worksheets.Add("Saisies"),
             new[] { "N°", "Date", "Poste", "Équipe", "Type", "Machine / secteur", "Quantité (kg)", "Motif", "Commentaire", "État", "Saisi par", "Validé par" },
-            r.Entries.Select(e => new XLCellValue[]
+            steps.Over(r.Entries, 10, 70).Select(e => new XLCellValue[]
             {
                 e.Id, e.ProductionDate, Shifts.Label(e.ShiftId), e.Team, KindLabel(e), Place(e, nameOf), e.QuantityKg, e.Reason, e.Comment,
                 WasteStatuses.Label(e.Status), personOf(e.CreatedBy), personOf(e.ValidatedBy),
             }));
+        steps.At(80);
         using var stream = new MemoryStream();
         book.SaveAs(stream);
         return stream.ToArray();
@@ -121,7 +127,7 @@ public static class WasteExport
     // The PDF's Arial may not draw the narrow no-break space of fr-FR.
     private static string Plain(string text) => text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
 
-    private static byte[] Pdf(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now, Func<string?, string> personOf)
+    private static byte[] Pdf(WasteReport r, string period, string filters, Func<string, string> nameOf, DateTime now, Func<string?, string> personOf, ExportSteps steps)
     {
         var document = new PdfDocument();
         document.Info.Title = "Déchets";
@@ -208,12 +214,13 @@ public static class WasteExport
                 }));
         Rows("Saisies", new[] { ("N°", 40.0, true), ("Date", 58, false), ("Poste", 62, false), ("Équipe", 62, false), ("Type", 58, false), ("Machine / secteur", 110, false),
                 ("Quantité", 62, true), ("Motif · commentaire", 200, false), ("État", 60, false), ("Saisi par", 70, false) },
-            r.Entries.Select(e => new[]
+            steps.Over(r.Entries, 10, 90).Select(e => new[]
             {
                 e.Id.ToString(), e.ProductionDate.ToString("dd/MM/yyyy"), Shifts.Label(e.ShiftId), e.Team, KindLabel(e), Place(e, nameOf), Fmt.KgExact(e.QuantityKg),
                 e.Reason + (string.IsNullOrWhiteSpace(e.Comment) ? "" : " · " + e.Comment), WasteStatuses.Label(e.Status), personOf(e.CreatedBy),
             }));
         g?.Dispose();
+        steps.At(95);
         using var output = new MemoryStream();
         document.Save(output, false);
         return output.ToArray();

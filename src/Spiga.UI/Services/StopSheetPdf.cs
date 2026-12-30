@@ -35,11 +35,24 @@ public static class StopSheetPdf
         ("Cause (à remplir par l'équipe)", 181), ("Action / commentaire", 167), ("Visa", 50),
     };
 
-    public static byte[] Build(IReadOnlyList<ProductionStop> stops, AppSettings settings, DateTime generated)
+    // progress: the share done, 0 to 100, each whole percent once. The rows
+    // are 90 of them, writing the file the rest.
+    public static byte[] Build(IReadOnlyList<ProductionStop> stops, AppSettings settings, DateTime generated,
+        IProgress<int>? progress = null)
     {
+        var (drawn, said) = (0, -1);
+        void Report(int percent)
+        {
+            if (percent > said)
+                progress?.Report(said = percent);
+        }
+        Report(0);
         var document = new PdfDocument();
         document.Info.Title = "Fiche des arrêts de production";
-        var logo = LoadLogo();
+        // One image for the whole document: it is stored once in the file. Read
+        // again on each page, a long period made tens of megabytes of logos.
+        var bytes = LoadLogo();
+        using var logo = bytes == null ? null : XImage.FromStream(() => new MemoryStream(bytes));
         var settingsLine = $"Seuil : {settings.StopThresholdMinutes} min  -  Pauses planifiées déduites : "
                            + BreakSchedule.Describe(settings.PlannedBreaks);
 
@@ -74,25 +87,27 @@ public static class StopSheetPdf
                 if (y + RowHeight > FooterTop - 8)
                     NewPage();
                 y = DrawRow(gfx!, y, stop);
+                Report(++drawn * 90 / stops.Count);
             }
             gfx?.Dispose();
         }
 
         NumberPages(document);
         using var output = new MemoryStream();
+        Report(95);
         document.Save(output, false);
+        Report(100);
         return output.ToArray();
     }
 
-    private static double DrawHeader(XGraphics gfx, byte[]? logo, string posteLine, string settingsLine, string summary, DateTime generated)
+    private static double DrawHeader(XGraphics gfx, XImage? logo, string posteLine, string settingsLine, string summary, DateTime generated)
     {
         var textLeft = Margin;
         if (logo != null)
         {
-            using var image = XImage.FromStream(() => new MemoryStream(logo));
             const double height = 44;
-            var width = height * image.PointWidth / image.PointHeight;
-            gfx.DrawImage(image, Margin, 14, width, height);
+            var width = height * logo.PointWidth / logo.PointHeight;
+            gfx.DrawImage(logo, Margin, 14, width, height);
             textLeft = Margin + width + 14;
         }
         gfx.DrawString("Fiche des arrêts de production", TitleFont, XBrushes.Black,

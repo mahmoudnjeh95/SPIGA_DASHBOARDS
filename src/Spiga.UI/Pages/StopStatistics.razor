@@ -84,6 +84,7 @@ else
     </div>
 
     <Flash Error="@Error" Info="@Info" />
+    <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
     @if (_stats?.ProductionError is { } down)
     {
@@ -346,32 +347,22 @@ else
 
     // ---------- export ----------
 
-    private bool _exporting;
     private bool CanExport => MaintenanceExport.Allowed(Actor, NativePage.StopStatistics);
-    // Not before every figure is in.
-    private bool NoExport => _exporting || _loading || _stats == null || _stats.Count == 0 || _stats.Tiles.Any(t => t.Value == "…");
+    // Not waiting for MTBF and lost availability: reading the run hours of a
+    // long period can take minutes, and the rest is there.
+    private bool NoExport => Exporting || _loading || _stats == null || _stats.Count == 0;
 
     private async Task ExportAsync(bool pdf)
     {
         if (_stats is not { } stats || NoExport)
             return;
-        _exporting = true;
         var (actor, now) = (Actor, Now);
+        var (pending, exported) = (stats.Pending, stats.ForExport());
         var filters = string.Join(" · ", new[] { _machine == null ? null : MachineName(_machine), Team, _pannesOnly ? "pannes seulement" : null }.OfType<string>());
-        try
-        {
-            var ok = await Run(async () =>
-            {
-                var (name, mime, bytes) = await Task.Run(() => MaintenanceExport.Statistics(actor, stats, filters, now, pdf));
-                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
-            });
-            if (ok)
-                Info = pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.";
-        }
-        finally
-        {
-            _exporting = false;
-        }
+        var ok = await Export(JS, progress => Task.Run(() => MaintenanceExport.Statistics(actor, exported, filters, now, pdf, progress)));
+        if (ok)
+            Info = (pdf ? "Fichier PDF exporté." : "Classeur Excel exporté.")
+                   + (pending ? " Le MTBF et la disponibilité perdue n'étaient pas encore calculés : ils y sont marqués « — »." : "");
     }
 
     private Task SetPeriodAsync(int days)

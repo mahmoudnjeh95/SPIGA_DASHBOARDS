@@ -104,6 +104,7 @@
     </details>
 
     <Flash Error="@Error" />
+    <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
     @if (_entries == null)
     {
@@ -568,7 +569,9 @@
         if (_function != "" && Enum.TryParse<StaffFunction>(_function, out var f)) filters.Add(StaffFunctions.Label(f));
         if (!string.IsNullOrWhiteSpace(_person)) filters.Add("personne « " + _person.Trim() + " »");
         if (_kinds.Count > 0) filters.Add(string.Join(", ", _kinds.Select(CalKinds.Label)));
-        var bytes = PresenceCalendar.Csv(Filtered(), NameOf, "Calendrier des présences · " + string.Join(" · ", filters), Plant.NameOf);
-        await JS.InvokeVoidAsync("spigaDownload", $"presences_{_from:yyyyMMdd}-{_to:yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(bytes));
+        var rows = Filtered();
+        var title = "Calendrier des présences · " + string.Join(" · ", filters);
+        var name = $"presences_{_from:yyyyMMdd}-{_to:yyyyMMdd}.csv";
+        await Export(JS, _ => Task.Run(() => (name, "text/csv", PresenceCalendar.Csv(rows, NameOf, title, Plant.NameOf))));
     }
 }

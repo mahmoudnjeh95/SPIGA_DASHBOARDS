@@ -29,8 +29,8 @@ else
             }
             @if (_canExport)
             {
-                <button type="button" class="bar" disabled="@(_report is not { Detail.Count: > 0 } || _busy)" @onclick="() => ExportAsync(false)">@Icons.Svg("download")Excel</button>
-                <button type="button" class="bar" disabled="@(_report is not { Detail.Count: > 0 } || _busy)" @onclick="() => ExportAsync(true)">@Icons.Svg("download")PDF</button>
+                <button type="button" class="bar" disabled="@(_report is not { Detail.Count: > 0 } || _busy || Exporting)" @onclick="() => ExportAsync(false)">@Icons.Svg("download")Excel</button>
+                <button type="button" class="bar" disabled="@(_report is not { Detail.Count: > 0 } || _busy || Exporting)" @onclick="() => ExportAsync(true)">@Icons.Svg("download")PDF</button>
             }
         </div>
     </div>
@@ -108,6 +108,7 @@ else
     </div>
 
     <Flash Error="@Error" />
+    <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
     @if (_busy)
     {
@@ -320,19 +321,8 @@ else
     {
         if (_report is not { } report)
             return;
-        _busy = true;
         var actor = Actor;
-        try
-        {
-            await Run(async () =>
-            {
-                var (name, mime, bytes) = await Task.Run(() => ProductionHistoryService.Export(actor, report, pdf));
-                await JS.InvokeVoidAsync("spigaDownload", name, mime, Convert.ToBase64String(bytes));
-            }, pdf ? "Rapport PDF exporté." : "Classeur Excel exporté.");
-        }
-        finally
-        {
-            _busy = false;
-        }
+        await Export(JS, progress => Task.Run(() => ProductionHistoryService.Export(actor, report, pdf, progress)),
+            pdf ? "Rapport PDF exporté." : "Classeur Excel exporté.");
     }
 }

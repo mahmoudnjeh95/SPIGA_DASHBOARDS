@@ -166,11 +166,10 @@
 
 // ---------- file export and printing (called by the screens) ----------
 // A file built by the screen (CSV...), handed to the browser / WebView2
-// download (the desktop app asks where to save it).
-window.spigaDownload = function (name, mime, base64) {
-    var bytes = atob(base64), buf = new Uint8Array(bytes.length);
-    for (var i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
-    var url = URL.createObjectURL(new Blob([buf], { type: mime }));
+// download (the desktop app asks where to save it). Received in pieces (a
+// .NET stream): one message for a large file would hold up the connection.
+window.spigaDownloadStream = async function (name, mime, stream) {
+    var url = URL.createObjectURL(new Blob([await stream.arrayBuffer()], { type: mime }));
     var a = document.createElement("a");
     a.href = url; a.download = name; a.style.display = "none";
     document.body.appendChild(a); a.click();

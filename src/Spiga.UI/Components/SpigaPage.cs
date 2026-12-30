@@ -85,6 +85,47 @@ public abstract class SpigaPage : ComponentBase, IHandleEvent
 
     protected Task<bool> Run(Func<Task> action, string? success = null) => RunAsync(action, success, null);
 
+    // The export going on (ExportProgress draws it): one at a time.
+    protected bool Exporting { get; private set; }
+    protected int? ExportPercent { get; private set; }
+
+    // Builds a file and hands it to the browser, the bar showing meanwhile.
+    // build is called on the screen's thread: heavy work goes in a Task.Run.
+    protected async Task<bool> Export(IJSRuntime js,
+        Func<IProgress<int>, Task<(string Name, string Mime, byte[] Bytes)>> build, string? success = null)
+    {
+        if (Exporting)
+            return false;
+        (Exporting, ExportPercent) = (true, null);
+        // Said on the screen's thread. A step arriving after the end is ignored.
+        var progress = new Progress<int>(percent =>
+        {
+            if (Exporting && percent > (ExportPercent ?? -1))
+            {
+                ExportPercent = percent;
+                StateHasChanged();
+            }
+        });
+        StateHasChanged();
+        try
+        {
+            return await Run(async () =>
+            {
+                var (name, mime, bytes) = await build(progress);
+                ExportPercent = 100;
+                StateHasChanged();
+                // Sent in pieces: one message for a large file would hold up the connection.
+                using var content = new DotNetStreamReference(new MemoryStream(bytes));
+                await js.InvokeVoidAsync("spigaDownloadStream", name, mime, content);
+            }, success);
+        }
+        finally
+        {
+            (Exporting, ExportPercent) = (false, null);
+            StateHasChanged();
+        }
+    }
+
     // Run() for reading the page's data: after a failure, « Réessayer » and
     // the automatic retry run this same read again and keep the page.
     protected Task<bool> Load(Func<Task> load)

@@ -345,7 +345,7 @@ public sealed class StopStats
 
     // Pannes of the period, one running over several postes counted once (StopRules.FailureCount).
     public int Failures { get; init; }
-    public List<StatTile> Tiles { get; } = new();
+    public List<StatTile> Tiles { get; private set; } = new();
     public List<StatGroup> ByCause { get; set; } = new();
     public List<StatGroup> ByComponent { get; set; } = new();
     public List<StatGroup> ByMachine { get; set; } = new();
@@ -363,4 +363,16 @@ public sealed class StopStats
     public int[,] Heat { get; } = new int[7, 24];
     public int HeatMax { get; set; }
     public List<RepeatFailure> Repeats { get; } = new();
+
+    // MTBF and lost availability still being calculated (AddRunHoursAsync).
+    public bool Pending => Tiles.Any(t => t.Value == "…");
+
+    // What an export writes: a copy that the calculation going on does not
+    // change, a figure not in yet said as such.
+    public StopStats ForExport()
+    {
+        var copy = (StopStats)MemberwiseClone();
+        copy.Tiles = Tiles.Select(t => t.Value == "…" ? t with { Value = "—", Hint = "pas encore calculé au moment de l'export" } : t).ToList();
+        return copy;
+    }
 }
