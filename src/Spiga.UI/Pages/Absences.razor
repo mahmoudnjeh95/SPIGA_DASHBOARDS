@@ -48,6 +48,7 @@
     </div>
 
     <Flash Error="@Error" />
+    <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
     @if (_r == null)
     {
@@ -250,8 +251,9 @@
         if (_r == null)
             return;
         var names = Named && Session.Can("rh-nominatif:exporter");
-        var bytes = PresenceReport.EventsCsv(_shownEvents ?? _r.Events.Where(e => _team == null || e.Team == _team).ToList(), names, Plant.NameOf);
-        await JS.InvokeVoidAsync("spigaDownload", $"absences-retards_{_r.FromDate:yyyyMMdd}-{_r.ToDate:yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(bytes));
+        var events = (_shownEvents ?? _r.Events.Where(e => _team == null || e.Team == _team)).ToList();
+        var name = $"absences-retards_{_r.FromDate:yyyyMMdd}-{_r.ToDate:yyyyMMdd}.csv";
+        await Export(JS, _ => Task.Run(() => (name, "text/csv", PresenceReport.EventsCsv(events, names, Plant.NameOf))));
     }
 
     private async Task ExportPayrollAsync()
@@ -264,7 +266,8 @@
                 $"Du {_r.FromDate:dd/MM/yyyy} au {_r.ToDate:dd/MM/yyyy} : {gaps.Describe()}. Les heures et les absences de ces postes ne sont pas dans le fichier.",
                 yes: "Exporter quand même"))
             return;
-        var bytes = PresenceReport.PayrollCsv(_r.Sheets, _r.Events, Plant, _r.FromDate, _r.ToDate, _team);
-        await JS.InvokeVoidAsync("spigaDownload", $"pointage-paie_{_r.FromDate:yyyyMMdd}-{_r.ToDate:yyyyMMdd}.csv", "text/csv", Convert.ToBase64String(bytes));
+        var (r, team) = (_r, _team);
+        await Export(JS, _ => Task.Run(() => ($"pointage-paie_{r.FromDate:yyyyMMdd}-{r.ToDate:yyyyMMdd}.csv", "text/csv",
+            PresenceReport.PayrollCsv(r.Sheets, r.Events, Plant, r.FromDate, r.ToDate, team))));
     }
 }

@@ -39,6 +39,7 @@
         </div>
 
         <Flash Error="@Error" />
+        <ExportProgress Running="Exporting" Percent="ExportPercent" />
 
         <section class="card">
             <div class="card-head"><h2>Règle <small>pour toutes les personnes</small></h2></div>
@@ -254,8 +255,11 @@
     }
 
     // The rows of the table as filtered.
-    private async Task ExportAsync()
-        => await JS.InvokeVoidAsync("spigaDownload", $"heures-sup_{_month:yyyyMM}.csv", "text/csv", Convert.ToBase64String(OvertimeCsv.Of(Shown(), _month, _limit)));
+    private Task ExportAsync()
+    {
+        var (rows, month, limit) = (Shown(), _month, _limit);
+        return Export(JS, _ => Task.Run(() => ($"heures-sup_{month:yyyyMM}.csv", "text/csv", OvertimeCsv.Of(rows, month, limit))));
+    }
 
     private List<OvertimeRow> Shown() => _rows
         .Where(r => _team == "" || r.Posting?.Team == _team)

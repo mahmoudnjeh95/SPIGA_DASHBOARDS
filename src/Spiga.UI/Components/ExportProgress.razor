@@ -1,0 +1,14 @@
+@* The bar of an export (SpigaPage.Export). Without a percentage (a file
+   quickly made) it only shows that something is going on. *@
+@if (Running)
+{
+    <div class="notice info export-progress" role="status">
+        <span>@(Percent switch { null => "Préparation du fichier…", 100 => "Fichier prêt, envoi au navigateur…", _ => $"Préparation du fichier… {Percent} %" })</span>
+        <progress max="100" value="@Percent" aria-label="Export en cours"></progress>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Running { get; set; }
+    [Parameter] public int? Percent { get; set; }
+}

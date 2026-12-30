@@ -114,7 +114,8 @@ public sealed class ProductionHistoryService(
     }
 
     // The report file, for an account with the export right only.
-    public static (string Name, string Mime, byte[] Bytes) Export(Actor actor, ProductionReport report, bool pdf)
+    public static (string Name, string Mime, byte[] Bytes) Export(Actor actor, ProductionReport report, bool pdf,
+        IProgress<int>? progress = null)
     {
         if (!CanExport(actor))
             throw new AccessDeniedException("Votre compte ne peut pas exporter le tableau de bord.");
@@ -122,8 +123,8 @@ public sealed class ProductionHistoryService(
             throw new RuleViolationException("Aucun résultat à exporter : lancez d'abord une recherche.");
         var name = $"rapport_production_{report.From:yyyyMMdd}_{report.To.AddDays(-1):yyyyMMdd}";
         return pdf
-            ? (name + ".pdf", "application/pdf", ExportService.PdfBytes(report))
-            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ExportService.ExcelBytes(report));
+            ? (name + ".pdf", "application/pdf", ExportService.PdfBytes(report, progress))
+            : (name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ExportService.ExcelBytes(report, progress));
     }
 
     private ProductionRepository Repository(Actor actor) => ScopedData.For(actor, DashboardDeckService.Permission, production, appDb, settings).Production;
