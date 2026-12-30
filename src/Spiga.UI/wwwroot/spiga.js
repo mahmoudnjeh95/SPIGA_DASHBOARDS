@@ -170,6 +170,13 @@
 window.spigaDownload = function (name, mime, base64) {
     var bytes = atob(base64), buf = new Uint8Array(bytes.length);
     for (var i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
+    window.spigaSave(name, mime, buf);
+};
+// A large file, received in pieces (a .NET stream) rather than one message.
+window.spigaDownloadStream = async function (name, mime, stream) {
+    window.spigaSave(name, mime, await stream.arrayBuffer());
+};
+window.spigaSave = function (name, mime, buf) {
     var url = URL.createObjectURL(new Blob([buf], { type: mime }));
     var a = document.createElement("a");
     a.href = url; a.download = name; a.style.display = "none";

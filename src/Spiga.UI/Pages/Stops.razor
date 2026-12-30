@@ -338,7 +338,9 @@ else
         await Run(async () =>
         {
             var bytes = await Arrets.SheetAsync(Actor, stops);
-            await JS.InvokeVoidAsync("spigaDownload", name, "application/pdf", Convert.ToBase64String(bytes));
+            // Sent in pieces: one message for a long period would hold up the connection.
+            using var content = new DotNetStreamReference(new MemoryStream(bytes));
+            await JS.InvokeVoidAsync("spigaDownloadStream", name, "application/pdf", content);
         });
     }
 

@@ -39,7 +39,10 @@ public static class StopSheetPdf
     {
         var document = new PdfDocument();
         document.Info.Title = "Fiche des arrêts de production";
-        var logo = LoadLogo();
+        // One image for the whole document: it is stored once in the file. Read
+        // again on each page, a long period made tens of megabytes of logos.
+        var bytes = LoadLogo();
+        using var logo = bytes == null ? null : XImage.FromStream(() => new MemoryStream(bytes));
         var settingsLine = $"Seuil : {settings.StopThresholdMinutes} min  -  Pauses planifiées déduites : "
                            + BreakSchedule.Describe(settings.PlannedBreaks);
 
@@ -84,15 +87,14 @@ public static class StopSheetPdf
         return output.ToArray();
     }
 
-    private static double DrawHeader(XGraphics gfx, byte[]? logo, string posteLine, string settingsLine, string summary, DateTime generated)
+    private static double DrawHeader(XGraphics gfx, XImage? logo, string posteLine, string settingsLine, string summary, DateTime generated)
     {
         var textLeft = Margin;
         if (logo != null)
         {
-            using var image = XImage.FromStream(() => new MemoryStream(logo));
             const double height = 44;
-            var width = height * image.PointWidth / image.PointHeight;
-            gfx.DrawImage(image, Margin, 14, width, height);
+            var width = height * logo.PointWidth / logo.PointHeight;
+            gfx.DrawImage(logo, Margin, 14, width, height);
             textLeft = Margin + width + 14;
         }
         gfx.DrawString("Fiche des arrêts de production", TitleFont, XBrushes.Black,

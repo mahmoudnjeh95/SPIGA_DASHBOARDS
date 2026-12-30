@@ -246,6 +246,20 @@ public class WebMigrationTests
         Assert.NotNull(typeof(StopSheetPdf).Assembly.GetManifestResourceStream("cds-logo.png"));
     }
 
+    [Fact]
+    public void Stop_sheet_stores_the_logo_once_however_many_pages()
+    {
+        var settings = new AppSettings();
+        var day = new DateTime(2026, 11, 17);
+        byte[] Sheet(int days) => StopSheetPdf.Build(
+            Enumerable.Range(0, days).Select(d => Detected("PC01", day.AddDays(d).AddHours(9), 30)).ToList(), settings, day);
+
+        // One page per day here: a page costs its text, not another logo.
+        var perPage = (Sheet(31).Length - Sheet(1).Length) / 30;
+
+        Assert.InRange(perPage, 0, 10_000);
+    }
+
     // ---------- Qualification des arrêts ----------
 
     private static QualRow Row(string machine, DateTime start, int minutes, string team, DateTime? runStart = null, StopQualification? q = null)
