@@ -45,8 +45,10 @@ public static class DashboardCharts
     private static Axis LineXAxis(IReadOnlyCollection<string> labels)
     {
         var axis = ChartHelpers.BuildXAxis(labels);
-        axis.MinLimit = -0.5;
-        axis.MaxLimit = labels.Count - 0.5;
+        // Many steps: half of one is narrower than a value (reports).
+        var margin = ChartHelpers.Printing ? Math.Max(0.5, labels.Count / 24.0) : 0.5;
+        axis.MinLimit = -margin;
+        axis.MaxLimit = labels.Count - 1 + margin;
         return axis;
     }
 
@@ -466,15 +468,36 @@ public static class DashboardCharts
             new[] { ChartHelpers.BuildYAxis(minLimit: 0, maxLimit: top, minStep: 50, labeler: v => v <= 100 ? $"{v:0}%" : "") });
     }
 
+    // Reports: a weight keeps its colour from one report to the next, whatever
+    // else was produced. The usual weights have theirs, the others share the rest.
+    private static readonly Dictionary<double, SKColor> UsualWeights = new()
+    {
+        [250] = Orange, [400] = Blue, [500] = Green, [800] = ChartHelpers.Palette[4], [1000] = Red,
+    };
+
+    private static readonly SKColor[] OtherWeights =
+    {
+        ChartHelpers.Palette[5], new(0x8D, 0x6E, 0x63), new(0xEC, 0x48, 0x99), new(0x64, 0x74, 0x8B), new(0xA3, 0xB1, 0x18), new(0x1E, 0x3A, 0x8A),
+    };
+
+    private static Dictionary<double, SKColor> WeightColors(IEnumerable<double> weights)
+    {
+        var others = 0;
+        return weights.Order().ToDictionary(w => w,
+            w => UsualWeights.TryGetValue(w, out var usual) ? usual : OtherWeights[others++ % OtherWeights.Length]);
+    }
+
     // Net weight produced per step, one stacked colour per target weight, the
     // step's total printed above the stack (an invisible line carries it).
     public static ChartParts ProductionByWeight(IReadOnlyList<Step> steps)
     {
+        var printing = ChartHelpers.Printing;
         var weights = steps.SelectMany(s => s.Lots).Where(l => l.TargetNetWeight > 0)
             .GroupBy(l => Math.Round(l.TargetNetWeight))
-            .OrderByDescending(g => g.Sum(l => l.TotalBags))
+            .OrderByDescending(g => printing ? -g.Key : g.Sum(l => l.TotalBags))
             .Select(g => g.Key)
             .ToList();
+        var colors = printing ? WeightColors(weights) : null;
         if (weights.Count == 0 || steps.All(s => s.Lots.Sum(l => l.TotalBags) == 0))
             return ChartParts.Empty();
 
@@ -486,7 +509,7 @@ public static class DashboardCharts
                 Math.Round(KpiCalculator.ByWeight(s.Lots.Where(l => Math.Round(l.TargetNetWeight) == w).ToList())
                     .Sum(k => k.ProductionKg) / unit, 1)).ToArray(),
             Name = $"{w:0} g",
-            Fill = new SolidColorPaint(ChartHelpers.Palette[i % ChartHelpers.Palette.Length]),
+            Fill = new SolidColorPaint(colors?[w] ?? ChartHelpers.Palette[i % ChartHelpers.Palette.Length]),
             MaxBarWidth = 36,
         }).ToList();
         var totals = steps.Select(s => Math.Round(KpiCalculator.ByWeight(s.Lots).Sum(k => k.ProductionKg) / unit, 1)).ToArray();
@@ -502,9 +525,11 @@ public static class DashboardCharts
             GeometryFill = null,
             DataLabelsPaint = new SolidColorPaint(ChartHelpers.TextColor),
             DataLabelsPosition = DataLabelsPosition.Top,
-            DataLabelsSize = LabelSize(steps.Count),
+            // Five figures side by side (the months of a year): smaller on paper.
+            DataLabelsSize = printing && totals.Max() >= 1000 ? Math.Min(10.5, LabelSize(steps.Count)) : LabelSize(steps.Count),
             DataLabelsFormatter = p => p.Coordinate.PrimaryValue <= 0 ? ""
-                : useTonnes ? p.Coordinate.PrimaryValue.ToString("0.#", French) : ChartHelpers.Compact(p.Coordinate.PrimaryValue),
+                // A month by day on paper: 31 values side by side, no decimals.
+                : useTonnes ? p.Coordinate.PrimaryValue.ToString(printing && p.Coordinate.PrimaryValue >= (steps.Count > 16 ? 10 : 100) ? "0" : "0.#", French) : ChartHelpers.Compact(p.Coordinate.PrimaryValue),
         });
         // Headroom above the tallest stack for its total; 3 axis labels at
         // most (auto steps packed "0 t" to "50 t" into the short tile).
@@ -524,8 +549,11 @@ public static class DashboardCharts
         var values = steps.Select(s => KpiCalculator.Summarize(s.Lots, 0).WeightDeviationPercent).ToArray();
         if (values.All(v => v == null))
             return ChartParts.Empty();
-        var labelled = LabelledPoints(values);
-        var series = new ISeries[]
+        // Reports: the highest and lowest points always say their value, and
+        // the values below the target are written under their point.
+        var printing = ChartHelpers.Printing;
+        var labelled = printing ? WithExtremes(LabelledPoints(values), values) : LabelledPoints(values);
+        var series = new List<ISeries>
         {
             new LineSeries<double?>
             {
@@ -541,7 +569,8 @@ public static class DashboardCharts
                 DataLabelsSize = Math.Min(11, LabelSize(labelled.Count)),
                 // Deviations are hundredths of a percent: two decimals, no
                 // "%" (the axis says it) to keep neighbouring values apart.
-                DataLabelsFormatter = p => labelled.Contains(p.Index) ? p.Coordinate.PrimaryValue.ToString("+0.00;-0.00;0", French) : "",
+                DataLabelsFormatter = p => labelled.Contains(p.Index) && !(printing && p.Coordinate.PrimaryValue < 0)
+                    ? p.Coordinate.PrimaryValue.ToString("+0.00;-0.00;0", French) : "",
             },
             new LineSeries<double>
             {
@@ -552,9 +581,46 @@ public static class DashboardCharts
                 GeometrySize = 0,
             },
         };
-        return new ChartParts(series,
+        var yAxis = PaddedYAxis(values.Append(0), v => $"{v:+0.00;-0.00;0}%");
+        if (printing)
+        {
+            series.Add(new LineSeries<double?>
+            {
+                Values = values.Select(v => v < 0 ? v : null).ToArray(),
+                Name = "",
+                IsVisibleAtLegend = false,
+                Stroke = null,
+                Fill = null,
+                GeometrySize = 8,
+                GeometryStroke = null,
+                GeometryFill = null,
+                DataLabelsPaint = new SolidColorPaint(ChartHelpers.TextColor),
+                DataLabelsPosition = DataLabelsPosition.Bottom,
+                DataLabelsSize = Math.Min(11, LabelSize(labelled.Count)),
+                DataLabelsFormatter = p => labelled.Contains(p.Index) ? p.Coordinate.PrimaryValue.ToString("+0.00;-0.00;0", French) : "",
+            });
+            var known = values.Where(v => v != null).Select(v => v!.Value).Append(0).ToList();
+            var range = Math.Max(known.Max() - known.Min(), 0.05);
+            yAxis = ChartHelpers.BuildYAxis(known.Min() - 0.3 * range, known.Max() + 0.3 * range,
+                minStep: NiceStep(range / 3), labeler: v => v.ToString("+0.00;-0.00;0", French) + " %");
+        }
+        return new ChartParts(series.ToArray(),
             new[] { LineXAxis(steps.Select(s => s.Label).ToList()) },
-            new[] { PaddedYAxis(values.Append(0), v => $"{v:+0.00;-0.00;0}%") });
+            new[] { yAxis });
+    }
+
+    // The points that print their value, with the highest and the lowest one
+    // in place of their close neighbours.
+    private static HashSet<int> WithExtremes(HashSet<int> labelled, IReadOnlyList<double?> values)
+    {
+        var known = Enumerable.Range(0, values.Count).Where(i => values[i] != null).ToList();
+        var gap = values.Count <= 16 ? 0 : 2;
+        foreach (var i in new[] { known.MaxBy(i => values[i]), known.MinBy(i => values[i]) })
+        {
+            labelled.RemoveWhere(j => j != i && Math.Abs(j - i) <= gap && values[j] < 0 == values[i] < 0);
+            labelled.Add(i);
+        }
+        return labelled;
     }
 
     // One line per named series (synthesis: one per production line), gaps for unknown values.

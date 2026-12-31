@@ -115,8 +115,9 @@ public abstract class SpigaPage : ComponentBase, IHandleEvent
                 ExportPercent = 100;
                 StateHasChanged();
                 // Sent in pieces: one message for a large file would hold up the connection.
+                // A year of production is several MB: more than the usual minute.
                 using var content = new DotNetStreamReference(new MemoryStream(bytes));
-                await js.InvokeVoidAsync("spigaDownloadStream", name, mime, content);
+                await js.InvokeVoidAsync("spigaDownloadStream", TimeSpan.FromMinutes(10), name, mime, content);
             }, success);
         }
         finally

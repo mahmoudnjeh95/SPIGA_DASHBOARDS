@@ -3,6 +3,8 @@ using System.Globalization;
 using System.IO;
 using ClosedXML.Excel;
 using LiveChartsCore.Measure;
+using LiveChartsCore.SkiaSharpView;
+using LiveChartsCore.SkiaSharpView.Painting;
 using LiveChartsCore.SkiaSharpView.SKCharts;
 using PdfSharpCore.Drawing;
 using PdfSharpCore.Pdf;
@@ -13,8 +15,8 @@ using SpigaDashboards.App.ViewModels;
 namespace SpigaDashboards.App.Services;
 
 // Excel/PDF export of the history browser (spec S6): a dashboard page (KPIs
-// + charts), the breakdowns per machine / weight / team / time step, then the
-// hour-by-hour detail. ClosedXML and PdfSharpCore are both MIT-licensed with
+// + charts), then the breakdowns per machine / weight / team / time step. The
+// hour-by-hour detail (8 000 rows a month) is in the Excel file only. ClosedXML and PdfSharpCore are both MIT-licensed with
 // no revenue-tier restriction (unlike some alternatives), so there's no
 // licensing question for the client.
 public static class ExportService
@@ -43,35 +45,81 @@ public static class ExportService
     // " (cible 45 %)" after TRS, nothing without a target.
     private static string Target(ProductionReport report) => Fmt.TargetHint(report.TrsTarget) is { } hint ? $" ({hint})" : "";
 
-    // Same charts as the dashboard, drawn on white for paper / Excel.
+    private const int TrendCharts = 4;
+
+    // The trends of the dashboard, drawn on white for paper / Excel, then the
+    // machines, the teams and the stops as horizontal bars.
     private static List<ChartImage> BuildCharts(ProductionReport report)
     {
         using var _ = ChartHelpers.PrintScope();
         var steps = report.ChartSteps;
-        var by = "par " + PeriodRanges.GrainName(report.Grain);
-        return new List<ChartImage>
+        var by = "par " + PeriodRanges.GrainName(report.ChartGrain);
+        var charts = new List<ChartImage>
         {
-            new($"TRS {by}{Target(report)}", Render(DashboardCharts.Trs(steps, report.TrsTarget))),
+            new($"TRS {by}{Target(report)}", Render(DashboardCharts.Trs(steps, report.TrsTarget), report.TrsTarget)),
             new($"Production nette {by}, par poids", Render(DashboardCharts.ProductionByWeight(steps))),
             new($"Vitesse moyenne / max {by} (sacs/min)", Render(DashboardCharts.Speed(steps))),
             new($"Écart de poids {by} (% de la cible)", Render(DashboardCharts.Deviation(steps))),
-            new("Production nette par machine (kg)", Render(DashboardCharts.Bars(
-                report.Machines.Select(m => m.MachineName).ToList(),
-                report.Machines.Select(m => m.Kpis.ProductionKg).ToList(), "Production", v => ChartHelpers.Compact(v)))),
-            new("TRS par équipe (%)", Render(DashboardCharts.Bars(
-                report.Teams.Select(t => t.Label).ToList(),
-                report.Teams.Select(t => t.Kpis.TrsPercent ?? 0).ToList(), "TRS", v => $"{v:0.0}"))),
         };
+        var machines = report.Machines.Select(m => m.MachineName).ToList();
+        var teams = report.Teams.Select(t => t.Label).ToList();
+        charts.Add(new("Production nette par machine", Bars(machines, report.Machines.Select(m => m.Kpis.ProductionKg),
+            report.Machines.Select(m => KpiCalculator.FormatMass(m.Kpis.ProductionKg)))));
+        charts.Add(new("TRS par machine et sa cible", Bars(machines, report.Machines.Select(m => m.Kpis.TrsPercent ?? 0),
+            report.Machines.Select(m => Pct(m.Kpis.TrsPercent)), report.Machines.Select(m => m.TrsTarget).ToList())));
+        charts.Add(new("Sacs hors tolérance par machine (% des sacs)", ReportBars.Render(machines,
+            new ReportBars.Part[]
+            {
+                new("Sous tolérance", ChartHelpers.Palette[3], report.Machines.Select(m => Share(m.Kpis.BagsUnderTolerance, m.Kpis)).ToList()),
+                new("Sur tolérance", ChartHelpers.Palette[2], report.Machines.Select(m => Share(m.Kpis.BagsOverTolerance, m.Kpis)).ToList()),
+            },
+            report.Machines.Select(m => m.Kpis.TotalBags == 0 ? "—"
+                : (Share(m.Kpis.BagsUnderTolerance, m.Kpis) + Share(m.Kpis.BagsOverTolerance, m.Kpis)).ToString("0.00", Numbers) + " %").ToList(),
+            ChartWidth, BarsHeight, ChartScale)));
+        if (report.Stops is { } stops)
+        {
+            var shown = MainStops(stops);
+            charts.Add(new("Temps d'arrêt par cause (arrêts qualifiés)", Bars(shown.Select(s => s.Label).ToList(), shown.Select(s => s.Minutes),
+                shown.Select(s => Hours(s.Minutes)), color: ChartHelpers.Palette[3])));
+        }
+        charts.Add(new("Production nette par équipe", Bars(teams, report.Teams.Select(t => t.Kpis.ProductionKg),
+            report.Teams.Select(t => KpiCalculator.FormatMass(t.Kpis.ProductionKg)))));
+        charts.Add(new("TRS par équipe", Bars(teams, report.Teams.Select(t => t.Kpis.TrsPercent ?? 0), report.Teams.Select(t => Pct(t.Kpis.TrsPercent)))));
+        return charts;
     }
 
-    private static byte[]? Render(ChartParts parts, int width = 900, int height = 420)
+    // The size the charts are laid out for, and how many times finer their
+    // pictures are drawn: sharp once printed.
+    private const int ChartWidth = 620, TrendHeight = 286, BarsHeight = 240, ChartScale = 3;
+
+    private static byte[]? Bars(IReadOnlyList<string> names, IEnumerable<double> values, IEnumerable<string> texts,
+        IReadOnlyList<double>? targets = null, SKColor? color = null)
+        => ReportBars.Render(names, new[] { new ReportBars.Part("Réalisé", color ?? ChartHelpers.Palette[0], values.ToList()) }, texts.ToList(),
+            ChartWidth, BarsHeight, ChartScale, targets, "Cible");
+
+    private static double Share(long bags, KpiSummary k) => k.TotalBags > 0 ? 100.0 * bags / k.TotalBags : 0;
+
+    private static string Hours(double minutes) => (minutes / 60).ToString("N1", Numbers) + " h";
+
+    // The causes that cost the most, the rest together.
+    private static List<StopCauseRow> MainStops(IReadOnlyList<StopCauseRow> stops)
+    {
+        const int most = 9;
+        if (stops.Count <= most)
+            return stops.ToList();
+        var rest = stops.Skip(most - 1).ToList();
+        return stops.Take(most - 1).Append(new StopCauseRow($"{rest.Count} autres causes", rest.Sum(s => s.Minutes), rest.Sum(s => s.Count))).ToList();
+    }
+
+    // target: drawn across the whole chart, a single step included.
+    private static byte[]? Render(ChartParts parts, double? target = null)
     {
         if (!parts.HasData)
             return null;
         var chart = new SKCartesianChart
         {
-            Width = width,
-            Height = height,
+            Width = ChartWidth,
+            Height = TrendHeight,
             Background = SKColors.White,
             Series = parts.Series,
             XAxes = parts.XAxes,
@@ -80,7 +128,19 @@ public static class ExportService
             LegendTextPaint = parts.LegendTextPaint,
             LegendTextSize = 14,
         };
-        using var image = chart.GetImage();
+        if (target is { } t)
+            chart.Sections = new[]
+            {
+                new RectangularSection { Yi = t, Yj = t, Stroke = new SolidColorPaint(ChartHelpers.Palette[1], 2) },
+            };
+        using var bitmap = new SKBitmap(ChartWidth * ChartScale, TrendHeight * ChartScale);
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(SKColors.White);
+            canvas.Scale(ChartScale);
+            chart.DrawOnCanvas(canvas);
+        }
+        using var image = SKImage.FromBitmap(bitmap);
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();
     }
@@ -150,6 +210,10 @@ public static class ExportService
             new[] { char.ToUpper(PeriodRanges.GrainName(report.Grain)[0]) + PeriodRanges.GrainName(report.Grain)[1..] }.Concat(groupHeaders).ToArray(),
             report.Steps.Select(GroupCells));
 
+        if (report.Stops is { } stops)
+            WriteTable(workbook.Worksheets.Add("Arrêts par cause"), new[] { "Cause", "Temps d'arrêt (h)", "Arrêts" },
+                stops.Select(s => new object?[] { s.Label, s.Minutes / 60, (long)s.Count }));
+
         var detail = workbook.Worksheets.Add("Détail horaire");
         WriteTable(detail,
             new[] { "Date/Heure", "Machine", "Secteur", "Poste", "Équipe", "Produit", "Poids cible (g)", "Sachet vide (g)",
@@ -163,7 +227,7 @@ public static class ExportService
                 r.IsConform ? "Oui" : "Non",
             }));
         detail.Column(1).Style.DateFormat.Format = "dd/MM/yyyy HH:mm";
-        detail.Column(1).AdjustToContents();
+        detail.Column(1).Width = 17;
 
         steps.At(80);
         workbook.SaveAs(output);
@@ -201,13 +265,18 @@ public static class ExportService
             sheet.Cell(row, 1).Value = label;
             sheet.Cell(row, 2).Value = value;
         }
-        sheet.Column(1).Width = 30;
-        sheet.Column(2).Width = 22;
+        sheet.Range(6, 1, row, 2).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
+        sheet.Range(6, 1, row, 2).Style.Border.BottomBorderColor = XLColor.FromHtml("#D9D9D9");
+        sheet.Range(6, 2, row, 2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+        sheet.Column(1).Width = 42;
+        sheet.Column(2).Width = 24;
+        PrintOnA4(sheet);
 
-        // Charts in two columns to the right of the KPI table.
+        // Charts in two columns to the right of the KPI table, below the
+        // period and the filters, which run over the columns beside them.
         for (var i = 0; i < charts.Count; i++)
         {
-            var anchorRow = 2 + i / 2 * 23;
+            var anchorRow = 6 + i / 2 * 17;
             var anchorCol = 4 + i % 2 * 10;
             sheet.Cell(anchorRow, anchorCol).Value = charts[i].Title;
             sheet.Cell(anchorRow, anchorCol).Style.Font.Bold = true;
@@ -232,14 +301,18 @@ public static class ExportService
         yield return ("Vitesse max atteinte", Speed(k.MaxSpeedBagsPerMinute) + " sacs/min");
         yield return ("Sacs produits", N0(k.TotalBags));
         yield return ("Production nette", KpiCalculator.FormatMass(k.ProductionKg));
-        yield return ("Poids moyen net", KpiCalculator.FormatAverages(k.Weights));
+        // One line per weight: together they are too long for a cell.
+        if (k.Weights.Count <= 1)
+            yield return ("Poids moyen net", KpiCalculator.FormatAverages(k.Weights));
+        else
+            foreach (var w in k.Weights)
+                yield return ($"Poids moyen net ({w.TargetWeight:0} g{(w.TargetPending ? ", cible à vérifier" : "")})", w.AvgWeight is { } a ? N1(a) + " g" : "—");
         yield return ("Écart de poids", Grams(k.WeightDeviationGrams) + (k.WeightDeviationPercent is { } p ? $" ({p.ToString("+0.00;-0.00;0.00", Numbers)} %)" : ""));
         yield return ("Sur / sous-poids", KpiCalculator.FormatGiveaway(k.GiveawayKg));
         yield return ("Sacs conformes", N0(k.BagsInTolerance));
         yield return ("Sacs sous tolérance", N0(k.BagsUnderTolerance));
         yield return ("Sacs sur tolérance", N0(k.BagsOverTolerance));
         yield return ("Rejets détecteur de métaux", N0(k.MetalRejects));
-        yield return ("Poids produits", k.Weights.Count == 0 ? "—" : string.Join(", ", k.Weights.Select(w => $"{w.TargetWeight:0} g")));
     }
 
     private static void WriteTable(IXLWorksheet sheet, string[] headers, IEnumerable<object?[]> rows)
@@ -250,6 +323,8 @@ public static class ExportService
         header.Style.Font.Bold = true;
         header.Style.Fill.BackgroundColor = XLColor.FromHtml("#DCE6F1");
 
+        // One format per column: cell by cell, a year of hours took far longer.
+        var formats = new string?[headers.Length];
         var r = 2;
         foreach (var values in rows)
         {
@@ -269,11 +344,11 @@ public static class ExportService
                         break;
                     case double d:
                         cell.Value = Math.Round(d, 2);
-                        cell.Style.NumberFormat.Format = "#,##0.0#";
+                        formats[c] ??= "#,##0.0#";
                         break;
                     case long l:
                         cell.Value = l;
-                        cell.Style.NumberFormat.Format = "#,##0";
+                        formats[c] ??= "#,##0";
                         break;
                     default:
                         cell.Value = values[c]!.ToString();
@@ -283,10 +358,29 @@ public static class ExportService
             r++;
         }
 
+        for (var c = 0; c < headers.Length && r > 2; c++)
+        {
+            if (formats[c] is not { } format)
+                continue;
+            sheet.Range(2, c + 1, r - 1, c + 1).Style.NumberFormat.Format = format;
+            sheet.Cell(1, c + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+        }
         if (r > 2)
             sheet.Range(1, 1, r - 1, headers.Length).SetAutoFilter();
         sheet.SheetView.FreezeRows(1);
         sheet.Columns().AdjustToContents(1, Math.Min(r, 500));
+        PrintOnA4(sheet);
+        sheet.PageSetup.SetRowsToRepeatAtTop(1, 1);
+    }
+
+    // Landscape A4, as wide as the page and as many pages as it takes.
+    private static void PrintOnA4(IXLWorksheet sheet)
+    {
+        sheet.PageSetup.PaperSize = XLPaperSize.A4Paper;
+        sheet.PageSetup.PageOrientation = XLPageOrientation.Landscape;
+        sheet.PageSetup.FitToPages(1, 0);
+        sheet.PageSetup.Margins.SetLeft(0.4).SetRight(0.4).SetTop(0.5).SetBottom(0.5);
+        sheet.PageSetup.Footer.Right.AddText("Page &P / &N");
     }
 
     // --- PDF ----------------------------------------------------------------
@@ -331,21 +425,25 @@ public static class ExportService
             ("Vitesse moy. / max", Speed(k.SpeedBagsPerMinute) + " / " + Speed(k.MaxSpeedBagsPerMinute)),
             ("Sacs produits", N0(k.TotalBags)),
             ("Production nette", KpiCalculator.FormatMass(k.ProductionKg)),
-            ("Poids moyen net", KpiCalculator.FormatAverages(k.Weights)),
+            // Several weights: their averages are in the table « Par poids ».
+            k.Weights.Count > 1 ? ("Poids moyen net", $"{k.Weights.Select(w => w.TargetWeight).Distinct().Count()} poids, voir tableau") : ("Poids moyen net", KpiCalculator.FormatAverages(k.Weights)),
             ("Écart de poids", Grams(k.WeightDeviationGrams)),
             ("Sur / sous-poids", KpiCalculator.FormatGiveaway(k.GiveawayKg)),
             ("Sous / sur tolérance", N0(k.BagsUnderTolerance) + " / " + N0(k.BagsOverTolerance)),
             ("Rejets métal", N0(k.MetalRejects)),
         };
         pdf.Boxes(boxes, perRow: 6);
-        pdf.ChartGrid(charts.Take(4).ToList(), columns: 2, height: 175);
+        pdf.ChartGrid(charts.Take(TrendCharts).ToList(), columns: 2, height: 178);
+        steps.At(45);
 
-        // Page 2: production per machine / team, then the breakdown tables.
+        // Page 2: the machines, the stops and the teams; then the tables.
         pdf.NewPage();
-        pdf.ChartGrid(charts.Skip(4).ToList(), columns: 2, height: 165);
+        pdf.ChartGrid(charts.Skip(TrendCharts).ToList(), columns: 2, height: 149);
+        steps.At(80);
+        pdf.NewPage();
         pdf.Table("Par machine",
             new[] { "Machine", "Secteur", "TRS", "Cible", "Dispo.", "Perf.", "Qualité", "Vit. moy.", "Vit. max", "Sacs", "Production", "Écart", "Sur / sous-poids" },
-            new double[] { 85, 55, 50, 40, 50, 50, 50, 50, 50, 65, 70, 55, 60 },
+            new double[] { 85, 60, 45, 40, 45, 45, 45, 48, 48, 62, 62, 50, 75 }, texts: 2,
             report.Machines.Select(m => new[]
             {
                 m.MachineName, Machine.SectorLabel(m.Sector), Pct(m.Kpis.TrsPercent), Fmt.TargetPct(m.TrsTarget), Pct(m.Kpis.AvailabilityPercent),
@@ -354,11 +452,11 @@ public static class ExportService
                 Grams(m.Kpis.WeightDeviationGrams), m.Kpis.GiveawayKg is { } kg ? KpiCalculator.FormatMass(kg, signed: true) : "—",
             }));
         pdf.Table("Par poids (sachet vide déduit)",
-            new[] { "Machine", "Poids", "Produit", "Sachet", "Cadence", "TRS", "Sacs", "Production", "Poids moyen", "Écart", "Écart %", "Sur / sous-poids", "Conformité" },
-            new double[] { 75, 45, 75, 45, 50, 50, 60, 65, 60, 50, 50, 60, 55 },
+            new[] { "Machine", "Produit", "Poids", "Sachet", "Cadence", "TRS", "Sacs", "Production", "Poids moyen", "Écart", "Écart %", "Sur / sous-poids", "Conformité" },
+            new double[] { 75, 135, 45, 42, 46, 44, 58, 60, 60, 46, 48, 78, 56 }, texts: 2,
             report.Weights.Select(w => new[]
             {
-                w.MachineName, w.Weight.TargetWeight.ToString("0", Numbers) + " g", w.Weight.ProductName,
+                w.MachineName, w.Weight.ProductName + (w.Weight.TargetPending ? " (cible à vérifier)" : ""), w.Weight.TargetWeight.ToString("0", Numbers) + " g",
                 w.TareGrams.ToString("0.#", Numbers) + " g", w.NominalRate > 0 ? w.NominalRate.ToString("0.#", Numbers) : "—",
                 Pct(w.Weight.TrsPercent), N0(w.Weight.TotalBags), w.Weight.ProductionText,
                 w.Weight.AvgWeight is { } a ? N1(a) + " g" : "—", Grams(w.Weight.DeviationGrams),
@@ -366,25 +464,19 @@ public static class ExportService
                 w.Weight.GiveawayText, Pct(w.Weight.QualityPercent),
             }));
         var groupHeaders = new[] { "TRS", "Dispo.", "Perf.", "Qualité", "Vit. moy.", "Vit. max", "Sacs", "Production", "Écart", "Sur / sous-poids" };
-        var groupWidths = new double[] { 110, 55, 55, 55, 55, 55, 55, 70, 75, 60, 65 };
-        pdf.Table("Par équipe", new[] { "Équipe" }.Concat(groupHeaders).ToArray(), groupWidths, report.Teams.Select(GroupRow));
-        pdf.Table("Par " + PeriodRanges.GrainName(report.Grain), new[] { "Période" }.Concat(groupHeaders).ToArray(), groupWidths,
+        var groupWidths = new double[] { 110, 55, 55, 55, 55, 55, 55, 70, 75, 60, 80 };
+        pdf.Table("Par équipe", new[] { "Équipe" }.Concat(groupHeaders).ToArray(), groupWidths, texts: 1, report.Teams.Select(GroupRow));
+        pdf.Table("Par " + PeriodRanges.GrainName(report.Grain), new[] { "Période" }.Concat(groupHeaders).ToArray(), groupWidths, texts: 1,
             report.Steps.Where(s => s.Kpis.TotalBags > 0).Select(GroupRow));
 
-        // Detail: one row per machine, hour and production.
-        pdf.NewPage();
-        pdf.Table($"Détail horaire ({N0(report.Detail.Count)} lignes : une par machine, heure et production)",
-            new[] { "Date/Heure", "Machine", "Poste", "Équipe", "Produit", "Cible", "Net moyen", "Écart", "Sacs", "Prod. kg",
-                    "Vit. moy.", "Vit. max", "Dispo.", "TRS", "Conf.", "Sur tol.", "Sous tol." },
-            new double[] { 62, 60, 34, 42, 60, 34, 44, 38, 42, 46, 38, 38, 36, 38, 42, 36, 36 },
-            steps.Over(report.Detail, 15, 90).Select(r => new[]
-            {
-                r.StartTime.ToString("dd/MM/yy HH:mm"), r.MachineName, r.ShiftName, r.Team, r.ProductName,
-                N0(r.TargetNetWeight), r.AvgWeight is { } a ? N1(a) : "", r.DeviationGrams is { } d ? d.ToString("+0.0;-0.0;0.0", Numbers) : "",
-                N0(r.TotalBags), N1(r.ProductionKg), Speed(r.SpeedBagsPerMinute), Speed(r.MaxSpeedBagsPerMinute),
-                r.AvailabilityPercent.ToString("0", Numbers) + "%", r.TrsPercent is { } t ? t.ToString("0", Numbers) + "%" : "—",
-                N0(r.BagsInTolerance), N0(r.BagsOverTolerance), N0(r.BagsUnderTolerance),
-            }));
+        if (report.Stops is { Count: > 0 } stops)
+        {
+            var minutes = stops.Sum(c => c.Minutes);
+            pdf.Table("Arrêts par cause (arrêts qualifiés, sans les pauses planifiées)", new[] { "Cause", "Temps d'arrêt", "Part", "Arrêts" },
+                new double[] { 300, 100, 80, 80 }, texts: 1,
+                stops.Select(c => new[] { c.Label, Hours(c.Minutes), Pct(minutes > 0 ? c.Minutes / minutes * 100 : null), N0(c.Count) }));
+        }
+        pdf.Note($"Détail heure par heure ({N0(report.Detail.Count)} lignes, une par machine, heure et production) : feuille « Détail horaire » du classeur Excel.");
 
         pdf.Finish();
         steps.At(95);
@@ -447,7 +539,10 @@ public static class ExportService
                 var x = Margin + i % perRow * (width + gap);
                 _gfx.DrawRoundedRectangle(BoxFill, x, _y, width, height, 6, 6);
                 _gfx.DrawString(boxes[i].Label, BoxLabelFont, XBrushes.DimGray, new XRect(x + 6, _y + 4, width - 12, 10), XStringFormats.TopLeft);
-                var font = boxes[i].Value.Length > 16 ? new XFont("Arial", 10, XFontStyle.Bold) : BoxValueFont;
+                // Smaller until it fits: a value never runs under the next box.
+                var font = BoxValueFont;
+                for (var size = 13.0; size >= 7 && _gfx.MeasureString(boxes[i].Value, font).Width > width - 12; size--)
+                    font = new XFont("Arial", size, XFontStyle.Bold);
                 _gfx.DrawString(boxes[i].Value, font, XBrushes.Black, new XRect(x + 6, _y + 17, width - 12, 20), XStringFormats.TopLeft);
             }
             _y += height + 12;
@@ -481,12 +576,17 @@ public static class ExportService
             }
         }
 
-        public void Table(string title, string[] headers, double[] widths, IEnumerable<string[]> rows)
+        // texts: the first columns, written from the left; the figures after
+        // them end on the right of their column. As wide as the page.
+        public void Table(string title, string[] headers, double[] widths, int texts, IEnumerable<string[]> rows)
         {
             const double rowHeight = 13;
             var totalWidth = widths.Sum();
-            var scale = Math.Min(1, (PageWidth - 2 * Margin) / totalWidth);
+            var scale = (PageWidth - 2 * Margin) / totalWidth;
             var cols = widths.Select(w => w * scale).ToArray();
+
+            void Cell(string text, XFont font, double x, double width, bool left)
+                => _gfx.DrawString(text, font, XBrushes.Black, new XRect(x + 3, _y + 2, width - 6, rowHeight), left ? XStringFormats.TopLeft : XStringFormats.TopRight);
 
             void Header()
             {
@@ -494,7 +594,7 @@ public static class ExportService
                 var x = Margin;
                 for (var c = 0; c < headers.Length; c++)
                 {
-                    _gfx.DrawString(headers[c], HeaderFont, XBrushes.Black, new XRect(x + 2, _y + 2, cols[c] - 4, rowHeight), XStringFormats.TopLeft);
+                    Cell(Fit(headers[c], cols[c] - 6, HeaderFont), HeaderFont, x, cols[c], left: c < texts);
                     x += cols[c];
                 }
                 _y += rowHeight;
@@ -516,7 +616,7 @@ public static class ExportService
                 var x = Margin;
                 for (var c = 0; c < headers.Length && c < row.Length; c++)
                 {
-                    _gfx.DrawString(Fit(row[c], cols[c] - 4), CellFont, XBrushes.Black, new XRect(x + 2, _y + 2, cols[c] - 4, rowHeight), XStringFormats.TopLeft);
+                    Cell(Fit(row[c], cols[c] - 6, CellFont), CellFont, x, cols[c], left: c < texts);
                     x += cols[c];
                 }
                 _y += rowHeight;
@@ -530,12 +630,19 @@ public static class ExportService
             _y += 14;
         }
 
-        // Cuts a cell's text to its column so neighbours never overlap.
-        private string Fit(string text, double width)
+        public void Note(string text)
         {
-            if (_gfx.MeasureString(text, CellFont).Width <= width)
+            EnsureSpace(14);
+            _gfx.DrawString(text, SubtitleFont, XBrushes.DimGray, new XRect(Margin, _y, PageWidth - 2 * Margin, 12), XStringFormats.TopLeft);
+            _y += 14;
+        }
+
+        // Cuts a cell's text to its column so neighbours never overlap.
+        private string Fit(string text, double width, XFont font)
+        {
+            if (_gfx.MeasureString(text, font).Width <= width)
                 return text;
-            while (text.Length > 1 && _gfx.MeasureString(text + "…", CellFont).Width > width)
+            while (text.Length > 1 && _gfx.MeasureString(text + "…", font).Width > width)
                 text = text[..^1];
             return text + "…";
         }

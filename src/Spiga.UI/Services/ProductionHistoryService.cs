@@ -19,6 +19,9 @@ public sealed class ProductionHistoryService(
     // newest; the exports have them all.
     public const int MaxDays = 366;
 
+    // Nothing older is read, whatever the dates asked.
+    public DateTime DataSince => settings.DataStartDate;
+
     public IReadOnlyList<string> Teams => teams.TeamNames;
 
     public IReadOnlyList<double> Weights
@@ -86,7 +89,37 @@ public sealed class ProductionHistoryService(
                 };
             })
             .ToList();
-        return ProductionReport.Build(lots, machines, rows, teams, settings, from, to, filter.Describe(), PeriodRanges.DayStartHour);
+        var stops = await StopsAsync(actor, names.Keys.ToHashSet(), from, to, filter);
+        return ProductionReport.Build(lots, machines, rows, teams, settings, from, to, filter.Describe(), PeriodRanges.DayStartHour, stops);
+    }
+
+    // Time lost by cause, for the report (same rules as Statistiques des
+    // arrêts). Only for an account that may export the stops of all the
+    // report shows; null otherwise, and with a weight chosen (a stop has none).
+    private async Task<List<StopCauseRow>?> StopsAsync(Actor actor, HashSet<string> machines, DateTime from, DateTime to, DashboardFilter filter)
+    {
+        if (filter.TargetWeight != null || !MaintenanceExport.Allowed(actor, NativePage.StopStatistics)
+            || !actor.Covers(StopStatsService.Permission, DashboardDeckService.Permission))
+            return null;
+        try
+        {
+            var planning = ScopedData.For(actor, StopStatsService.Permission, production, appDb, settings).Planning;
+            var breaks = BreakSchedule.DayWindows(settings.PlannedBreaks);
+            return (await planning.GetQualificationsAsync(from, to))
+                .Where(q => q.StopStart >= from && q.StopStart < to && machines.Contains(q.MachineId)
+                            && (filter.ShiftId == null || q.ShiftId == filter.ShiftId) && (filter.Team == null || q.Team == filter.Team)
+                            && StopRules.Sees(actor, StopStatsService.Permission, q.Team))
+                .GroupBy(q => StopCauses.Label(q.CauseCode))
+                .Select(g => new StopCauseRow(g.Key, g.Sum(q => StopRules.NetMinutes(q, breaks)), g.Count()))
+                .OrderByDescending(c => c.Minutes)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            // The production is what the page is for: it shows without them.
+            AppLogger.Log("Historique : causes d'arrêt illisibles : " + ex.Message);
+            return null;
+        }
     }
 
     // The same machines and filters over the period of the same length just

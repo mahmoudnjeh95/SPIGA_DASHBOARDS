@@ -59,6 +59,18 @@ public class ProductionDaysTests
         Assert.Equal("journées de production, de 06 h à 06 h", report.DayRule);
     }
 
+    // A single day is drawn by hour; twelve months never show a month twice.
+    [Fact]
+    public void The_charts_of_a_report_have_steps_that_can_be_told_apart()
+    {
+        var day = Report(new DateTime(2025, 3, 5), new DateTime(2025, 3, 5), PeriodRanges.DayStartHour);
+        Assert.Equal((TimeGrain.Hour, 24), (day.ChartGrain, day.ChartSteps.Count));
+        Assert.Equal(day.Summary.TotalBags, day.ChartSteps.Sum(s => s.Lots.Sum(l => l.TotalBags)));
+        var year = Report(new DateTime(2024, 6, 15), new DateTime(2025, 6, 14), PeriodRanges.DayStartHour);
+        Assert.Equal((TimeGrain.Month, 13), (year.ChartGrain, year.ChartSteps.Count));
+        Assert.Equal(13, year.ChartSteps.Select(s => s.Label).Distinct().Count());
+    }
+
     [Fact]
     public void Hour_steps_add_up_too()
     {

@@ -20,7 +20,7 @@ else
     <div class="head">
         <div>
             <span class="pre">Production</span><h1>Historique de production</h1>
-            <p>@_period.Label(Now)@(_report is { FilterLabel.Length: > 0 } f ? " · " + f.FilterLabel : "") <span class="nd">· @Period.DayRule</span></p>
+            <p>@_period.Label(Now)@(_report is { FilterLabel.Length: > 0 } f ? " · " + f.FilterLabel : "") <span class="nd">· @Period.DayRule@(DataSince)</span></p>
         </div>
         <div class="head-tools">
             @if (!Session.IsScreen && !InKiosk)
@@ -112,7 +112,7 @@ else
 
     @if (_busy)
     {
-        <Loader Text="Recherche en cours…" />
+        <Loader Text="@(LongPeriod ? "Recherche en cours… Une longue période peut prendre quelques minutes la première fois." : "Recherche en cours…")" />
     }
     @if (_report is { } r)
     {
@@ -182,7 +182,7 @@ else
     [Parameter] public bool InKiosk { get; set; }
 
     private static readonly PeriodKind[] Kinds =
-        { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.LastMonth, PeriodKind.Last3Months, PeriodKind.Custom };
+        { PeriodKind.Today, PeriodKind.Yesterday, PeriodKind.Last7Days, PeriodKind.Month, PeriodKind.LastMonth, PeriodKind.Last3Months, PeriodKind.Last12Months, PeriodKind.Custom };
 
     private Period _period = default!;
     private string? _sector;
@@ -200,6 +200,11 @@ else
     private string _beforeText = "";
     private int _searches;
     private bool _busy;
+
+    // Asked for more than there is (12 mois in the first year): said.
+    private string DataSince => _period.Range(Now).From < History.DataSince ? $" · données depuis le {History.DataSince:dd/MM/yyyy}" : "";
+
+    private bool LongPeriod => _period.Days(Now) is var (first, last) && (last - first).TotalDays > 60;
     private bool _canExport;
 
     private static readonly CultureInfo Fr = Fmt.French;

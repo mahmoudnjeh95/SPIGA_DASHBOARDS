@@ -10,10 +10,10 @@ test.describe('front-end scripts', () => {
     const api = await page.evaluate(() => ({
       echarts: typeof (window as any).echarts,
       chart: typeof (window as any).spigaChart?.set,
-      download: typeof (window as any).spigaDownload,
+      downloadStream: typeof (window as any).spigaDownloadStream,
       print: typeof (window as any).spigaPrint,
     }));
-    expect(api).toEqual({ echarts: 'object', chart: 'function', download: 'function', print: 'function' });
+    expect(api).toEqual({ echarts: 'object', chart: 'function', downloadStream: 'function', print: 'function' });
   });
 
   test('chart tooltips show names and values as text, never as HTML', async ({ page }) => {
@@ -91,7 +91,7 @@ test.describe('front-end scripts', () => {
     const content = 'Machine;Sacs\nPC01;1240\n';
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.evaluate((b64) => (window as any).spigaDownload('absences-retards_20261101-20261130.csv', 'text/csv', b64), Buffer.from(content, 'utf8').toString('base64')),
+      page.evaluate((text) => (window as any).spigaDownloadStream('absences-retards_20261101-20261130.csv', 'text/csv', new Blob([text])), content),
     ]);
     expect(download.suggestedFilename()).toBe('absences-retards_20261101-20261130.csv');
     const path = await download.path();
