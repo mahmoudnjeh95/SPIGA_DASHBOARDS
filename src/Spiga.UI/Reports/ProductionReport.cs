@@ -9,6 +9,9 @@ public sealed record WeightReportRow(string MachineId, string MachineName, Weigh
 
 public sealed record GroupReportRow(string Label, KpiSummary Kpis);
 
+// Time lost to one cause over the period: the stops given that cause.
+public sealed record StopCauseRow(string Label, double Minutes, int Count);
+
 // Everything an export shows (history browser -> Excel / PDF): the period
 // and filters, the totals, the breakdowns per machine / weight / team / time
 // step, and the hour-by-hour detail. Built once, rendered by ExportService.
@@ -28,7 +31,12 @@ public sealed class ProductionReport
     public IReadOnlyList<GroupReportRow> Teams { get; init; } = Array.Empty<GroupReportRow>();
     public TimeGrain Grain { get; init; }
     public IReadOnlyList<GroupReportRow> Steps { get; init; } = Array.Empty<GroupReportRow>();
+    // The trend charts: as the table, but hour by hour for a single day.
+    public TimeGrain ChartGrain { get; init; }
     public IReadOnlyList<DashboardCharts.Step> ChartSteps { get; init; } = Array.Empty<DashboardCharts.Step>();
+    // Longest first. Null: not part of this report (the account may not export
+    // the stops, or a weight is chosen: a stop has none).
+    public IReadOnlyList<StopCauseRow>? Stops { get; init; }
     public IReadOnlyList<HistoryRow> Detail { get; init; } = Array.Empty<HistoryRow>();
 
     // Hour a day of the report starts at: 0 = calendar days (WPF history),
@@ -51,7 +59,8 @@ public sealed class ProductionReport
         DateTime from,
         DateTime to,
         string filterLabel,
-        int dayStartHour = 0)
+        int dayStartHour = 0,
+        IReadOnlyList<StopCauseRow>? stops = null)
     {
         var byMachine = lots.ToLookup(l => l.MachineId);
         var machineRows = machines
@@ -77,10 +86,15 @@ public sealed class ProductionReport
             .ToList();
 
         var grain = PeriodRanges.GrainFor(from, to);
-        // Hour steps don't read well over a single exported day: days at least.
+        // A single day: its charts by hour (one bar says nothing), its table by day.
+        var chartGrain = grain;
         if (grain == TimeGrain.Hour)
             grain = TimeGrain.Day;
         var groups = PeriodRanges.Group(lots, from, to, grain, DateTime.Now, dayStartHour);
+        var chartGroups = chartGrain == grain ? groups : PeriodRanges.Group(lots, from, to, chartGrain, DateTime.Now, dayStartHour);
+        // Twelve months can hold the same month of two years.
+        if (chartGrain == TimeGrain.Month)
+            chartGroups = chartGroups.Select(g => (g.Key, $"{g.Label} {g.Key:yy}", g.Lots)).ToList();
         var stepRows = groups
             .Select(g => new GroupReportRow(StepLabel(g.Key, grain), KpiCalculator.Summarize(g.Lots, KpiCalculator.AvailabilityPercent(g.Lots))))
             .ToList();
@@ -103,7 +117,9 @@ public sealed class ProductionReport
             Teams = teamRows,
             Grain = grain,
             Steps = stepRows,
-            ChartSteps = DashboardCharts.Steps(groups),
+            ChartGrain = chartGrain,
+            ChartSteps = DashboardCharts.Steps(chartGroups),
+            Stops = stops,
             Detail = detail,
         };
     }

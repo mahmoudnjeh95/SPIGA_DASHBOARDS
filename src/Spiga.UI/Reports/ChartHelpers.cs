@@ -28,6 +28,10 @@ public static class ChartHelpers
     // The screen theme's chart text colour (the kiosk sets it to its ThemeService's).
     public static Func<SKColor> ScreenTextColor { get; set; } = () => new SKColor(0x1B, 0x1F, 0x26);
 
+    // Charts of an exported report: paper has no short tiles, and its colours
+    // and values are chosen to be compared from one report to another.
+    public static bool Printing => _printColors;
+
     public static IDisposable PrintScope()
     {
         _printColors = true;

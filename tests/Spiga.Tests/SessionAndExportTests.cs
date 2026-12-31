@@ -4,6 +4,7 @@ using Spiga.Core.Security;
 using SpigaDashboards.App.Services;
 using Spiga.UI.Services;
 using SpigaDashboards.App.Models;
+using SpigaDashboards.App.ViewModels;
 
 namespace Spiga.Tests;
 
@@ -298,6 +299,39 @@ public class SessionAndExportTests
     public void The_period_text_ends_the_day_before_the_exclusive_end()
     {
         Assert.Equal("du 01/11/2026 au 01/11/2026", new ProductionReport { From = new DateTime(2026, 11, 1), To = new DateTime(2026, 11, 2) }.PeriodText);
+    }
+
+    // The PDF is a summary: a year of hours stays in the workbook.
+    [Fact]
+    public void The_hourly_detail_is_in_the_workbook_only()
+    {
+        var hours = Enumerable.Range(0, 3000).Select(i => new HistoryRow
+        {
+            StartTime = new DateTime(2026, 1, 1).AddHours(i), MachineName = "PC01", ProductName = "Penne", TotalBags = 1000 + i, ProductionKg = 500.5,
+        }).ToList();
+        var report = new ProductionReport
+        {
+            From = new DateTime(2026, 1, 1), To = new DateTime(2026, 5, 6), Detail = hours,
+            Stops = Enumerable.Range(1, 12).Select(i => new StopCauseRow("Cause " + i, 600 - i, i)).ToList(),
+        };
+        using var pdf = PdfSharpCore.Pdf.IO.PdfReader.Open(new MemoryStream(ExportService.PdfBytes(report)), PdfSharpCore.Pdf.IO.PdfDocumentOpenMode.InformationOnly);
+        Assert.InRange(pdf.PageCount, 2, 5);
+        using var workbook = new XLWorkbook(new MemoryStream(ExportService.ExcelBytes(report)));
+        var detail = workbook.Worksheet("Détail horaire");
+        Assert.Equal(3001, detail.LastRowUsed()!.RowNumber());
+        Assert.Equal((3999.0, "#,##0"), (detail.Cell(3001, 11).GetDouble(), detail.Cell(3001, 11).Style.NumberFormat.Format));
+        Assert.Equal("dd/MM/yyyy HH:mm", detail.Cell(3001, 1).Style.DateFormat.Format);
+        Assert.Equal(13, workbook.Worksheet("Arrêts par cause").LastRowUsed()!.RowNumber());
+        Assert.All(workbook.Worksheets, s => Assert.Equal((XLPaperSize.A4Paper, XLPageOrientation.Landscape), (s.PageSetup.PaperSize, s.PageSetup.PageOrientation)));
+    }
+
+    // An account without the stops: no sheet and no empty chart about them.
+    [Fact]
+    public void A_report_without_the_stops_does_not_mention_them()
+    {
+        using var workbook = new XLWorkbook(new MemoryStream(ExportService.ExcelBytes(HostileReport())));
+        Assert.DoesNotContain(workbook.Worksheets, s => s.Name.Contains("Arrêts"));
+        Assert.DoesNotContain(workbook.Worksheets.First().CellsUsed(), c => c.GetString().Contains("arrêt"));
     }
 
     // A report with no time step (no production at all in the range): the
