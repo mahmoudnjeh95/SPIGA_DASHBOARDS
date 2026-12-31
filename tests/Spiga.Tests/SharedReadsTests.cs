@@ -106,11 +106,14 @@ public sealed class SharedReadsTests : IDisposable
     [Fact]
     public async Task A_planned_stop_saved_shows_at_once()
     {
-        var from = DateTime.Now.AddHours(-2);
+        // In a day still in progress, whatever the hour: a finished one (6 h
+        // after midnight) is kept longer, on purpose (DayCacheFor).
+        var now = DateTime.Now;
+        var from = now.Hour < 6 ? now.Date.AddHours(-12) : now.Date;
         Assert.Equal(0, (await TodayAndNightAsync()).Sum(b => b.PlannedStopMinutes));
         await new PlanningRepository(_app.AppData, _live.Factory).SaveQualificationAsync(new StopQualification
         {
-            MachineId = "CC01", StopStart = from.AddHours(-10), StopEnd = from.AddHours(-9),
+            MachineId = "CC01", StopStart = from, StopEnd = from.AddHours(1),
             ShiftDate = from.Date, ShiftId = 1, Team = "Equipe A", CauseCode = "NOPLAN",
         });
         Assert.True((await TodayAndNightAsync()).Sum(b => b.PlannedStopMinutes) > 0);
